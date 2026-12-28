@@ -100,7 +100,8 @@ func (Nftables) Read(root, table string) (*Object, error) {
 	if err != nil {
 		return nil, err
 	}
-	object := &Object{Attributes: map[string]string{"table": table}, Content: []byte(live)}
+	body := strings.TrimSuffix(strings.TrimPrefix(live, "table "+table+" {\n"), "}\n")
+	object := &Object{Attributes: map[string]string{"table": table}, Content: []byte(body)}
 	rules, loaded := tablePaths(table)
 	before, err := os.ReadFile(loaded)
 	if err != nil || string(before) != live {
