@@ -392,6 +392,9 @@ The directory must exist. A change unmounts the file system and mounts it
 again. When it cannot be mounted, `/etc/fstab` is put back as it was. Nothing
 is formatted.
 
+Once mounted, the file system decides the owner and the mode that a `directory`
+of the same path has. For a `tmpfs`, set them in `options`, as in `mode=0755`.
+
 ### Name of the machine
 
 `hostname` sets the name of the machine, given by `name`. It does not change
