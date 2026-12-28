@@ -13,7 +13,7 @@ import (
 )
 
 // server is a machine whose package web brings a program, a configuration
-// file and a service that starts at once.
+// file and a service that starts at once. The packages web and app need lib.
 type server struct {
 	*lab
 	dir string
@@ -23,14 +23,28 @@ func newServer(t *testing.T) server {
 	t.Helper()
 	dir := t.TempDir()
 	for name, script := range map[string]string{
-		"dpkg-query": `case "$*" in *" dpkg") echo "installed 1"; exit ;; esac
-[ -f "$FAKE/version" ] || exit 1
-case $1 in --show) echo "installed $(cat "$FAKE/version")" ;; *) echo "$FAKE/program"; echo "$FAKE/conf" ;; esac`,
-		"apt-get": `case " $* " in
-*" --simulate "*install*) echo "Inst web" ;;
-*" --simulate "*remove*) echo "Remv web" ;;
-*" install "*) echo 1.0 >"$FAKE/version"; echo program >"$FAKE/program"; echo default >"$FAKE/conf"; touch "$FAKE/running" ;;
-*" remove "*) rm -f "$FAKE/version" "$FAKE/program" "$FAKE/running" ;;
+		"dpkg-query": `for name; do :; done
+case "$*" in
+*--listfiles*) shift; for name; do case $name in web) echo "$FAKE/program"; echo "$FAKE/conf" ;; *) echo "$FAKE/$name" ;; esac; done ;;
+*Package*) echo "installed dpkg amd64 1"; [ ! -f "$FAKE/version" ] || echo "installed web amd64 $(cat "$FAKE/version")"
+  for name in app lib; do [ ! -f "$FAKE/$name" ] || echo "installed $name amd64 $(cat "$FAKE/$name")"; done ;;
+*" dpkg") echo "installed 1" ;;
+*" web") [ -f "$FAKE/version" ] && echo "installed $(cat "$FAKE/version")" ;;
+*) [ -f "$FAKE/$name" ] && echo "installed $(cat "$FAKE/$name")" ;;
+esac || exit 1`,
+		"apt-get": `for name; do :; done
+case " $* " in
+*" --simulate "*autoremove*) [ -f "$FAKE/version" ] || [ -f "$FAKE/app" ] || [ ! -f "$FAKE/lib" ] || echo "Remv lib" ;;
+*" --simulate "*install*) echo "Inst $name" ;;
+*" --simulate "*remove*) echo "Remv $name" ;;
+*" install lib "*) echo 1.0 >"$FAKE/lib" ;;
+*" install "*) [ -f "$FAKE/lib" ] || echo 1.0 >"$FAKE/lib"
+  case $name in
+  web) echo 1.0 >"$FAKE/version"; echo program >"$FAKE/program"; echo default >"$FAKE/conf"; touch "$FAKE/running" ;;
+  *) echo 1.0 >"$FAKE/$name" ;;
+  esac ;;
+*" remove web "*) rm -f "$FAKE/version" "$FAKE/program" "$FAKE/running" ;;
+*" remove "*) rm "$FAKE/$name" ;;
 esac`,
 		"systemctl": `case $1 in
 show) if [ -f "$FAKE/version" ]; then echo LoadState=loaded; else echo LoadState=not-found; fi
