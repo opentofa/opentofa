@@ -117,7 +117,12 @@ func declared(arguments map[string]string) *Object {
 	return &Object{Attributes: maps.Clone(arguments)}
 }
 
-var types = map[string]Type{"file": File{}, "package": Package{}, "service": Service{}}
+var types = map[string]Type{
+	"directory": Directory{},
+	"file":      File{},
+	"package":   Package{},
+	"service":   Service{},
+}
 
 // Lookup returns a type of resource by name.
 func Lookup(name string) (Type, bool) {
