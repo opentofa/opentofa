@@ -5,21 +5,29 @@ package resource
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"strings"
+	"time"
 )
 
 // output runs a command under a root directory and returns what it writes,
 // also when it fails. The command cannot ask anything.
 func output(root, name string, arguments ...string) (string, error) {
+	return outputContext(context.Background(), root, name, arguments...)
+}
+
+// outputContext runs a command until a context ends.
+func outputContext(ctx context.Context, root, name string, arguments ...string) (string, error) {
 	if root != "/" {
 		arguments = append([]string{root, name}, arguments...)
 		name = "chroot"
 	}
-	command := exec.Command(name, arguments...)
+	command := exec.CommandContext(ctx, name, arguments...)
+	command.WaitDelay = time.Second
 	command.Env = append(os.Environ(), "LC_ALL=C", "DEBIAN_FRONTEND=noninteractive")
 	var stderr bytes.Buffer
 	command.Stderr = &stderr
