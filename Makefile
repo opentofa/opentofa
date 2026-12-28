@@ -8,8 +8,10 @@ export PATH := $(BIN):$(PATH)
 # Each development tool is pinned in its own module under tools/.
 GOLANGCI_LINT = $(GO) tool -modfile=tools/golangci-lint/go.mod golangci-lint
 GORELEASER = $(GO) tool -modfile=tools/goreleaser/go.mod goreleaser
+# Where the command embeds the agents from.
+AGENTS := internal/transport/agents
 
-.PHONY: help prepare build test format format-check lint snapshot lab-up lab-down lab-status lab-plan lab-apply lab-destroy
+.PHONY: help prepare agents build test format format-check lint snapshot lab-up lab-down lab-status lab-plan lab-apply lab-destroy
 .DEFAULT_GOAL := help
 
 help: ## Show the targets.
@@ -18,7 +20,15 @@ help: ## Show the targets.
 prepare: ## Install the pinned OpenTofu into .bin.
 	scripts/prepare.sh $(BIN)
 
-build: ## Build the command into bin/tofa.
+agents: ## Build the agents that the command embeds.
+	@mkdir -p bin
+	for arch in amd64 arm64; do \
+		CGO_ENABLED=0 GOOS=linux GOARCH=$$arch $(GO) build -trimpath -buildvcs=false -ldflags '-s -w' \
+			-o bin/tofa-agent_linux_$$arch ./cmd/tofa-agent && \
+		gzip -9nc bin/tofa-agent_linux_$$arch >$(AGENTS)/tofa-agent_linux_$$arch.gz || exit 1; \
+	done
+
+build: agents ## Build the command into bin/tofa.
 	$(GO) build -trimpath -o bin/tofa ./cmd/tofa
 
 test: ## Run the unit and functional tests.

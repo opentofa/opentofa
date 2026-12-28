@@ -9,6 +9,11 @@ version: 2
 
 project_name: opentofa
 
+# The command embeds the agents.
+before:
+  hooks:
+    - make agents
+
 builds:
   - main: ./cmd/tofa
     binary: tofa
