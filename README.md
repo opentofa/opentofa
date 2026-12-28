@@ -205,6 +205,24 @@ replaces the whole directory, with what was added to it: keep data elsewhere.
 Changes made by hand inside are not seen, and a directory that does not come
 from an archive is refused.
 
+### SSH keys
+
+`authorized_key` lets a user open a session with a public key. The other keys
+of the user are left as they are:
+
+```hcl
+resource "authorized_key" "laptop" {
+  host       = host.web
+  privileged = true
+  user       = "app"
+  key        = "ssh-ed25519 AAAA... laptop"
+  options    = "no-pty"
+}
+```
+
+`options` is optional. The key goes in `.ssh/authorized_keys`, in the home of
+the user, and is removed when it is no longer declared.
+
 ### Packages
 
 `package` manages a package of the distribution, with its own package manager.
