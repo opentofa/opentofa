@@ -1,0 +1,153 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Chris <goabonga@pm.me>
+
+package resource
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"syscall"
+)
+
+const defaultMode = "0644"
+
+var validMode = regexp.MustCompile(`^0[0-7]{3}$`)
+
+// File is a regular file with a content and permissions. An existing file
+// keeps its owner and its group.
+type File struct{}
+
+// Key returns the attribute that identifies a file.
+func (File) Key() string { return "path" }
+
+// Arguments returns the arguments of a file.
+func (File) Arguments() map[string]Argument {
+	return map[string]Argument{
+		"path": {Required: true, Check: func(value string) string {
+			if !filepath.IsAbs(value) || filepath.Clean(value) != value || value == "/" {
+				return "The path of a file is absolute, without . or .. and without a final slash."
+			}
+			return ""
+		}},
+		"content": {Required: true},
+		"mode": {Check: func(value string) string {
+			if !validMode.MatchString(value) {
+				return `The mode of a file is written in octal, as in "0644".`
+			}
+			return ""
+		}},
+	}
+}
+
+// Object returns the file that the arguments describe.
+func (File) Object(arguments map[string]string) *Object {
+	mode := arguments["mode"]
+	if mode == "" {
+		mode = defaultMode
+	}
+	return &Object{
+		Attributes: map[string]string{"path": arguments["path"], "mode": mode},
+		Content:    []byte(arguments["content"]),
+	}
+}
+
+// Read returns the file at a path, nil when there is none.
+func (File) Read(path string) (*Object, error) {
+	info, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s exists and is not a regular file", path)
+	}
+	content, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return &Object{Attributes: map[string]string{"path": path, "mode": octal(info.Mode())}, Content: content}, nil
+}
+
+// Write replaces the file at once: a reader sees the old content or the new
+// one, never a part of it.
+func (File) Write(object *Object) (err error) {
+	path := object.Attributes["path"]
+	mode, err := strconv.ParseUint(object.Attributes["mode"], 8, 32)
+	if err != nil {
+		return err
+	}
+	temporary, err := os.CreateTemp(filepath.Dir(path), ".tofa-*")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			_ = temporary.Close()
+			_ = os.Remove(temporary.Name())
+		}
+	}()
+	if _, err = temporary.Write(object.Content); err != nil {
+		return err
+	}
+	if err = keepOwner(path, temporary); err != nil {
+		return err
+	}
+	if err = temporary.Chmod(fs.FileMode(mode)); err != nil {
+		return err
+	}
+	if err = temporary.Sync(); err != nil {
+		return err
+	}
+	if err = temporary.Close(); err != nil {
+		return err
+	}
+	return os.Rename(temporary.Name(), path)
+}
+
+// Delete removes the file at a path.
+func (File) Delete(path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// keepOwner gives a new file the owner and the group of the one it replaces.
+func keepOwner(path string, file *os.File) error {
+	info, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	created, err := file.Stat()
+	if err != nil {
+		return err
+	}
+	old, ok := info.Sys().(*syscall.Stat_t)
+	current, currentOK := created.Sys().(*syscall.Stat_t)
+	if !ok || !currentOK || old.Uid == current.Uid && old.Gid == current.Gid {
+		return nil
+	}
+	return file.Chown(int(old.Uid), int(old.Gid))
+}
+
+// octal writes the permissions of a file with its special bits, as chmod
+// reads them.
+func octal(mode fs.FileMode) string {
+	bits := uint32(mode.Perm())
+	for flag, bit := range map[fs.FileMode]uint32{fs.ModeSetuid: 0o4000, fs.ModeSetgid: 0o2000, fs.ModeSticky: 0o1000} {
+		if mode&flag != 0 {
+			bits |= bit
+		}
+	}
+	return fmt.Sprintf("%04o", bits)
+}
