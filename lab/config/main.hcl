@@ -15,8 +15,10 @@ locals {
 # are in the SSH configuration that make lab-plan and make lab-apply give.
 host "node" {
   for_each = {
-    node1 = "10.36.10.11"
-    node2 = "10.36.10.12"
+    node1  = "10.36.10.11"
+    node2  = "10.36.10.12"
+    centos = "10.36.10.13"
+    arch   = "10.36.10.14"
   }
   address = each.value
 }
