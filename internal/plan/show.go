@@ -4,6 +4,7 @@
 package plan
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"maps"
@@ -108,7 +109,8 @@ func (c *Change) showDrift(text *strings.Builder) {
 			fmt.Fprintf(text, "    %s: %s -> %s\n", name, printable(before), printable(found.Attributes[name]))
 		}
 	}
-	if digest(c.Recorded) == found.Digest() {
+	// Another version of a package has other files: that is one change.
+	if digest(c.Recorded) == found.Digest() || bytes.Equal(c.Applied, found.Content) || c.Recorded.Attributes["version"] != found.Attributes["version"] {
 		return
 	}
 	fmt.Fprintf(text, "    sha256: %s%s -> %s\n", short(digest(c.Recorded)), at, short(found.Digest()))

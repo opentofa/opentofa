@@ -6,6 +6,7 @@
 package plan
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -80,6 +81,8 @@ type Plan struct {
 	state    *state.State
 	store    *state.Store
 	machines *machines
+	// files are the paths of the managed files, by machine.
+	files map[string]map[string]bool
 }
 
 // Close ends the connections to the machines.
@@ -109,6 +112,7 @@ func New(configuration *config.Config, store *state.Store, connect Connect) (_ *
 	}
 
 	plan := &Plan{state: recorded, store: store, machines: newMachines(connect)}
+	plan.files = managedFiles(configuration, declared, recorded)
 	defer func() {
 		if diags.HasErrors() {
 			_ = plan.Close()
@@ -181,11 +185,10 @@ func (p *Plan) reachAll(configuration *config.Config, declared []target) hcl.Dia
 // compare returns the change of a declared resource.
 func (p *Plan) compare(configuration *config.Config, t target, claimed map[string]bool) (*Change, error) {
 	key := t.object.Attributes[t.kind.Key()]
-	machine, err := p.machines.get(t.host)
+	at, err := p.place(t.host, t.declared.Type, t.declared.Privileged.True())
 	if err != nil {
 		return nil, err
 	}
-	at := place{host: t.host, machine: machine, typeName: t.declared.Type, privileged: t.declared.Privileged.True()}
 	actual, err := at.read(key)
 	if err != nil {
 		return nil, err
@@ -306,12 +309,30 @@ func (p *Plan) compareRemoved(configuration *config.Config, change *Change, clai
 func (p *Plan) drift(change *Change, actual *resource.Object) error {
 	applied := change.Recorded
 	change.Drifted = actual == nil || !maps.Equal(actual.Attributes, applied.Attributes) || actual.Digest() != digest(applied)
+	if digest(applied) == "" {
+		return nil
+	}
 	content, err := p.store.Content(digest(applied))
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
 		return err
 	}
-	change.Applied = content
+	// The files managed on their own may not be the same ones as before.
+	change.Applied = change.last().own(content)
+	if actual != nil && bytes.Equal(change.Applied, actual.Content) {
+		change.Drifted = !maps.Equal(actual.Attributes, applied.Attributes)
+	}
 	return nil
+}
+
+// last returns where the object last applied is.
+func (c *Change) last() place {
+	if c.before.machine != nil {
+		return c.before
+	}
+	return c.at
 }
 
 // digest returns the sum of the content last applied.

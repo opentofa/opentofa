@@ -107,10 +107,25 @@ type place struct {
 	machine    *connection
 	typeName   string
 	privileged bool
+	// files are the paths of the managed files of the machine.
+	files map[string]bool
 }
 
 func (p place) read(key string) (*resource.Object, error) {
-	return p.do(agent.Request{Operation: agent.Read, Key: key})
+	object, err := p.do(agent.Request{Operation: agent.Read, Key: key})
+	if object != nil {
+		object.Content = p.own(object.Content)
+	}
+	return object, err
+}
+
+// own returns the content of an object without what other resources manage: a
+// file that is managed on its own is not a change of its package.
+func (p place) own(content []byte) []byte {
+	if p.typeName != "package" || content == nil {
+		return content
+	}
+	return resource.WithoutFiles(content, p.files)
 }
 
 func (p place) write(object *resource.Object) error {
@@ -158,17 +173,48 @@ func reach(declared *config.Host) (transport.Host, bool) {
 	return host, true
 }
 
-// lastPlace returns where a resource of the state is. The declaration of its
-// host comes first, as the address of a machine can change; a host that is no
-// longer declared is reached as it was.
-func (p *Plan) lastPlace(configuration *config.Config, recorded *state.Resource) (place, error) {
+// lastHost tells how to reach the host of a resource of the state. The
+// declaration of the host comes first, as the address of a machine can change;
+// a host that is no longer declared is reached as it was.
+func lastHost(configuration *config.Config, recorded *state.Resource) transport.Host {
 	local := recorded.Connection == config.ConnectionLocal
 	host := transport.Host{Local: local, Address: recorded.Address, User: recorded.User, Port: recorded.Port}
 	if declared, ok := configuration.Hosts[recorded.Host]; ok {
 		if current, known := reach(declared); known && current.Local == local {
-			host = current
+			return current
 		}
 	}
+	return host
+}
+
+// lastPlace returns where a resource of the state is.
+func (p *Plan) lastPlace(configuration *config.Config, recorded *state.Resource) (place, error) {
+	return p.place(lastHost(configuration, recorded), recorded.Type, recorded.Privileged)
+}
+
+func (p *Plan) place(host transport.Host, typeName string, privileged bool) (place, error) {
 	machine, err := p.machines.get(host)
-	return place{host: host, machine: machine, typeName: recorded.Type, privileged: recorded.Privileged}, err
+	return place{host: host, machine: machine, typeName: typeName, privileged: privileged, files: p.files[host.Endpoint()]}, err
+}
+
+// managedFiles returns the paths of the files that are managed on each
+// machine, or were until now.
+func managedFiles(configuration *config.Config, declared []target, recorded *state.State) map[string]map[string]bool {
+	files := map[string]map[string]bool{}
+	add := func(host transport.Host, typeName, path string) {
+		if typeName != "file" {
+			return
+		}
+		if files[host.Endpoint()] == nil {
+			files[host.Endpoint()] = map[string]bool{}
+		}
+		files[host.Endpoint()][path] = true
+	}
+	for _, t := range declared {
+		add(t.host, t.declared.Type, t.object.Attributes["path"])
+	}
+	for _, r := range recorded.Resources {
+		add(lastHost(configuration, r), r.Type, r.Attributes["path"])
+	}
+	return files
 }
