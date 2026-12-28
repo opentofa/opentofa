@@ -116,3 +116,21 @@ locals { all = [var.name, var.port, var.site.tls] }
 		})
 	}
 }
+
+func TestInputsFromEnvironment(t *testing.T) {
+	t.Setenv("TOFA_VAR_a", "environment")
+	t.Setenv("TOFA_VAR_b", "environment")
+	t.Setenv("TOFA_VAR_unknown", "ignored")
+	dir := t.TempDir()
+	text := "variable \"a\" { default = \"x\" }\nvariable \"b\" {}\nlocals { all = \"${var.a} ${var.b}\" }\n"
+	if err := os.WriteFile(filepath.Join(dir, "main.hcl"), []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	config, diags := Load(dir, map[string]string{"a": "option"})
+	if diags.HasErrors() {
+		t.Fatal(diags)
+	}
+	if got := config.Locals["all"].Value.AsString(); got != "option environment" {
+		t.Errorf("got %q, want the option before the environment", got)
+	}
+}
