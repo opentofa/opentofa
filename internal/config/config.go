@@ -33,6 +33,8 @@ type Config struct {
 	// Order holds the addresses of the resources, each one after those it
 	// depends on.
 	Order []string
+
+	dir string
 }
 
 // Load reads the configuration files of a directory, without its
@@ -42,6 +44,7 @@ type Config struct {
 func Load(dir string, inputs map[string]string) (*Config, hcl.Diagnostics) {
 	parser := hclparse.NewParser()
 	config := &Config{
+		dir:       dir,
 		Variables: map[string]*Variable{},
 		Locals:    map[string]*Local{},
 		Hosts:     map[string]*Host{},

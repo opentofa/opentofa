@@ -11,6 +11,7 @@ import (
 
 	"github.com/hashicorp/hcl/v2"
 	"github.com/zclconf/go-cty/cty"
+	"github.com/zclconf/go-cty/cty/function"
 
 	"github.com/opentofa/opentofa/internal/graph"
 )
@@ -23,7 +24,7 @@ type node struct {
 	// links name other declarations without using their value.
 	links []hcl.Traversal
 	// evaluate computes the value once every reference has one.
-	evaluate func(values) (cty.Value, hcl.Diagnostics)
+	evaluate func(scope) (cty.Value, hcl.Diagnostics)
 }
 
 // resolve checks the references between the declarations and computes their
@@ -74,11 +75,11 @@ func (c *Config) resolve() hcl.Diagnostics {
 			Subject:  nodes[cycle.Nodes[0]].declared.Ptr(),
 		})
 	}
-	known := values{}
+	known := scope{values: map[string]cty.Value{}, functions: functions(c.dir)}
 	for _, address := range order {
 		value, valueDiags := nodes[address].evaluate(known)
 		diags = append(diags, valueDiags...)
-		known[address] = value
+		known.values[address] = value
 	}
 	c.setDependencies(order, targets)
 	return diags
@@ -159,7 +160,7 @@ func (r *Resource) node() (node, hcl.Diagnostics) {
 	return node{declared: r.Range, expressions: used, links: links, evaluate: r.evaluate}, diags
 }
 
-func (v *Variable) evaluate(values) (cty.Value, hcl.Diagnostics) {
+func (v *Variable) evaluate(scope) (cty.Value, hcl.Diagnostics) {
 	value := cty.UnknownVal(v.Type)
 	if v.Input != cty.NilVal {
 		value = v.Input
@@ -172,13 +173,13 @@ func (v *Variable) evaluate(values) (cty.Value, hcl.Diagnostics) {
 	return value, nil
 }
 
-func (l *Local) evaluate(known values) (cty.Value, hcl.Diagnostics) {
+func (l *Local) evaluate(known scope) (cty.Value, hcl.Diagnostics) {
 	var diags hcl.Diagnostics
 	l.Value, diags = known.of(l.Expr)
 	return l.Value, diags
 }
 
-func (h *Host) evaluate(known values) (cty.Value, hcl.Diagnostics) {
+func (h *Host) evaluate(known scope) (cty.Value, hcl.Diagnostics) {
 	var diags hcl.Diagnostics
 	attributes := map[string]cty.Value{
 		"connection": cty.StringVal(ConnectionSSH),
@@ -255,7 +256,7 @@ func checkHost(name string, value cty.Value, expr hcl.Expression) hcl.Diagnostic
 	}}
 }
 
-func (r *Resource) evaluate(known values) (cty.Value, hcl.Diagnostics) {
+func (r *Resource) evaluate(known scope) (cty.Value, hcl.Diagnostics) {
 	var diags hcl.Diagnostics
 	attributes := map[string]cty.Value{}
 	for _, name := range slices.Sorted(maps.Keys(r.Attributes)) {
@@ -315,12 +316,16 @@ func (r *Resource) links() ([]hcl.Traversal, hcl.Diagnostics) {
 	return links, diags
 }
 
-// values holds the values of the declarations by address.
-type values map[string]cty.Value
+// scope is what an expression can use: the values of the declarations, by
+// address, and the functions.
+type scope struct {
+	values    map[string]cty.Value
+	functions map[string]function.Function
+}
 
 // of evaluates an expression whose references all have a value. The result
 // is unknown when the evaluation fails, so that a mistake is reported once.
-func (v values) of(expr hcl.Expression) (cty.Value, hcl.Diagnostics) {
+func (s scope) of(expr hcl.Expression) (cty.Value, hcl.Diagnostics) {
 	roots := map[string]map[string]cty.Value{}
 	for _, reference := range expr.Variables() {
 		address, _ := target(reference)
@@ -328,9 +333,9 @@ func (v values) of(expr hcl.Expression) (cty.Value, hcl.Diagnostics) {
 		if roots[root] == nil {
 			roots[root] = map[string]cty.Value{}
 		}
-		roots[root][name] = v[address]
+		roots[root][name] = s.values[address]
 	}
-	context := &hcl.EvalContext{Variables: map[string]cty.Value{}}
+	context := &hcl.EvalContext{Variables: map[string]cty.Value{}, Functions: s.functions}
 	for root, names := range roots {
 		context.Variables[root] = cty.ObjectVal(names)
 	}

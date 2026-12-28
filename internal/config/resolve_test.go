@@ -120,7 +120,7 @@ func TestResolveErrors(t *testing.T) {
 		{"unknown resource", resource("path = file.b.path"), "file.b is not declared", 4},
 		{"unknown attribute", resource("path = host.web1.name"), "Unsupported attribute", 4},
 		{"bare name", resource("path = motd"), "Invalid reference", 4},
-		{"function", resource(`path = upper("a")`), "Function calls not allowed", 4},
+		{"function", resource(`path = nope("a")`), "Call to unknown function", 4},
 		{"unknown dependency", resource("depends_on = [file.b]"), "file.b is not declared", 4},
 		{"dependency on a host", resource("depends_on = [host.web1]"), "Invalid dependency", 4},
 		{"dependency on itself", resource("depends_on = [file.a]"), "file.a -> file.a", 2},
