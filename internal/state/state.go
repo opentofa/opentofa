@@ -40,9 +40,15 @@ type State struct {
 
 // Resource is a managed resource.
 type Resource struct {
-	Type       string            `json:"type"`
-	Host       string            `json:"host"`
-	Connection string            `json:"connection"`
+	Type       string `json:"type"`
+	Host       string `json:"host"`
+	Connection string `json:"connection"`
+	// Address, User and Port reach the host once it is no longer declared.
+	Address string `json:"address,omitempty"`
+	User    string `json:"user,omitempty"`
+	Port    int    `json:"port,omitempty"`
+	// Privileged tells that the resource is managed as root.
+	Privileged bool              `json:"privileged,omitempty"`
 	Attributes map[string]string `json:"attributes"`
 	DependsOn  []string          `json:"depends_on,omitempty"`
 	// Versions are the contents that were applied, the last one first.
