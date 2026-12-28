@@ -48,3 +48,7 @@ make snapshot   # dist/: one archive per platform and their SHA-256 sums
 
 [GoReleaser](https://goreleaser.com/) builds what a release ships, for
 the current commit and without publishing anything.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md).
