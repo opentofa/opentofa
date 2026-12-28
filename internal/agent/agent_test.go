@@ -4,7 +4,7 @@
 package agent
 
 import (
-	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -16,8 +16,15 @@ import (
 // connect returns a client whose server runs in the test process.
 func connect(t *testing.T, server *Server) *Client {
 	t.Helper()
-	toServer, fromClient := io.Pipe()
-	toClient, fromServer := io.Pipe()
+	// These pipes have a buffer, as a connection has.
+	toServer, fromClient, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	toClient, fromServer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
 	served := make(chan error, 1)
 	go func() {
 		served <- server.Serve(toServer, fromServer)
