@@ -152,6 +152,20 @@ and only replaces it when the command succeeds.
 Without `owner` or `group`, an existing file keeps its own. A symbolic link or a directory
 at that path is an error.
 
+### Directories and links
+
+`directory` manages a directory, without what it holds, and `symlink` a
+symbolic link:
+
+| Type | Arguments |
+| --- | --- |
+| `directory` | `path`, `mode` (`"0755"` by default), `owner`, `group` |
+| `symlink` | `path`, `target` |
+
+The parent directory must exist. A directory that is no longer declared is
+removed when tofa made it and it is empty: with something in it, `apply`
+stops with an error and keeps it.
+
 ### Packages
 
 `package` manages a package of the distribution, with its own package manager.
