@@ -1,2 +1,4 @@
 /bin/
 /dist/
+/lab/.terraform/
+/lab/terraform.tfvars
