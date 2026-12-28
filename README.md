@@ -16,6 +16,8 @@ tofa plan                   # show the changes to make
 tofa apply                  # show the changes, then make them once confirmed
 tofa apply -auto-approve    # make them without asking
 tofa destroy                # remove all that is managed, once confirmed
+tofa apply -wave=N          # change N machines, then the next ones
+tofa run ACTION             # do an action, once confirmed
 tofa show -json             # show what is managed, as JSON
 tofa state rm NAME          # stop managing a resource or a host
 tofa plan -var NAME=VALUE   # give a value to a variable
@@ -58,6 +60,7 @@ resource "file" "motd" {
 | `locals` | any named values | `local.NAME` |
 | `host "NAME"` | `connection` (`"ssh"`, the default, or `"local"`), `address` (required unless local), `user`, `port` | `host.NAME` |
 | `resource "TYPE" "NAME"` | `host`, optionally `depends_on` and `privileged`, and the arguments of the type | `TYPE.NAME` |
+| `action "TYPE" "NAME"` | `host`, optionally `triggered_by` and `privileged`, and the arguments of the type | |
 
 `-var` gives a variable a value that replaces its default, for `validate`,
 `plan`, `apply` and `destroy`; it can be repeated.
@@ -124,8 +127,7 @@ something. What is not declared is left as it is.
 | `enabled` | whether it starts with the machine |
 
 A service that is no longer declared is left as it is: to stop it, declare
-`running = false`. A service that already runs is not restarted when a file
-changes.
+`running = false`. To reload one when a file changes, use an action.
 
 ### Order
 
@@ -148,6 +150,31 @@ resource "service" "nginx" {
   depends_on = [package.nginx]
 }
 ```
+
+## Actions
+
+An action is an operation, not a state: it is done once the resources of its
+`triggered_by` have changed, and only once whatever their number.
+
+```hcl
+action "service_reload" "nginx" {
+  host         = host.web1
+  name         = "nginx"
+  privileged   = true
+  triggered_by = [package.nginx]
+}
+```
+
+| Type | Arguments | What it does |
+| --- | --- | --- |
+| `service_reload` | `name` | reloads a unit of systemd |
+| `service_restart` | `name` | restarts a unit of systemd |
+| `command` | `command` | runs a command with `sh` |
+
+The plan shows the actions to do. They come after all the changes of their
+machine. An action that fails, or that a failure prevents, stays to do for the
+next `apply`. `tofa run action.TYPE.NAME` does one on demand, once
+confirmed.
 
 ## Hosts
 
@@ -190,6 +217,8 @@ nothing. `apply` shows the same plan and asks before making the changes.
 - `apply` changes up to ten machines at the same time, and each one step by
   step. A failure stops the rest of its machine and what depends on it; the
   other machines go on. What was done is kept.
+- With `-wave=N`, `apply` changes N machines, with their actions, and goes on
+  with the next ones only when all went well.
 - `apply` refuses to touch a resource that changed since the plan was shown,
   and checks each one after its change.
 
