@@ -20,6 +20,12 @@ type Host struct {
 	Range hcl.Range
 }
 
+// The connections to a host.
+const (
+	ConnectionSSH   = "ssh"
+	ConnectionLocal = "local"
+)
+
 // Address is the name of the host in a reference.
 func (h *Host) Address() string { return "host." + h.Name }
 
@@ -53,7 +59,8 @@ var rootSchema = &hcl.BodySchema{
 
 var hostSchema = &hcl.BodySchema{
 	Attributes: []hcl.AttributeSchema{
-		{Name: "address", Required: true},
+		{Name: "connection"},
+		{Name: "address"},
 		{Name: "user"},
 		{Name: "port"},
 	},

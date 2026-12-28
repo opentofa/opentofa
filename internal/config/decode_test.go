@@ -50,7 +50,7 @@ func TestDecodeErrors(t *testing.T) {
 	}{
 		{"unknown block", "\nterraform {}\n", "Unsupported block type", 2},
 		{"attribute at the root", "a = 1\n", "Unsupported argument", 1},
-		{"host without address", "host \"web1\" {}\n", `"address" is required`, 1},
+		{"host without address", "host \"web1\" {}\n", "needs an address", 1},
 		{"unknown host argument", "host \"web1\" {\n  address = \"a\"\n  color = 1\n}\n", "Unsupported argument", 3},
 		{"duplicate host", host + host, "host.web1 is already declared at", 2},
 		{"invalid name", `host "1 web" { address = "a" }`, "Invalid name", 1},

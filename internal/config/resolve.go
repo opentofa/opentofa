@@ -131,9 +131,10 @@ func (l *Local) evaluate(known values) (cty.Value, hcl.Diagnostics) {
 func (h *Host) evaluate(known values) (cty.Value, hcl.Diagnostics) {
 	var diags hcl.Diagnostics
 	attributes := map[string]cty.Value{
-		"address": cty.NullVal(cty.String),
-		"user":    cty.NullVal(cty.String),
-		"port":    cty.NullVal(cty.Number),
+		"connection": cty.StringVal(ConnectionSSH),
+		"address":    cty.NullVal(cty.String),
+		"user":       cty.NullVal(cty.String),
+		"port":       cty.NullVal(cty.Number),
 	}
 	for _, name := range slices.Sorted(maps.Keys(h.Attributes)) {
 		expr := h.Attributes[name].Expr
@@ -147,6 +148,15 @@ func (h *Host) evaluate(known values) (cty.Value, hcl.Diagnostics) {
 		diags = append(diags, valueDiags...)
 		attributes[name] = value
 	}
+	connection := attributes["connection"]
+	if _, ok := h.Attributes["address"]; !ok && connection.RawEquals(cty.StringVal(ConnectionSSH)) {
+		diags = append(diags, &hcl.Diagnostic{
+			Severity: hcl.DiagError,
+			Summary:  "Missing address",
+			Detail:   `A host needs an address, unless its connection is "local".`,
+			Subject:  h.Range.Ptr(),
+		})
+	}
 	h.Value = cty.ObjectVal(attributes)
 	return h.Value, diags
 }
@@ -158,6 +168,8 @@ func checkHost(name string, value cty.Value, expr hcl.Expression) hcl.Diagnostic
 	}
 	var problem string
 	switch {
+	case name == "connection" && (value.IsNull() || value.AsString() != ConnectionSSH && value.AsString() != ConnectionLocal):
+		problem = `The connection to a host is "ssh" or "local".`
 	case name == "address" && (value.IsNull() || value.AsString() == ""):
 		problem = "The address of a host cannot be empty."
 	case name == "port" && !value.IsNull():
