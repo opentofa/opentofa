@@ -160,7 +160,8 @@ run_tofa() {
   while read -r name domain address; do
     [ "$(state_of "$domain")" = "running" ] || die "$name is not running: run make lab-up"
     echo "=== $name ($address)"
-    tar -c -C "$bin" tofa -C "$here/config" . \
+    # A state left here by a local run must not replace the one of the machine.
+    tar -c --exclude=.tofa -C "$bin" tofa -C "$here/config" . \
       | on_machine "$address" "mkdir -p tofa && rm -f tofa/*.hcl && tar -x -C tofa"
     on_machine "$address" sudo tofa/tofa -chdir=tofa "$@" </dev/null
   done < <(machines)
