@@ -70,6 +70,9 @@ func TestRequestErrors(t *testing.T) {
 		{Request{Operation: "move", Type: "file"}, "unknown operation"},
 		{Request{Operation: Write, Type: "file"}, "nothing to write"},
 		{Request{Operation: Read, Type: "file", Key: "/"}, "not a regular file"},
+		{Request{Operation: Run, Type: "file"}, "unknown action type"},
+		{Request{Operation: Run, Type: "command"}, "no arguments"},
+		{Request{Operation: Run, Type: "command", Object: &resource.Object{}}, "running system"},
 	}
 	// The same agent answers after each error.
 	for _, tt := range tests {
