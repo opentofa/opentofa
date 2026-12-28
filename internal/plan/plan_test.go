@@ -69,7 +69,8 @@ func (l *lab) file(address, name, content, more string) string {
 		address, l.path(name), content, more)
 }
 
-func (l *lab) plan(resources ...string) (*Plan, hcl.Diagnostics) {
+// load writes and reads a configuration that has the local host.
+func (l *lab) load(resources ...string) *config.Config {
 	l.Helper()
 	text := "host \"me\" { connection = \"local\" }\n" + strings.Join(resources, "")
 	l.check(os.WriteFile(filepath.Join(l.configuration, "main.hcl"), []byte(text), 0o600))
@@ -77,7 +78,12 @@ func (l *lab) plan(resources ...string) (*Plan, hcl.Diagnostics) {
 	if diags.HasErrors() {
 		l.Fatal(diags)
 	}
-	plan, diags := New(configuration, l.store, l.connect)
+	return configuration
+}
+
+func (l *lab) plan(resources ...string) (*Plan, hcl.Diagnostics) {
+	l.Helper()
+	plan, diags := New(l.load(resources...), l.store, l.connect)
 	if plan != nil {
 		l.Cleanup(func() { l.check(plan.Close()) })
 	}
