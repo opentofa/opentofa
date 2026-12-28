@@ -19,9 +19,13 @@ import (
 // Apply makes the changes, and calls done after each one, one call at a time.
 // The changes of a machine are made one by one, in order, while the machines
 // go on at the same time. A failure stops the rest of its machine and what
-// depends on it. The state is saved after each change: it always holds those
+// depends on it, and the next waves. The state is saved after each change: it always holds those
 // already made. The store must be locked since before the plan was made.
 func (p *Plan) Apply(done func(*Change)) error {
+	previous, err := p.order()
+	if err != nil {
+		return err
+	}
 	n := len(p.Changes)
 	errs, stopped, finished := make([]error, n), make([]bool, n), make([]chan struct{}, n)
 	// touched holds the changes that may have changed what depends on them.
@@ -36,7 +40,7 @@ func (p *Plan) Apply(done func(*Change)) error {
 	slots := make(chan struct{}, maxParallel)
 	each(n, func(i int) {
 		defer close(finished[i])
-		for _, before := range p.previous(i) {
+		for _, before := range previous[i] {
 			<-finished[before]
 			stopped[i] = stopped[i] || stopped[before]
 			if triggered(i, before) {
@@ -72,19 +76,6 @@ func (p *Plan) Apply(done func(*Change)) error {
 		return err
 	}
 	return p.store.Prune(p.state)
-}
-
-// previous returns the changes to wait for before a change. They all come
-// before it in the plan, so that no change waits for itself.
-func (p *Plan) previous(i int) []int {
-	change := p.Changes[i]
-	var list []int
-	for j, other := range p.Changes[:i] {
-		if change.sharesMachine(other) || change.follows(other) {
-			list = append(list, j)
-		}
-	}
-	return list
 }
 
 // follows tells whether a change that comes later in the plan depends on

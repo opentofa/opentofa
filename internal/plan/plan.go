@@ -84,6 +84,9 @@ type Change struct {
 // Plan is a list of changes, in the order they are applied.
 type Plan struct {
 	Changes []*Change
+	// WaveSize is the number of machines to change before the next ones, which
+	// wait for their success. Without it, no machine waits for another.
+	WaveSize int
 
 	// mutex protects the state while the changes are made.
 	mutex    sync.Mutex
