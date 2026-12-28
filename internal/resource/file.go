@@ -92,7 +92,15 @@ func (File) Read(root, path string) (*Object, error) {
 
 // Write replaces the file at once: a reader sees the old content or the new
 // one, never a part of it.
-func (File) Write(root string, object *Object) (err error) {
+func (File) Write(root string, object *Object) error {
+	return replaceFile(root, object, func(file *os.File) error {
+		_, err := file.Write(object.Content)
+		return err
+	})
+}
+
+// replaceFile fills a new file and puts it in place of the one of an object.
+func replaceFile(root string, object *Object, fill func(*os.File) error) (err error) {
 	path := filepath.Join(root, object.Attributes["path"])
 	mode, err := strconv.ParseUint(object.Attributes["mode"], 8, 32)
 	if err != nil {
@@ -108,7 +116,7 @@ func (File) Write(root string, object *Object) (err error) {
 			_ = os.Remove(temporary.Name())
 		}
 	}()
-	if _, err = temporary.Write(object.Content); err != nil {
+	if err = fill(temporary); err != nil {
 		return err
 	}
 	if err = keepOwner(path, temporary); err != nil {
