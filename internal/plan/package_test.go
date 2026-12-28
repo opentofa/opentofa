@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/opentofa/opentofa/internal/transport"
 )
 
 // server is a machine whose package web brings a program, a configuration
@@ -117,4 +119,25 @@ func TestServiceStoppedOutside(t *testing.T) {
 	s.wantShown(plan, "drift: changed outside", "running: false -> true")
 	s.apply(plan)
 	s.want(nil, webPackage, webService)
+}
+
+func TestDestroy(t *testing.T) {
+	s := newServer(t)
+	s.apply(s.want([]string{"package.web: create", "file.conf: create"}, webPackage, s.conf()))
+	configuration := s.load(webPackage, s.conf())
+	plan, diags := Destroy(configuration, s.store, transport.Connector{}.Connect)
+	if diags.HasErrors() {
+		t.Fatal(diags)
+	}
+	t.Cleanup(func() { s.check(plan.Close()) })
+	s.wantShown(plan, "Plan: 2 to delete.")
+	s.apply(plan)
+	if len(configuration.Resources) != 2 {
+		t.Error("the configuration was changed")
+	}
+	saved, err := s.store.Read()
+	s.check(err)
+	if len(saved.Resources) != 0 {
+		t.Errorf("got %v, want an empty state", saved.Resources)
+	}
 }

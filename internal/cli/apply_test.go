@@ -137,6 +137,20 @@ func TestSSHConfig(t *testing.T) {
 	run(t, ExitUsage, "", "validate", "-ssh-config", "lab.conf", remote)
 }
 
+func TestDestroy(t *testing.T) {
+	dir, path := managed(t)
+	run(t, ExitOK, "", "-chdir="+dir, "apply", "-auto-approve")
+	run(t, ExitError, "no\n", "-chdir="+dir, "destroy")
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("got %v, want the file to stay without a confirmation", err)
+	}
+	stdout, _ := run(t, ExitOK, "yes\n", "-chdir="+dir, "destroy")
+	wantContains(t, stdout, "Plan: 1 to delete.")
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("got %v, want no file", err)
+	}
+}
+
 func makeDirectories(t *testing.T, paths ...string) {
 	t.Helper()
 	for _, path := range paths {
