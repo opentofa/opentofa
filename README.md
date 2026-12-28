@@ -360,6 +360,19 @@ resource "check" "web" {
 The command must change nothing: `plan` runs it too, and has nothing to show
 when it succeeds.
 
+### Scheduled commands
+
+`cron` runs a command at some times, with a file in `/etc/cron.d`:
+
+| Argument | Meaning |
+| --- | --- |
+| `name` | name of the file: letters, digits, `-` and `_` |
+| `schedule` | five fields, as in `"0 3 * * *"`, or a word such as `"@daily"` |
+| `command` | command to run, on one line |
+| `user` | user that runs it, `"root"` by default |
+
+The machine needs cron, which some distributions do not install.
+
 ### Kernel parameters
 
 `sysctl` sets a parameter of the kernel, now and when the machine starts:
