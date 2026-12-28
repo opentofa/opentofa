@@ -39,3 +39,8 @@ action "service_reload" "nginx" {
   privileged   = true
   triggered_by = [file.site[each.key]]
 }
+
+output "sites" {
+  description = "Addresses of the web servers."
+  value       = [for name in local.web : "http://${host.node[name].address}:8080/"]
+}
