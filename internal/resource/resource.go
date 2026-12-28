@@ -118,6 +118,7 @@ func declared(arguments map[string]string) *Object {
 }
 
 var types = map[string]Type{
+	"check":     Check{},
 	"command":   Shell{},
 	"directory": Directory{},
 	"file":      File{},
