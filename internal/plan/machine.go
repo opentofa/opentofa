@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/zclconf/go-cty/cty"
 
@@ -32,13 +33,15 @@ const maxParallel = 10
 type machines struct {
 	connect Connect
 	slots   chan struct{}
+	// patience is how long to wait for a machine that undoes a change.
+	patience time.Duration
 
 	mutex sync.Mutex
 	open  map[string]*connection
 }
 
 func newMachines(connect Connect) *machines {
-	return &machines{connect: connect, slots: make(chan struct{}, maxParallel), open: map[string]*connection{}}
+	return &machines{connect: connect, slots: make(chan struct{}, maxParallel), patience: 30 * time.Second, open: map[string]*connection{}}
 }
 
 // connection is a machine that answers one request at a time.

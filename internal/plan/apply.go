@@ -109,7 +109,7 @@ func (p *Plan) apply(change *Change, expected bool, done func(*Change)) error {
 	if change.operation != nil {
 		return nil
 	}
-	found, err := change.run(expected)
+	found, err := change.run(p.machines, expected)
 	if err != nil {
 		return err
 	}
@@ -181,7 +181,7 @@ func (p *Plan) save(change *Change, found *resource.Object) error {
 // the machine is no longer as it was when the plan was made: a change that was
 // not shown is never made. After a change it depends on, a difference is
 // expected instead: a package brings files and services.
-func (c *Change) run(expected bool) (*resource.Object, error) {
+func (c *Change) run(machines *machines, expected bool) (*resource.Object, error) {
 	switch c.Action {
 	case Delete:
 		return nil, c.remove(c.at, c.Actual, expected)
@@ -200,6 +200,23 @@ func (c *Change) run(expected bool) (*resource.Object, error) {
 	if !expected && !current.Equal(c.Actual) {
 		return nil, changed(key)
 	}
+	if c.Previous == nil && current.Satisfies(c.Desired) {
+		return current, nil
+	}
+	undo := c.undoOf(current)
+	err = machines.protect(c.at, c.rollback, undo, func() error {
+		current, err = c.make(key, current, expected)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	c.undo = undo
+	return current, nil
+}
+
+// make changes the machine, given the object it has, and returns the new one.
+func (c *Change) make(key string, current *resource.Object, expected bool) (*resource.Object, error) {
 	if c.Previous != nil {
 		if err := c.remove(c.before, c.Previous, expected); err != nil {
 			return nil, err

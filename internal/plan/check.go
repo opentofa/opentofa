@@ -50,8 +50,9 @@ func targets(configuration *config.Config) ([]target, hcl.Diagnostics) {
 		t := target{declared: declared, kind: kind, object: object}
 		host, hostKnown := reach(configuration.Hosts[declared.HostName])
 		t.host = host
-		t.known = hostKnown && object != nil && declared.Privileged.IsKnown() && !declared.Undetermined
+		t.known = hostKnown && object != nil && declared.Privileged.IsKnown() && declared.Rollback.IsKnown() && !declared.Undetermined
 		t.sensitive = config.IsSensitive(declared.Value)
+		diags = append(diags, checkRollback(t)...)
 		list = append(list, t)
 		if object == nil || declared.Undetermined {
 			continue

@@ -17,6 +17,7 @@ import (
 
 	"github.com/hashicorp/hcl/v2"
 
+	"github.com/opentofa/opentofa/internal/agent"
 	"github.com/opentofa/opentofa/internal/config"
 	"github.com/opentofa/opentofa/internal/graph"
 	"github.com/opentofa/opentofa/internal/resource"
@@ -78,6 +79,10 @@ type Change struct {
 	foreign bool
 	// sensitive tells that the declared content must not be shown.
 	sensitive bool
+	// rollback is the number of seconds after which the change is undone when
+	// the machine can no longer be reached. undo holds how, once it is made.
+	rollback int
+	undo     []agent.Request
 	// at is where the object is declared, or last was when it no longer is;
 	// before is where the object to replace is.
 	at, before place
@@ -247,6 +252,7 @@ func (p *Plan) compare(configuration *config.Config, t target, claimed map[strin
 		kind:      t.kind,
 		at:        at,
 		sensitive: t.sensitive,
+		rollback:  rollbackOf(t),
 		dependsOn: t.declared.Dependencies,
 	}
 	former, owner := p.formerOwner(configuration, t)

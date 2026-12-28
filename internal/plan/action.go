@@ -36,13 +36,16 @@ func actionTargets(configuration *config.Config) ([]target, hcl.Diagnostics) {
 		values, known, valueDiags := decodeArguments("An action", &declared.Resource, kind.Arguments())
 		diags = append(diags, valueDiags...)
 		host, hostKnown := reach(configuration.Hosts[declared.HostName])
-		list = append(list, target{
+		t := target{
 			declared: &declared.Resource,
 			action:   declared,
 			host:     host,
 			object:   &resource.Object{Attributes: values},
-			known:    known && hostKnown && declared.Privileged.IsKnown() && !declared.Undetermined,
-		})
+			known:    known && hostKnown && declared.Privileged.IsKnown() && declared.Rollback.IsKnown() && !declared.Undetermined,
+		}
+		diags = append(diags, checkRollback(t)...)
+		list = append(list, t)
+
 	}
 	return list, diags
 }
@@ -66,6 +69,7 @@ func (p *Plan) addActions(actions []target) error {
 			Desired:   t.object,
 			at:        at,
 			dependsOn: t.declared.Dependencies,
+			rollback:  rollbackOf(t),
 			operation: t.action,
 			pending:   p.state.Pending[t.action.Address()],
 		}
@@ -146,7 +150,11 @@ func (p *Plan) setPending(change *Change) (added bool) {
 
 // operate does an action.
 func (p *Plan) operate(change *Change, done func(*Change)) error {
-	if _, err := change.at.do(agent.Request{Operation: agent.Run, Object: change.Desired}); err != nil {
+	err := p.machines.protect(change.at, change.rollback, p.undoOfAction(change), func() error {
+		_, err := change.at.do(agent.Request{Operation: agent.Run, Object: change.Desired})
+		return err
+	})
+	if err != nil {
 		return err
 	}
 	p.mutex.Lock()
