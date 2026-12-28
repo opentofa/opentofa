@@ -47,6 +47,9 @@ type Resource struct {
 	// Privileged is a boolean, true when the resource is managed as root. It
 	// is unknown when it depends on a variable without value.
 	Privileged cty.Value
+	// Rollback is the number of seconds after which a change is undone when the
+	// machine can no longer be reached, null when it never is.
+	Rollback cty.Value
 	// HostName and Dependencies are the name of the host and the addresses
 	// of the resources this one depends on, directly or through other
 	// declarations.
@@ -62,6 +65,7 @@ type Resource struct {
 	Undetermined bool
 
 	privileged hcl.Expression
+	rollback   hcl.Expression
 	repetition repetition
 }
 
@@ -104,6 +108,7 @@ var resourceSchema = &hcl.BodySchema{
 		{Name: "host", Required: true},
 		{Name: "depends_on"},
 		{Name: "privileged"},
+		{Name: "rollback"},
 	},
 }
 
@@ -112,6 +117,7 @@ var actionSchema = &hcl.BodySchema{
 		{Name: "host", Required: true},
 		{Name: "triggered_by"},
 		{Name: "privileged"},
+		{Name: "rollback"},
 	},
 }
 
@@ -202,6 +208,7 @@ func decodeBlock(block *hcl.Block, schema *hcl.BodySchema, after string) (*Resou
 		Name:       block.Labels[1],
 		Attributes: attributes,
 		Privileged: cty.False,
+		Rollback:   cty.NullVal(cty.Number),
 		Range:      block.DefRange,
 		repetition: times,
 	}
@@ -213,6 +220,9 @@ func decodeBlock(block *hcl.Block, schema *hcl.BodySchema, after string) (*Resou
 	}
 	if attribute, ok := content.Attributes["privileged"]; ok {
 		resource.privileged = attribute.Expr
+	}
+	if attribute, ok := content.Attributes["rollback"]; ok {
+		resource.rollback = attribute.Expr
 	}
 	return resource, diags
 }

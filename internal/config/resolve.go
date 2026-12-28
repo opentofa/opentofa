@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math/big"
 	"slices"
 	"strings"
 
@@ -208,8 +209,10 @@ func (r *resolver) addBlock(address string, block *Resource, add func(resource R
 		return diags
 	}
 	used := expressions(block.Attributes)
-	if block.privileged != nil {
-		used = append(used, block.privileged)
+	for _, expression := range []hcl.Expression{block.privileged, block.rollback} {
+		if expression != nil {
+			used = append(used, expression)
+		}
 	}
 	r.nodes[address] = node{
 		declared:    block.Range,
@@ -474,20 +477,51 @@ func (r *Resource) evaluate(known scope) (cty.Value, hcl.Diagnostics) {
 		attributes[name] = value
 	}
 	r.Value = cty.ObjectVal(attributes)
-	if r.privileged != nil {
-		value, valueDiags := known.of(r.privileged)
+	setting := func(expression hcl.Expression, kind cty.Type, set *cty.Value) {
+		if expression == nil {
+			return
+		}
+		value, valueDiags := known.of(expression)
 		if !valueDiags.HasErrors() {
-			value, valueDiags = convertTo(value, cty.Bool, r.privileged)
+			value, valueDiags = convertTo(value, kind, expression)
 		}
 		if !valueDiags.HasErrors() {
-			value, valueDiags = shown(value, r.privileged)
+			value, valueDiags = shown(value, expression)
 		}
 		diags = append(diags, valueDiags...)
 		if !value.IsNull() {
-			r.Privileged = value
+			*set = value
 		}
 	}
+	setting(r.privileged, cty.Bool, &r.Privileged)
+	setting(r.rollback, cty.Number, &r.Rollback)
+	if !diags.HasErrors() {
+		diags = append(diags, r.checkRollback()...)
+	}
 	return r.Value, diags
+}
+
+// checkRollback checks the time after which a change is undone.
+func (r *Resource) checkRollback() hcl.Diagnostics {
+	if r.Rollback.IsNull() || !r.Rollback.IsKnown() {
+		return nil
+	}
+	problem := ""
+	seconds := r.Rollback.AsBigFloat()
+	switch {
+	case !seconds.IsInt() || seconds.Cmp(big.NewFloat(10)) < 0 || seconds.Cmp(big.NewFloat(600)) > 0:
+		problem = "The value is a number of seconds, from 10 to 600."
+	case r.Privileged.IsKnown() && r.Privileged.False():
+		problem = "What undoes the change runs as root: rollback needs privileged = true."
+	default:
+		return nil
+	}
+	return hcl.Diagnostics{{
+		Severity: hcl.DiagError,
+		Summary:  "Invalid rollback",
+		Detail:   problem,
+		Subject:  r.rollback.Range().Ptr(),
+	}}
 }
 
 // links returns the host of the block, and the resources it is declared after.
