@@ -39,6 +39,8 @@ func (r *Resource) Address() string { return r.Type + "." + r.Name }
 
 var rootSchema = &hcl.BodySchema{
 	Blocks: []hcl.BlockHeaderSchema{
+		{Type: "variable", LabelNames: []string{"name"}},
+		{Type: "locals"},
 		{Type: "host", LabelNames: []string{"name"}},
 		{Type: "resource", LabelNames: []string{"type", "name"}},
 	},
@@ -61,7 +63,7 @@ var resourceSchema = &hcl.BodySchema{
 
 // reserved are the first names of the references that are not resources: no
 // resource type can have them.
-var reserved = map[string]bool{"host": true}
+var reserved = map[string]bool{"var": true, "local": true, "host": true}
 
 // decode adds the blocks of a file to the configuration.
 func (c *Config) decode(body hcl.Body) hcl.Diagnostics {
@@ -72,6 +74,10 @@ func (c *Config) decode(body hcl.Body) hcl.Diagnostics {
 			continue
 		}
 		switch block.Type {
+		case "variable":
+			diags = append(diags, c.decodeVariable(block)...)
+		case "locals":
+			diags = append(diags, c.decodeLocals(block)...)
 		case "host":
 			diags = append(diags, c.decodeHost(block)...)
 		case "resource":
