@@ -86,6 +86,7 @@ var rootSchema = &hcl.BodySchema{
 		{Type: "host", LabelNames: []string{"name"}},
 		{Type: "resource", LabelNames: []string{"type", "name"}},
 		{Type: "action", LabelNames: []string{"type", "name"}},
+		{Type: "output", LabelNames: []string{"name"}},
 	},
 }
 
@@ -137,6 +138,8 @@ func (c *Config) decode(body hcl.Body) hcl.Diagnostics {
 			diags = append(diags, c.decodeResource(block)...)
 		case "action":
 			diags = append(diags, c.decodeAction(block)...)
+		case "output":
+			diags = append(diags, c.decodeOutput(block)...)
 		}
 	}
 	return diags

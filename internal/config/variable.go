@@ -91,26 +91,9 @@ func (c *Config) decodeVariable(block *hcl.Block) hcl.Diagnostics {
 		}
 		variable.Default = value
 	}
-	if attribute, ok := content.Attributes["description"]; ok {
-		value, valueDiags := attribute.Expr.Value(nil)
-		diags = append(diags, valueDiags...)
-		if !valueDiags.HasErrors() {
-			value, valueDiags = convertTo(value, cty.String, attribute.Expr)
-			diags = append(diags, valueDiags...)
-			if !valueDiags.HasErrors() && !value.IsNull() {
-				variable.Description = value.AsString()
-			}
-		}
-	}
-
-	if attribute, ok := content.Attributes["sensitive"]; ok {
-		value, valueDiags := attribute.Expr.Value(nil)
-		if !valueDiags.HasErrors() {
-			value, valueDiags = convertTo(value, cty.Bool, attribute.Expr)
-		}
-		diags = append(diags, valueDiags...)
-		variable.Sensitive = !valueDiags.HasErrors() && !value.IsNull() && value.True()
-	}
+	var descriptionDiags hcl.Diagnostics
+	variable.Description, variable.Sensitive, descriptionDiags = decodeDescription(content.Attributes)
+	diags = append(diags, descriptionDiags...)
 
 	if previous, ok := c.Variables[variable.Name]; ok {
 		return append(diags, duplicate(variable.Address(), variable.Range, previous.Range))

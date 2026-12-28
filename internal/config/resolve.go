@@ -156,6 +156,10 @@ func (r *resolver) addNodes() hcl.Diagnostics {
 			},
 		}
 	}
+	for _, output := range r.Outputs {
+		// No reference can have this name.
+		r.nodes["output "+output.Name] = node{declared: output.Range, expressions: []hcl.Expression{output.Expr}, evaluate: output.evaluate}
+	}
 	hosts, resources, actions := r.Hosts, r.Resources, r.Actions
 	r.Hosts, r.Resources, r.Actions = map[string]*Host{}, map[string]*Resource{}, map[string]*Action{}
 	for _, block := range hosts {
