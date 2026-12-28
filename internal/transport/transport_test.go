@@ -107,10 +107,14 @@ func TestSSHArguments(t *testing.T) {
 		}
 	}
 	all = strings.Join(Connector{}.arguments(Host{Address: "web"}), " ")
-	for _, option := range []string{" -F ", " -l ", " -p "} {
+	for _, option := range []string{" -F ", " -l ", " -p ", "ControlPath"} {
 		if strings.Contains(all, option) {
 			t.Errorf("got %q, want no%s", all, option)
 		}
+	}
+	all = strings.Join(Connector{}.arguments(Host{Address: "web", Fresh: true}), " ")
+	if !strings.Contains(all, " -o ControlPath=none ") {
+		t.Errorf("got %q, want a connection that is not shared", all)
 	}
 }
 
