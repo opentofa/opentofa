@@ -2,15 +2,21 @@
 # Copyright (c) 2026 Chris <goabonga@pm.me>
 
 GO ?= go
+# Tools installed by make prepare, used before those of the system.
+BIN := $(CURDIR)/.bin
+export PATH := $(BIN):$(PATH)
 # Each development tool is pinned in its own module under tools/.
 GOLANGCI_LINT = $(GO) tool -modfile=tools/golangci-lint/go.mod golangci-lint
 GORELEASER = $(GO) tool -modfile=tools/goreleaser/go.mod goreleaser
 
-.PHONY: help build test format format-check lint snapshot lab-up lab-down lab-status lab-destroy
+.PHONY: help prepare build test format format-check lint snapshot lab-up lab-down lab-status lab-destroy
 .DEFAULT_GOAL := help
 
 help: ## Show the targets.
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  %-14s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+
+prepare: ## Install the pinned OpenTofu into .bin.
+	scripts/prepare.sh $(BIN)
 
 build: ## Build the command into bin/tofa.
 	$(GO) build -trimpath -o bin/tofa ./cmd/tofa
