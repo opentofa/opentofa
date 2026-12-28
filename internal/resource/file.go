@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 	"syscall"
 )
 
@@ -46,6 +47,12 @@ func (File) Arguments() map[string]Argument {
 	arguments["path"] = Argument{Required: true, Check: checkPath}
 	arguments["content"] = Argument{Required: true, Secret: true}
 	arguments["mode"] = Argument{Check: checkMode}
+	arguments["validate"] = Argument{Check: func(value string) string {
+		if !strings.Contains(value, "%s") {
+			return "The command has %s in place of the path of the file to check."
+		}
+		return ""
+	}}
 	return arguments
 }
 
@@ -58,6 +65,7 @@ func (File) Object(arguments map[string]string) *Object {
 	return &Object{
 		Attributes: copySet(arguments, map[string]string{"path": arguments["path"], "mode": mode}, "owner", "group"),
 		Content:    []byte(arguments["content"]),
+		Options:    copySet(arguments, map[string]string{}, "validate"),
 	}
 }
 
@@ -118,8 +126,17 @@ func (File) Write(root string, object *Object) (err error) {
 	if err = temporary.Close(); err != nil {
 		return err
 	}
+	if validate := object.Options["validate"]; validate != "" {
+		inside := filepath.Join(filepath.Dir(object.Attributes["path"]), filepath.Base(temporary.Name()))
+		if _, err = output(root, "sh", "-c", strings.ReplaceAll(validate, "%s", quote(inside))); err != nil {
+			return fmt.Errorf("the new file is refused and %s did not change: %w", object.Attributes["path"], err)
+		}
+	}
 	return os.Rename(temporary.Name(), path)
 }
+
+// quote writes a text as one word of a shell.
+func quote(text string) string { return "'" + strings.ReplaceAll(text, "'", `'\''`) + "'" }
 
 // Removable is always true: a managed file goes away with its declaration.
 func (File) Removable(bool) bool { return true }
