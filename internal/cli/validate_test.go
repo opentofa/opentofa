@@ -24,6 +24,7 @@ func configure(t *testing.T, text string) string {
 func TestValidate(t *testing.T) {
 	valid := configure(t, `host "web1" { address = "10.0.0.11" }`)
 	invalid := configure(t, "\nlocals {\n  a = local.b\n}\n")
+	unknownType := configure(t, "host \"me\" { connection = \"local\" }\nresource \"fil\" \"a\" { host = host.me }\n")
 	tests := []struct {
 		name   string
 		args   []string
@@ -33,6 +34,7 @@ func TestValidate(t *testing.T) {
 	}{
 		{"valid", []string{"validate", valid}, ExitOK, "The configuration is valid.\n", ""},
 		{"invalid", []string{"validate", invalid}, ExitError, "", "main.hcl line 3"},
+		{"unknown type", []string{"validate", unknownType}, ExitError, "", `no resource type "fil"`},
 		{"no configuration", []string{"validate", t.TempDir()}, ExitError, "", "No configuration file"},
 		{"help", []string{"validate", "-help"}, ExitOK, usage, ""},
 		{"unknown option", []string{"validate", "-unknown"}, ExitUsage, "", "-unknown"},
