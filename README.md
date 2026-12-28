@@ -1,5 +1,9 @@
 # opentofa
 
+[![ci](https://github.com/opentofa/opentofa/actions/workflows/ci.yml/badge.svg)](https://github.com/opentofa/opentofa/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/opentofa/opentofa)](https://github.com/opentofa/opentofa/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 Declarative configuration management in HCL, with plans, state and providers.
 
 opentofa is the project, `tofa` its command.
