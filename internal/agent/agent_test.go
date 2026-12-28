@@ -130,3 +130,10 @@ func TestProcessThatFails(t *testing.T) {
 		})
 	}
 }
+
+func TestPruneNeedsATypeThatBringsOthers(t *testing.T) {
+	_, err := Execute(t.TempDir(), Request{Operation: Prune, Type: "file", Brought: []string{"a"}})
+	if err == nil || !strings.Contains(err.Error(), "nothing comes with a file") {
+		t.Errorf("got %v, want an error", err)
+	}
+}
