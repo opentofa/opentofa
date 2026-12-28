@@ -6,6 +6,8 @@ package resource
 import (
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -104,5 +106,26 @@ func TestFileUnderRoot(t *testing.T) {
 	}
 	if got, err := (File{}).Read(root, "/etc/motd"); err != nil || got != nil {
 		t.Errorf("got %v (%v), want no file", got, err)
+	}
+}
+
+func TestFileOwner(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "motd"), "")
+	mine := strconv.Itoa(os.Getuid())
+	if err := os.Mkdir(filepath.Join(root, "etc"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(root, "etc", "passwd"), "me:x:"+mine+":1::/:/bin/sh\n")
+	want := File{}.Object(map[string]string{"path": "/motd", "content": "a", "owner": "me"})
+	if err := (File{}).Write(root, want); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := (File{}).Read(root, "/motd"); err != nil || !got.Satisfies(want) {
+		t.Errorf("got %+v (%v), want %+v", got, err, want)
+	}
+	want.Attributes["owner"] = "nobody-here"
+	if err := (File{}).Write(root, want); err == nil || !strings.Contains(err.Error(), "there is no nobody-here") {
+		t.Errorf("got %v, want an unknown owner", err)
 	}
 }
