@@ -77,7 +77,12 @@ type Type interface {
 	Delete(root, key string) error
 }
 
-var types = map[string]Type{"file": File{}}
+// declared returns an object with the arguments that are set.
+func declared(arguments map[string]string) *Object {
+	return &Object{Attributes: maps.Clone(arguments)}
+}
+
+var types = map[string]Type{"file": File{}, "package": Package{}}
 
 // Lookup returns a type of resource by name.
 func Lookup(name string) (Type, bool) {

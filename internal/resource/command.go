@@ -1,0 +1,34 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Chris <goabonga@pm.me>
+
+package resource
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"strings"
+)
+
+// output runs a command under a root directory and returns what it writes.
+// The command cannot ask anything.
+func output(root, name string, arguments ...string) (string, error) {
+	if root != "/" {
+		arguments = append([]string{root, name}, arguments...)
+		name = "chroot"
+	}
+	command := exec.Command(name, arguments...)
+	command.Env = append(os.Environ(), "LC_ALL=C", "DEBIAN_FRONTEND=noninteractive")
+	var stderr bytes.Buffer
+	command.Stderr = &stderr
+	out, err := command.Output()
+	if text := strings.TrimSpace(stderr.String()); err != nil && text != "" {
+		return "", fmt.Errorf("%s: %w: %s", name, err, text)
+	}
+	if err != nil && !errors.Is(err, exec.ErrNotFound) {
+		return "", fmt.Errorf("%s: %w", name, err)
+	}
+	return string(out), err
+}
