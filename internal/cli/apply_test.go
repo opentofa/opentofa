@@ -127,6 +127,16 @@ func TestPlanReportsErrors(t *testing.T) {
 	wantContains(t, stderr, "-auto-approve")
 }
 
+func TestSSHConfig(t *testing.T) {
+	fakeSSH(t, `echo "$@" >&2; exit 255`)
+	remote := configure(t, "host \"web\" { address = \"a\" }\nresource \"file\" \"a\" {\n  host = host.web\n  path = \"/a\"\n  content = \"\"\n}\n")
+	for _, command := range []string{"plan", "apply"} {
+		_, stderr := run(t, ExitError, "", "-chdir="+remote, command, "-ssh-config", "lab.conf")
+		wantContains(t, stderr, "-F lab.conf")
+	}
+	run(t, ExitUsage, "", "validate", "-ssh-config", "lab.conf", remote)
+}
+
 func makeDirectories(t *testing.T, paths ...string) {
 	t.Helper()
 	for _, path := range paths {
