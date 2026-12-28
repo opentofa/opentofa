@@ -43,7 +43,7 @@ func (p *Plan) summary() string {
 		counts[change.Action]++
 	}
 	var parts []string
-	for _, action := range []Action{Create, Update, Replace, Delete, Refresh, Adopt, Forget} {
+	for _, action := range []Action{Create, Update, Replace, Delete, Refresh, Adopt, Forget, Run} {
 		if counts[action] > 0 {
 			parts = append(parts, fmt.Sprintf("%d to %s", counts[action], action))
 		}
@@ -74,6 +74,13 @@ func (c *Change) show(text *strings.Builder) {
 		c.showDifference(text, c.Actual, c.Desired)
 	case Delete:
 		fmt.Fprintf(text, "  %s will be deleted\n", printable(c.Actual.Attributes[c.kind.Key()]))
+	case Run:
+		if len(c.causes) > 0 {
+			fmt.Fprintf(text, "  after the change of %s\n", strings.Join(c.causes, ", "))
+		} else if c.pending {
+			text.WriteString("  still to do since the last apply\n")
+		}
+		c.showDifference(text, nil, c.Desired)
 	case Refresh:
 		text.WriteString("  not declared: only the state changes\n")
 	case Adopt:

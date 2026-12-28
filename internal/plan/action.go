@@ -1,0 +1,162 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Chris <goabonga@pm.me>
+
+package plan
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/hashicorp/hcl/v2"
+
+	"github.com/opentofa/opentofa/internal/agent"
+	"github.com/opentofa/opentofa/internal/config"
+	"github.com/opentofa/opentofa/internal/resource"
+	"github.com/opentofa/opentofa/internal/state"
+)
+
+// actionTargets checks the actions of a configuration.
+func actionTargets(configuration *config.Config) ([]target, hcl.Diagnostics) {
+	var diags hcl.Diagnostics
+	var list []target
+	for _, address := range slices.Sorted(maps.Keys(configuration.Actions)) {
+		declared := configuration.Actions[address]
+		kind, ok := resource.LookupAction(declared.Type)
+		if !ok {
+			diags = append(diags, &hcl.Diagnostic{
+				Severity: hcl.DiagError,
+				Summary:  "Unknown action type",
+				Detail:   fmt.Sprintf("There is no action type %q. The types are: %s.", declared.Type, strings.Join(resource.ActionTypes(), ", ")),
+				Subject:  declared.Range.Ptr(),
+			})
+			continue
+		}
+		values, known, valueDiags := decodeArguments("An action", &declared.Resource, kind.Arguments())
+		diags = append(diags, valueDiags...)
+		host, hostKnown := reach(configuration.Hosts[declared.HostName])
+		list = append(list, target{
+			declared: &declared.Resource,
+			action:   declared,
+			host:     host,
+			object:   &resource.Object{Attributes: values},
+			known:    known && hostKnown && declared.Privileged.IsKnown(),
+		})
+	}
+	return list, diags
+}
+
+// addActions adds the actions to the end of the plan. Those that nothing
+// triggers yet are there too: a change made during the apply may do it.
+func (p *Plan) addActions(actions []target) error {
+	changed := map[string]bool{}
+	for _, change := range p.Changes {
+		changed[change.Address] = change.triggers()
+	}
+	for _, t := range actions {
+		at, err := p.place(t.host, t.declared.Type, t.declared.Privileged.True())
+		if err != nil {
+			return err
+		}
+		change := &Change{
+			Address:   t.action.Address(),
+			Host:      t.declared.HostName,
+			Action:    None,
+			Desired:   t.object,
+			at:        at,
+			dependsOn: t.declared.Dependencies,
+			operation: t.action,
+			pending:   p.state.Pending[t.action.Address()],
+		}
+		for _, trigger := range t.action.Triggers {
+			if changed[trigger] {
+				change.causes = append(change.causes, trigger)
+			}
+		}
+		if change.pending || len(change.causes) > 0 {
+			change.Action = Run
+		}
+		p.Changes = append(p.Changes, change)
+	}
+	// What an action that is no longer declared had to do is dropped.
+	maps.DeleteFunc(p.state.Pending, func(address string, _ bool) bool {
+		return !slices.ContainsFunc(actions, func(t target) bool { return t.action.Address() == address })
+	})
+	return nil
+}
+
+// RunAction returns the planner of one action, done whatever has changed.
+func RunAction(address string) func(*config.Config, *state.Store, Connect) (*Plan, hcl.Diagnostics) {
+	return func(configuration *config.Config, store *state.Store, connect Connect) (*Plan, hcl.Diagnostics) {
+		actions, diags := actionTargets(configuration)
+		if diags.HasErrors() {
+			return nil, diags
+		}
+		i := slices.IndexFunc(actions, func(t target) bool { return t.action.Address() == address })
+		if i < 0 {
+			return nil, append(diags, &hcl.Diagnostic{
+				Severity: hcl.DiagError,
+				Summary:  "Unknown action",
+				Detail:   fmt.Sprintf("%s is not declared. An action is named action.TYPE.NAME.", address),
+			})
+		}
+		if diags = append(diags, ready(actions[i])...); diags.HasErrors() {
+			return nil, diags
+		}
+		recorded, err := store.Read()
+		if err != nil {
+			return nil, append(diags, failure("Cannot read the state", err, nil))
+		}
+		plan := &Plan{state: recorded, store: store, machines: newMachines(connect)}
+		pending := maps.Clone(recorded.Pending)
+		if err := plan.addActions(actions[i : i+1]); err != nil {
+			_ = plan.Close()
+			return nil, append(diags, failure("Unreachable host", err, actions[i].declared.Range.Ptr()))
+		}
+		recorded.Pending = pending
+		plan.Changes[0].Action = Run
+		return plan, diags
+	}
+}
+
+// triggers tells whether a change is one that actions wait for.
+func (c *Change) triggers() bool {
+	return c.operation == nil && (c.Action == Create || c.Action == Update || c.Action == Replace)
+}
+
+// setPending records that the actions a change triggers are to be done, until
+// they are: a failure in between does not lose them.
+func (p *Plan) setPending(change *Change) (added bool) {
+	if !change.triggers() {
+		return false
+	}
+	for _, other := range p.Changes {
+		if other.operation == nil || !slices.Contains(other.operation.Triggers, change.Address) || p.state.Pending[other.Address] {
+			continue
+		}
+		if p.state.Pending == nil {
+			p.state.Pending = map[string]bool{}
+		}
+		p.state.Pending[other.Address] = true
+		added = true
+	}
+	return added
+}
+
+// operate does an action.
+func (p *Plan) operate(change *Change, done func(*Change)) error {
+	if _, err := change.at.do(agent.Request{Operation: agent.Run, Object: change.Desired}); err != nil {
+		return err
+	}
+	p.mutex.Lock()
+	defer p.mutex.Unlock()
+	if p.state.Pending[change.Address] {
+		delete(p.state.Pending, change.Address)
+		if err := p.store.Write(p.state); err != nil {
+			return err
+		}
+	}
+	done(change)
+	return nil
+}

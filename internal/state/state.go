@@ -41,6 +41,8 @@ type State struct {
 	Salt []byte `json:"salt,omitempty"`
 	// Resources holds the managed resources by address.
 	Resources map[string]*Resource `json:"resources"`
+	// Pending holds the actions that were triggered and are not done yet.
+	Pending map[string]bool `json:"pending,omitempty"`
 }
 
 // Resource is a managed resource.

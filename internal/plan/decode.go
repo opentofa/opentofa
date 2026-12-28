@@ -31,14 +31,24 @@ func decode(declared *config.Resource) (*resource.Object, bool, hcl.Diagnostics)
 		}}
 	}
 
+	values, known, diags := decodeArguments("A resource", declared, t.Arguments())
+	if diags.HasErrors() || !known {
+		return nil, known, diags
+	}
+	return t.Object(values), true, diags
+}
+
+// decodeArguments checks the arguments of a resource or of an action, and
+// returns those that are set. The second result tells whether every value is
+// known.
+func decodeArguments(what string, declared *config.Resource, arguments map[string]resource.Argument) (map[string]string, bool, hcl.Diagnostics) {
 	var diags hcl.Diagnostics
-	arguments := t.Arguments()
 	for _, name := range slices.Sorted(maps.Keys(declared.Attributes)) {
 		if _, ok := arguments[name]; !ok {
 			diags = append(diags, &hcl.Diagnostic{
 				Severity: hcl.DiagError,
 				Summary:  "Unsupported argument",
-				Detail:   fmt.Sprintf("A resource %q has no argument %q. The arguments are: %s.", declared.Type, name, names(arguments)),
+				Detail:   fmt.Sprintf("%s %q has no argument %q. The arguments are: %s.", what, declared.Type, name, names(arguments)),
 				Subject:  declared.Attributes[name].NameRange.Ptr(),
 			})
 		}
@@ -89,10 +99,7 @@ func decode(declared *config.Resource) (*resource.Object, bool, hcl.Diagnostics)
 			})
 		}
 	}
-	if diags.HasErrors() || !known {
-		return nil, known, diags
-	}
-	return t.Object(values), true, diags
+	return values, known, diags
 }
 
 func names[V any](m map[string]V) string {

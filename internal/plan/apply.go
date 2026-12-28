@@ -26,6 +26,10 @@ func (p *Plan) Apply(done func(*Change)) error {
 	errs, stopped, finished := make([]error, n), make([]bool, n), make([]chan struct{}, n)
 	// touched holds the changes that may have changed what depends on them.
 	touched := make([]bool, n)
+	triggered := func(i, before int) bool {
+		operation := p.Changes[i].operation
+		return operation != nil && slices.Contains(operation.Triggers, p.Changes[before].Address) && p.Changes[before].triggers()
+	}
 	for i := range finished {
 		finished[i] = make(chan struct{})
 	}
@@ -35,6 +39,9 @@ func (p *Plan) Apply(done func(*Change)) error {
 		for _, before := range p.previous(i) {
 			<-finished[before]
 			stopped[i] = stopped[i] || stopped[before]
+			if triggered(i, before) {
+				p.Changes[i].Action = Run
+			}
 			touched[i] = touched[i] || touched[before] && p.Changes[i].follows(p.Changes[before])
 		}
 		if stopped[i] {
@@ -98,6 +105,12 @@ func (c *Change) sharesMachine(other *Change) bool {
 }
 
 func (p *Plan) apply(change *Change, expected bool, done func(*Change)) error {
+	if change.Action == Run {
+		return p.operate(change, done)
+	}
+	if change.operation != nil {
+		return nil
+	}
 	found, err := change.run(expected)
 	if err != nil {
 		return err
@@ -148,7 +161,7 @@ func (p *Plan) save(change *Change, found *resource.Object) error {
 		resource.Versions = change.Recorded.Versions
 	}
 	resource.Record(digest, time.Now())
-	if change.Recorded != nil && same(change.Recorded, resource) {
+	if !p.setPending(change) && change.Recorded != nil && same(change.Recorded, resource) {
 		return nil
 	}
 	p.state.Resources[change.Address] = resource

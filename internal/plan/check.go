@@ -16,9 +16,11 @@ import (
 // target is a resource of the configuration, ready to be compared.
 type target struct {
 	declared *config.Resource
-	kind     resource.Type
-	host     transport.Host
-	object   *resource.Object
+	// action is set for an action, which has no kind.
+	action *config.Action
+	kind   resource.Type
+	host   transport.Host
+	object *resource.Object
 	// known tells that every value is known.
 	known bool
 	// sensitive tells that the content must not be shown.
@@ -29,7 +31,8 @@ type target struct {
 // arguments, and that two of them do not manage the same thing.
 func Check(configuration *config.Config) hcl.Diagnostics {
 	_, diags := targets(configuration)
-	return diags
+	_, actionDiags := actionTargets(configuration)
+	return append(diags, actionDiags...)
 }
 
 func targets(configuration *config.Config) ([]target, hcl.Diagnostics) {
@@ -71,6 +74,13 @@ func targets(configuration *config.Config) ([]target, hcl.Diagnostics) {
 		claims[id] = declared
 	}
 	return list, diags
+}
+
+func (t target) address() string {
+	if t.action != nil {
+		return t.action.Address()
+	}
+	return t.declared.Address()
 }
 
 // claim identifies an object among all the machines.

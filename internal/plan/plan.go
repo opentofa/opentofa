@@ -42,6 +42,8 @@ const (
 	Refresh Action = "refresh"
 	// Adopt starts to manage an object that is already as declared.
 	Adopt Action = "adopt"
+	// Run does an action.
+	Run Action = "run"
 	// Forget stops managing an object without touching the machine.
 	Forget Action = "forget"
 )
@@ -72,6 +74,11 @@ type Change struct {
 	// before is where the object to replace is.
 	at, before place
 	dependsOn  []string
+	// operation is set for an action. The causes are the changes that trigger
+	// it; pending tells that it was triggered before and not done.
+	operation *config.Action
+	causes    []string
+	pending   bool
 }
 
 // Plan is a list of changes, in the order they are applied.
@@ -99,10 +106,12 @@ func (p *Plan) Empty() bool {
 // nothing. The plan keeps the connections to the machines until it is closed.
 func New(configuration *config.Config, store *state.Store, connect Connect) (_ *Plan, diags hcl.Diagnostics) {
 	declared, diags := targets(configuration)
+	actions, actionDiags := actionTargets(configuration)
+	diags = append(diags, actionDiags...)
 	if diags.HasErrors() {
 		return nil, diags
 	}
-	for _, t := range declared {
+	for _, t := range slices.Concat(declared, actions) {
 		diags = append(diags, ready(t)...)
 	}
 	if diags.HasErrors() {
@@ -120,7 +129,7 @@ func New(configuration *config.Config, store *state.Store, connect Connect) (_ *
 			_ = plan.Close()
 		}
 	}()
-	diags = append(diags, plan.reachAll(configuration, declared)...)
+	diags = append(diags, plan.reachAll(configuration, slices.Concat(declared, actions))...)
 	if diags.HasErrors() {
 		return nil, diags
 	}
@@ -145,6 +154,10 @@ func New(configuration *config.Config, store *state.Store, connect Connect) (_ *
 	if diags.HasErrors() {
 		return nil, diags
 	}
+	if err := plan.addActions(actions); err != nil {
+		diags = append(diags, failure("Cannot plan the actions", err, nil))
+		return nil, diags
+	}
 	return plan, diags
 }
 
@@ -152,7 +165,7 @@ func New(configuration *config.Config, store *state.Store, connect Connect) (_ *
 // tells how to reach the hosts.
 func Destroy(configuration *config.Config, store *state.Store, connect Connect) (*Plan, hcl.Diagnostics) {
 	empty := *configuration
-	empty.Resources, empty.Order = nil, nil
+	empty.Resources, empty.Order, empty.Actions = nil, nil, nil
 	return New(&empty, store, connect)
 }
 
@@ -164,7 +177,7 @@ func ready(t target) hcl.Diagnostics {
 	return hcl.Diagnostics{{
 		Severity: hcl.DiagError,
 		Summary:  "Unknown value",
-		Detail:   t.declared.Address() + " depends on a variable that has no value. Give one with -var, or a default.",
+		Detail:   t.address() + " depends on a variable that has no value. Give one with -var, or a default.",
 		Subject:  t.declared.Range.Ptr(),
 	}}
 }
