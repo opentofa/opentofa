@@ -20,3 +20,11 @@ make build   # bin/tofa
 ```
 
 `make help` lists the targets.
+
+## Tests
+
+```bash
+make test   # unit and functional tests
+```
+
+The functional tests build the command and run it.
