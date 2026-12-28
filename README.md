@@ -44,6 +44,41 @@ make format         # apply gofmt and goimports
 golangci-lint is pinned in `tools/golangci-lint/go.mod` and built by
 `go tool` the first time it runs: there is nothing else to install.
 
+## Lab
+
+The lab runs two Debian 13 machines on their own libvirt network. It is
+described in `lab/` with [OpenTofu](https://opentofu.org/).
+
+```bash
+make lab-up        # create or start the machines, wait for SSH
+make lab-status    # state, address and SSH access of the machines
+make lab-down      # stop the machines, keep their disks
+make lab-destroy   # delete the machines, their disks and the network
+```
+
+It requires `tofu`, `virsh`, `jq`, `curl` and OpenSSH, and an account
+allowed to use `qemu:///system` with KVM and UEFI firmware (OVMF). The first
+start downloads the pinned Debian image and checks its SHA-512 sum.
+
+| Machine | Address |
+| --- | --- |
+| `node1` | `10.36.10.11` |
+| `node2` | `10.36.10.12` |
+
+The state and the SSH keys of the lab are kept in
+`~/.local/state/tofa-lab`. The `lab` user can use `sudo` without a
+password:
+
+```bash
+ssh -i ~/.local/state/tofa-lab/id_ed25519 \
+  -o UserKnownHostsFile=~/.local/state/tofa-lab/known_hosts \
+  lab@10.36.10.11
+```
+
+The number of machines, their size, the network range and the DNS resolvers
+are variables of `lab/variables.tf`; override them in
+`lab/terraform.tfvars`, which git ignores.
+
 ## Release archives
 
 ```bash
