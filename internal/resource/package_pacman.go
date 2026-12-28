@@ -31,8 +31,13 @@ func (pacman) version(root, name string) (string, error) {
 	return "", nil
 }
 
-func (pacman) files(root, name string) ([]string, error) {
-	list, err := output(root, "pacman", "--query", "--list", "--quiet", name)
+func (pacman) installed(root string) (map[string]string, error) {
+	list, err := output(root, "pacman", "--query")
+	return allVersions(list), err
+}
+
+func (pacman) files(root string, names ...string) ([]string, error) {
+	list, err := output(root, "pacman", append([]string{"--query", "--list", "--quiet"}, names...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -78,8 +83,18 @@ func outdated(err error) error {
 	return err
 }
 
-// remove fails when another package needs this one.
-func (pacman) remove(root, name string) error {
-	_, err := output(root, "pacman", "--remove", "--noconfirm", "--noprogressbar", name)
+// remove fails when another package needs one of these.
+func (pacman) remove(root string, names ...string) error {
+	_, err := output(root, "pacman", append([]string{"--remove", "--noconfirm", "--noprogressbar"}, names...)...)
 	return err
+}
+
+func (pacman) unneeded(root string) ([]string, error) {
+	list, err := output(root, "pacman", "--query", "--deps", "--unrequired", "--quiet")
+	var exit *exec.ExitError
+	// There is none.
+	if errors.As(err, &exit) && exit.ExitCode() == 1 && list == "" && !strings.Contains(err.Error(), "error:") {
+		return nil, nil
+	}
+	return strings.Fields(list), err
 }

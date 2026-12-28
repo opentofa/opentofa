@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -64,12 +65,17 @@ type packageManager interface {
 	// version returns the version of an installed package, empty when it is
 	// not installed. The error is exec.ErrNotFound without the manager.
 	version(root, name string) (string, error)
-	// files returns the paths of the files of an installed package.
-	files(root, name string) ([]string, error)
+	// installed returns the versions of all the installed packages.
+	installed(root string) (map[string]string, error)
+	// files returns the paths of the files of installed packages.
+	files(root string, names ...string) ([]string, error)
 	// install installs a package, in a version when it is not empty.
 	install(root, name, version string) error
-	// remove removes a package, and no other one.
-	remove(root, name string) error
+	// remove removes packages, and no other one.
+	remove(root string, names ...string) error
+	// unneeded returns the packages that were installed for others that no
+	// longer need them.
+	unneeded(root string) ([]string, error)
 }
 
 var packageManagers = []packageManager{apt{}, dnf{}, pacman{}}
@@ -92,7 +98,10 @@ func managerOf(root string) (packageManager, error) {
 }
 
 // Read returns the package with a name, nil when it is not installed.
-func (Package) Read(root, name string) (*Object, error) {
+func (p Package) Read(root, name string) (*Object, error) { return p.ReadWith(root, name, nil) }
+
+// ReadWith also describes the files of the packages that came with it.
+func (Package) ReadWith(root, name string, brought []string) (*Object, error) {
 	manager, err := managerOf(root)
 	if err != nil {
 		return nil, err
@@ -101,11 +110,68 @@ func (Package) Read(root, name string) (*Object, error) {
 	if err != nil || version == "" {
 		return nil, err
 	}
-	paths, err := manager.files(root, name)
+	object := &Object{Attributes: map[string]string{"name": name, "version": version}}
+	if len(brought) > 0 {
+		installed, err := manager.installed(root)
+		if err != nil {
+			return nil, err
+		}
+		object.Brought = only(installed, brought)
+	}
+	paths, err := manager.files(root, append(slices.Sorted(maps.Keys(object.Brought)), name)...)
 	if err != nil {
 		return nil, err
 	}
-	return &Object{Attributes: map[string]string{"name": name, "version": version}, Content: manifest(root, paths)}, nil
+	object.Content = manifest(root, paths)
+	return object, nil
+}
+
+// only returns the packages of a list that are installed.
+func only(installed map[string]string, names []string) map[string]string {
+	kept := map[string]string{}
+	for _, name := range names {
+		if version, ok := installed[name]; ok {
+			kept[name] = version
+		}
+	}
+	return kept
+}
+
+// Installed returns the versions of all the packages of a machine.
+func (Package) Installed(root string) (map[string]string, error) {
+	manager, err := managerOf(root)
+	if err != nil {
+		return nil, err
+	}
+	return manager.installed(root)
+}
+
+// Prune removes the packages of a list that were installed for others, once
+// nothing needs them, and returns those that are still installed.
+func (Package) Prune(root string, brought []string) (map[string]string, error) {
+	manager, err := managerOf(root)
+	if err != nil {
+		return nil, err
+	}
+	for {
+		installed, err := manager.installed(root)
+		if err != nil {
+			return nil, err
+		}
+		left := only(installed, brought)
+		unneeded, err := manager.unneeded(root)
+		if err != nil {
+			return left, err
+		}
+		removed := slices.Sorted(maps.Keys(only(left, unneeded)))
+		if len(removed) == 0 {
+			return left, nil
+		}
+		// Some may only be needed by those.
+		if err := manager.remove(root, removed...); err != nil {
+			return left, err
+		}
+	}
 }
 
 // manifest describes the files of a package, one per line: the SHA-256 sum, the

@@ -40,6 +40,18 @@ func (dnf) version(root, name string) (string, error) {
 	return versions[len(versions)-1], nil
 }
 
+// allVersions returns the versions by name in lines that hold a name and a
+// version.
+func allVersions(list string) map[string]string {
+	versions := map[string]string{}
+	for line := range strings.Lines(list) {
+		if fields := strings.Fields(line); len(fields) == 2 {
+			versions[fields[0]] = fields[1]
+		}
+	}
+	return versions
+}
+
 // versionsOf returns the versions of a package in lines that hold a name and a
 // version.
 func versionsOf(list, name string) []string {
@@ -52,8 +64,19 @@ func versionsOf(list, name string) []string {
 	return versions
 }
 
-func (dnf) files(root, name string) ([]string, error) {
-	list, err := output(root, "rpm", "--query", "--queryformat", "[%{FILEFLAGS} %{FILENAMES}\n]", name)
+func (dnf) installed(root string) (map[string]string, error) {
+	list, err := output(root, "rpm", "--query", "--all", "--queryformat", "%{NAME} %{EVR}\n")
+	if err != nil {
+		return nil, err
+	}
+	versions := allVersions(list)
+	// These are the keys of the repositories.
+	delete(versions, "gpg-pubkey")
+	return versions, nil
+}
+
+func (dnf) files(root string, names ...string) ([]string, error) {
+	list, err := output(root, "rpm", append([]string{"--query", "--queryformat", "[%{FILEFLAGS} %{FILENAMES}\n]"}, names...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -127,11 +150,16 @@ func replacedPackages(plan string) []string {
 	})
 }
 
-func (dnf) remove(root, name string) error {
-	// dnf would also remove what needs the package.
-	if _, err := output(root, "rpm", "--erase", "--test", name); err != nil {
+func (dnf) remove(root string, names ...string) error {
+	// dnf would also remove what needs the packages.
+	if _, err := output(root, "rpm", append([]string{"--erase", "--test"}, names...)...); err != nil {
 		return fmt.Errorf("nothing was done: %w", err)
 	}
-	_, err := output(root, "dnf", "--quiet", "--assumeyes", "--setopt=clean_requirements_on_remove=False", "remove", name)
+	_, err := output(root, "dnf", append([]string{"--quiet", "--assumeyes", "--setopt=clean_requirements_on_remove=False", "remove"}, names...)...)
 	return err
+}
+
+func (dnf) unneeded(root string) ([]string, error) {
+	list, err := output(root, "dnf", "--quiet", "repoquery", "--unneeded", "--queryformat", "%{name}\n")
+	return strings.Fields(list), err
 }

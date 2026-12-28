@@ -19,6 +19,9 @@ import (
 type Object struct {
 	Attributes map[string]string
 	Content    []byte
+	// Brought holds the versions, by name, of the packages that came with this
+	// one. Content then has their files too.
+	Brought map[string]string `json:",omitempty"`
 }
 
 // Digest is the SHA-256 sum of the content, empty when there is none.
@@ -35,7 +38,7 @@ func (o *Object) Equal(other *Object) bool {
 	if o == nil || other == nil {
 		return o == other
 	}
-	return maps.Equal(o.Attributes, other.Attributes) && bytes.Equal(o.Content, other.Content)
+	return maps.Equal(o.Attributes, other.Attributes) && maps.Equal(o.Brought, other.Brought) && bytes.Equal(o.Content, other.Content)
 }
 
 // Satisfies tells whether an object has all that is declared.
@@ -77,6 +80,19 @@ type Type interface {
 	Removable(adopted bool) bool
 	// Delete removes the object, which may be absent.
 	Delete(root, key string) error
+}
+
+// Bringer is a type whose objects bring others that are not declared.
+type Bringer interface {
+	Type
+	// ReadWith returns an object with those of a list it brought that are
+	// still there.
+	ReadWith(root, key string, brought []string) (*Object, error)
+	// Installed returns the versions of all the objects of a machine.
+	Installed(root string) (map[string]string, error)
+	// Prune removes, from a list, what nothing needs any more. It returns what
+	// is still there.
+	Prune(root string, brought []string) (map[string]string, error)
 }
 
 // declared returns an object with the arguments that are set.
