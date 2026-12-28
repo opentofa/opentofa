@@ -43,6 +43,16 @@ type State struct {
 	Resources map[string]*Resource `json:"resources"`
 	// Pending holds the actions that were triggered and are not done yet.
 	Pending map[string]bool `json:"pending,omitempty"`
+	// Outputs holds the outputs of the last apply by name.
+	Outputs map[string]*Output `json:"outputs,omitempty"`
+}
+
+// Output is a value that the configuration gives.
+type Output struct {
+	Value json.RawMessage `json:"value"`
+	Type  json.RawMessage `json:"type"`
+	// Sensitive tells that the value must not be shown.
+	Sensitive bool `json:"sensitive"`
 }
 
 // Resource is a managed resource.
