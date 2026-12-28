@@ -29,8 +29,9 @@ Commands, on the configuration of the working directory:
   apply      show the changes, ask for a confirmation and make them
 
 Command options:
-  -var NAME=VALUE  give a value to a variable; can be repeated
-  -auto-approve    with apply, make the changes without asking
+  -var NAME=VALUE   give a value to a variable; can be repeated
+  -ssh-config=FILE  with plan and apply, the configuration file given to ssh
+  -auto-approve     with apply, make the changes without asking
 
 Options:
   -chdir=DIR  go to this directory before anything else

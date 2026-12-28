@@ -13,10 +13,13 @@ import (
 
 // showPlan shows what apply would change, without changing anything.
 func showPlan(args []string, stdout, stderr io.Writer) int {
-	from, code, ok := parseSource(newFlags("plan"), args, stdout, stderr)
+	flags := newFlags("plan")
+	sshConfig := addSSHConfig(flags)
+	from, code, ok := parseSource(flags, args, stdout, stderr)
 	if !ok {
 		return code
 	}
+	from.sshConfig = *sshConfig
 	changes, code := makePlan(from, state.NewStore(from.dir), stdout, stderr)
 	if code != ExitOK {
 		return code
@@ -34,7 +37,7 @@ func makePlan(from source, store *state.Store, stdout, stderr io.Writer) (*plan.
 	if diags.HasErrors() {
 		return nil, report(stderr, configuration, diags)
 	}
-	changes, planDiags := plan.New(configuration, store, transport.Connector{}.Connect)
+	changes, planDiags := plan.New(configuration, store, transport.Connector{SSHConfig: from.sshConfig}.Connect)
 	if code := report(stderr, configuration, append(diags, planDiags...)); code != ExitOK {
 		return nil, code
 	}

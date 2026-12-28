@@ -17,10 +17,12 @@ import (
 func apply(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	flags := newFlags("apply")
 	confirmed := flags.Bool("auto-approve", false)
+	sshConfig := addSSHConfig(flags)
 	from, code, ok := parseSource(flags, args, stdout, stderr)
 	if !ok {
 		return code
 	}
+	from.sshConfig = *sshConfig
 
 	// Nobody else changes the state between the plan and its end.
 	store := state.NewStore(from.dir)

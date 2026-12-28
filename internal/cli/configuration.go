@@ -18,6 +18,8 @@ type source struct {
 	dir string
 	// inputs are the values given to the variables.
 	inputs map[string]string
+	// sshConfig is the configuration file given to ssh.
+	sshConfig string
 }
 
 func (s source) load() (*config.Config, hcl.Diagnostics) { return config.Load(s.dir, s.inputs) }
@@ -68,6 +70,9 @@ func addSource(flags *flagSet, from *source) {
 		return nil
 	})
 }
+
+// addSSHConfig adds the option of the commands that reach the hosts.
+func addSSHConfig(flags *flagSet) *string { return flags.String("ssh-config") }
 
 // report writes the diagnostics with the source they point to, and returns
 // the exit code.
