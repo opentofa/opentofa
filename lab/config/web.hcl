@@ -1,63 +1,41 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Chris
 
+locals {
+  web = toset(["node1", "node2"])
+}
+
 # A web server on both machines. They are changed at the same time.
-resource "package" "nginx1" {
-  host       = host.node1
+resource "package" "nginx" {
+  for_each   = local.web
+  host       = host.node[each.key]
   name       = "nginx"
   privileged = true
 }
 
-resource "service" "nginx1" {
-  host       = host.node1
-  name       = "nginx"
-  running    = true
-  enabled    = true
-  privileged = true
-  depends_on = [package.nginx1]
-}
-
-resource "package" "nginx2" {
-  host       = host.node2
-  name       = "nginx"
-  privileged = true
-}
-
-resource "service" "nginx2" {
-  host       = host.node2
+resource "service" "nginx" {
+  for_each   = local.web
+  host       = host.node[each.key]
   name       = "nginx"
   running    = true
   enabled    = true
   privileged = true
-  depends_on = [package.nginx2]
+  depends_on = [package.nginx[each.key]]
 }
 
-resource "file" "site1" {
-  host       = host.node1
+resource "file" "site" {
+  for_each   = local.web
+  host       = host.node[each.key]
   path       = "/etc/nginx/conf.d/hello.conf"
-  content    = "server {\n  listen 8080;\n  return 200 \"hello from node1 (${var.environment})\\n\";\n}\n"
+  content    = "server {\n  listen 8080;\n  return 200 \"hello from ${each.key} (${var.environment})\\n\";\n}\n"
   privileged = true
-  depends_on = [package.nginx1]
+  depends_on = [package.nginx[each.key]]
 }
 
-action "service_reload" "nginx1" {
-  host         = host.node1
+action "service_reload" "nginx" {
+  for_each     = local.web
+  host         = host.node[each.key]
   name         = "nginx"
   privileged   = true
-  triggered_by = [file.site1]
-}
-
-resource "file" "site2" {
-  host       = host.node2
-  path       = "/etc/nginx/conf.d/hello.conf"
-  content    = "server {\n  listen 8080;\n  return 200 \"hello from node2 (${var.environment})\\n\";\n}\n"
-  privileged = true
-  depends_on = [package.nginx2]
-}
-
-action "service_reload" "nginx2" {
-  host         = host.node2
-  name         = "nginx"
-  privileged   = true
-  triggered_by = [file.site2]
+  triggered_by = [file.site[each.key]]
 }

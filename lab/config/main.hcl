@@ -13,10 +13,10 @@ locals {
 
 # The machines of the lab. Their user, their key and the key of the server
 # are in the SSH configuration that make lab-plan and make lab-apply give.
-host "node1" {
-  address = "10.36.10.11"
-}
-
-host "node2" {
-  address = "10.36.10.12"
+host "node" {
+  for_each = {
+    node1 = "10.36.10.11"
+    node2 = "10.36.10.12"
+  }
+  address = each.value
 }
