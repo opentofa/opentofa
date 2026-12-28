@@ -200,6 +200,33 @@ It needs `privileged = true` to change something.
   only records them. The files managed by a `file` resource are left out.
   The packages that came with it are watched in the same way.
 
+### Users and groups
+
+`group` and `user` manage the accounts of the machine. Both need
+`privileged = true` to change something:
+
+```hcl
+resource "user" "app" {
+  host       = host.web
+  privileged = true
+  name       = "app"
+  system     = true
+  groups     = ["adm"]
+  home       = "/srv/app"
+  shell      = "/usr/sbin/nologin"
+}
+```
+
+| Type | Arguments |
+| --- | --- |
+| `group` | `name`, `gid`, `system` |
+| `user` | `name`, `uid`, `group` (the main one), `groups` (all the others), `home`, `shell`, `comment`, `system`, `create_home` |
+
+What is not declared is left as it is. `system` and `create_home` only matter
+when the account is made: a home is made by default, except for a system user.
+A user has no password. An account that is no longer declared is removed when
+tofa made it, and its home stays.
+
 ### Services
 
 `service` manages a unit of systemd. It needs `privileged = true` to change
