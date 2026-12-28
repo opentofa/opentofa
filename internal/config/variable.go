@@ -5,6 +5,7 @@ package config
 
 import (
 	"maps"
+	"os"
 	"slices"
 
 	"github.com/hashicorp/hcl/v2"
@@ -118,12 +119,25 @@ func (c *Config) decodeVariable(block *hcl.Block) hcl.Diagnostics {
 	return diags
 }
 
-// setInputs gives the variables their inputs. The text is the value itself
+// environmentPrefix starts the names of the environment variables that give a
+// value to a variable. Unlike an option, they are not seen by other users.
+const environmentPrefix = "TOFA_VAR_"
+
+// setInputs gives the variables their inputs, or else those of the
+// environment. The text is the value itself
 // for a string or a variable without type, and an HCL expression for the
 // other types.
 func (c *Config) setInputs(inputs map[string]string) hcl.Diagnostics {
 	var diags hcl.Diagnostics
-	for _, name := range slices.Sorted(maps.Keys(inputs)) {
+	all := map[string]string{}
+	maps.Copy(all, inputs)
+	for name := range c.Variables {
+		_, given := inputs[name]
+		if text, ok := os.LookupEnv(environmentPrefix + name); ok && !given {
+			all[name] = text
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(all)) {
 		variable, ok := c.Variables[name]
 		if !ok {
 			diags = append(diags, &hcl.Diagnostic{
@@ -134,11 +148,11 @@ func (c *Config) setInputs(inputs map[string]string) hcl.Diagnostics {
 			continue
 		}
 		if variable.Type == cty.String || variable.Type == cty.DynamicPseudoType {
-			variable.Input = cty.StringVal(inputs[name])
+			variable.Input = cty.StringVal(all[name])
 			continue
 		}
 		source := "value of var." + name
-		text := []byte(inputs[name])
+		text := []byte(all[name])
 		c.Files[source] = &hcl.File{Bytes: text}
 		expr, inputDiags := hclsyntax.ParseExpression(text, source, hcl.InitialPos)
 		if !inputDiags.HasErrors() {
