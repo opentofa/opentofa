@@ -11,14 +11,15 @@ opentofa is the project, `tofa` its command.
 ## Usage
 
 ```bash
-tofa validate              # check the configuration of a directory
-tofa plan                  # show the changes to make
-tofa apply                 # show the changes, then make them once confirmed
-tofa apply -auto-approve   # make them without asking
-tofa plan -var NAME=VALUE  # give a value to a variable
-tofa -chdir=DIR plan       # go to a directory first, with any command
-tofa -version              # show the version
-tofa -help                 # show the commands and the options
+tofa validate               # check the configuration of a directory
+tofa plan                   # show the changes to make
+tofa apply                  # show the changes, then make them once confirmed
+tofa apply -auto-approve    # make them without asking
+tofa plan -var NAME=VALUE   # give a value to a variable
+tofa plan -ssh-config=FILE  # give a configuration file to ssh
+tofa -chdir=DIR plan        # go to a directory first, with any command
+tofa -version               # show the version
+tofa -help                  # show the commands and the options
 ```
 
 ## Configuration
@@ -53,7 +54,7 @@ resource "file" "motd" {
 | `variable "NAME"` | `type`, `default`, `description`, all optional | `var.NAME` |
 | `locals` | any named values | `local.NAME` |
 | `host "NAME"` | `connection` (`"ssh"`, the default, or `"local"`), `address` (required unless local), `user`, `port` | `host.NAME` |
-| `resource "TYPE" "NAME"` | `host`, optionally `depends_on`, and the arguments of the type | `TYPE.NAME` |
+| `resource "TYPE" "NAME"` | `host`, optionally `depends_on` and `privileged`, and the arguments of the type | `TYPE.NAME` |
 
 `-var` gives a variable a value that replaces its default, for `validate`,
 `plan` and `apply`; it can be repeated. The value of a string is written as
@@ -88,11 +89,35 @@ command line is wrong.
 An existing file keeps its owner and its group. A symbolic link or a directory
 at that path is an error.
 
+## Hosts
+
+A host is reached with the `ssh` command of the computer that runs
+tofa, so its configuration, its `ssh-agent` and its jump hosts apply. `user`
+and `port` replace those of the SSH configuration, and `-ssh-config` gives
+another configuration file to `plan` and `apply`. Nothing is ever asked: the
+key of the host must already be known, and a key with a passphrase must be in
+the `ssh-agent`.
+
+For the time of the command, tofa copies a small program, the agent, to
+a temporary directory of the host, and deletes it at the end, also when the
+connection is lost. The host needs Linux on amd64 or arm64, a POSIX shell,
+`gzip`, and a temporary directory that can run programs. It needs neither
+Python nor a program that stays installed.
+
+The agent has the rights of the user of the connection. A resource with
+`privileged = true` is managed as root, through a `sudo` that must not ask for
+a password. The other resources never are.
+
+A host whose connection is `"local"` is the computer that runs tofa.
+
+A resource whose host changes is deleted from the old machine. Renaming a host
+that keeps its address changes nothing on the machine. The resources of a host
+that is no longer declared are deleted too: the host must still be reachable.
+
 ## Plan and apply
 
 `plan` compares the configuration, the state and the machine, and changes
 nothing. `apply` shows the same plan and asks before making the changes.
-Only hosts whose connection is `"local"` can be planned.
 
 - A resource that is no longer declared is deleted from the machine.
 - A file that already exists as declared is adopted: only the state changes.
@@ -103,7 +128,7 @@ Only hosts whose connection is `"local"` can be planned.
   touch a file that changed since the plan was shown.
 
 The state is kept in `.tofa/`, next to the configuration, and is locked
-during an `apply`. It holds the paths, the permissions and the SHA-256 sums of
+during an `apply`. It holds the address of the hosts, the paths, the permissions and the SHA-256 sums of
 the managed files. The last ten contents applied for each resource are saved
 beside it, compressed and **not encrypted**: do not commit this directory.
 
@@ -112,8 +137,11 @@ beside it, compressed and **not encrypted**: do not commit this directory.
 Requires [Go](https://go.dev/) 1.27 or later and `make`.
 
 ```bash
-make build   # bin/tofa
+make build   # bin/tofa, with the agents it copies to the hosts
 ```
+
+`go build` alone makes a command without agents: it only manages the local
+machine, without `privileged`.
 
 `make help` lists the targets.
 
