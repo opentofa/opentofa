@@ -56,9 +56,11 @@ make lab-down      # stop the machines, keep their disks
 make lab-destroy   # delete the machines, their disks and the network
 ```
 
-It requires `tofu`, `virsh`, `jq`, `curl` and OpenSSH, and an account
-allowed to use `qemu:///system` with KVM and UEFI firmware (OVMF). The first
-start downloads the pinned Debian image and checks its SHA-512 sum.
+It requires `virsh`, `jq`, `curl` and OpenSSH, and an account allowed to use
+`qemu:///system` with KVM and UEFI firmware (OVMF). OpenTofu is installed by
+`make prepare`, which `lab-up` and `lab-destroy` run first: the pinned version
+goes into `.bin/`, once its SHA-256 sum is checked. The first start also
+downloads the pinned Debian image and checks its SHA-512 sum.
 
 | Machine | Address |
 | --- | --- |
