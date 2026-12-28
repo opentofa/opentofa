@@ -146,6 +146,14 @@ func New(configuration *config.Config, store *state.Store, connect Connect) (_ *
 	return plan, diags
 }
 
+// Destroy plans the removal of all that is managed. The configuration only
+// tells how to reach the hosts.
+func Destroy(configuration *config.Config, store *state.Store, connect Connect) (*Plan, hcl.Diagnostics) {
+	empty := *configuration
+	empty.Resources, empty.Order = nil, nil
+	return New(&empty, store, connect)
+}
+
 // ready checks that a resource can be planned.
 func ready(t target) hcl.Diagnostics {
 	if t.known {

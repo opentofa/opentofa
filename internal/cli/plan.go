@@ -6,6 +6,9 @@ package cli
 import (
 	"io"
 
+	"github.com/hashicorp/hcl/v2"
+
+	"github.com/opentofa/opentofa/internal/config"
 	"github.com/opentofa/opentofa/internal/plan"
 	"github.com/opentofa/opentofa/internal/state"
 	"github.com/opentofa/opentofa/internal/transport"
@@ -20,7 +23,7 @@ func showPlan(args []string, stdout, stderr io.Writer) int {
 		return code
 	}
 	from.sshConfig = *sshConfig
-	changes, code := makePlan(from, state.NewStore(from.dir), stdout, stderr)
+	changes, code := makePlan(plan.New, from, state.NewStore(from.dir), stdout, stderr)
 	if code != ExitOK {
 		return code
 	}
@@ -30,14 +33,17 @@ func showPlan(args []string, stdout, stderr io.Writer) int {
 	return ExitOK
 }
 
+// planner is plan.New or plan.Destroy.
+type planner func(*config.Config, *state.Store, plan.Connect) (*plan.Plan, hcl.Diagnostics)
+
 // makePlan computes and shows the plan of a configuration. The plan is nil when
 // the exit code is not ExitOK, and must be closed otherwise.
-func makePlan(from source, store *state.Store, stdout, stderr io.Writer) (*plan.Plan, int) {
+func makePlan(planned planner, from source, store *state.Store, stdout, stderr io.Writer) (*plan.Plan, int) {
 	configuration, diags := from.load()
 	if diags.HasErrors() {
 		return nil, report(stderr, configuration, diags)
 	}
-	changes, planDiags := plan.New(configuration, store, transport.Connector{SSHConfig: from.sshConfig}.Connect)
+	changes, planDiags := planned(configuration, store, transport.Connector{SSHConfig: from.sshConfig}.Connect)
 	if code := report(stderr, configuration, append(diags, planDiags...)); code != ExitOK {
 		return nil, code
 	}

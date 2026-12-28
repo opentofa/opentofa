@@ -27,11 +27,12 @@ Commands, on the configuration of the working directory:
   validate   check the configuration, or the one of the PATH that is given
   plan       show the changes to make, without making them
   apply      show the changes, ask for a confirmation and make them
+  destroy    remove all that is managed, once confirmed
 
 Command options:
   -var NAME=VALUE   give a value to a variable; can be repeated
-  -ssh-config=FILE  with plan and apply, the configuration file given to ssh
-  -auto-approve     with apply, make the changes without asking
+  -ssh-config=FILE  for ssh, the configuration file to use
+  -auto-approve     with apply and destroy, make the changes without asking
 
 Options:
   -chdir=DIR  go to this directory before anything else
@@ -63,6 +64,8 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return showPlan(flags.Args()[1:], stdout, stderr)
 	case !*showVersion && flags.Arg(0) == "apply":
 		return apply(flags.Args()[1:], stdin, stdout, stderr)
+	case !*showVersion && flags.Arg(0) == "destroy":
+		return destroy(flags.Args()[1:], stdin, stdout, stderr)
 	case flags.NArg() > 0:
 		return usageError(stderr, fmt.Sprintf("unexpected argument %q", flags.Arg(0)))
 	case *showVersion:

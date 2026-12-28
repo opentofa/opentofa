@@ -13,9 +13,19 @@ import (
 	"github.com/opentofa/opentofa/internal/state"
 )
 
-// apply shows the changes to make, asks for a confirmation and makes them.
+// apply makes the machines match the configuration.
 func apply(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	flags := newFlags("apply")
+	return change("apply", plan.New, args, stdin, stdout, stderr)
+}
+
+// destroy removes all that is managed.
+func destroy(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	return change("destroy", plan.Destroy, args, stdin, stdout, stderr)
+}
+
+// change shows the changes to make, asks for a confirmation and makes them.
+func change(command string, planned planner, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	flags := newFlags(command)
 	confirmed := flags.Bool("auto-approve", false)
 	sshConfig := addSSHConfig(flags)
 	from, code, ok := parseSource(flags, args, stdout, stderr)
@@ -32,7 +42,7 @@ func apply(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	defer func() { _ = unlock() }()
 
-	changes, code := makePlan(from, store, stdout, stderr)
+	changes, code := makePlan(planned, from, store, stdout, stderr)
 	if code != ExitOK {
 		return code
 	}
