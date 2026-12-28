@@ -49,7 +49,7 @@ func TestRequests(t *testing.T) {
 	if _, err := client.Do(Request{Operation: Write, Type: "file", Object: want}); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := client.Do(read); err != nil || !got.Equal(want) {
+	if got, err := client.Do(read); err != nil || !got.Satisfies(want) {
 		t.Errorf("got %v (%v), want %v", got, err, want)
 	}
 	if _, err := client.Do(Request{Operation: Delete, Type: "file", Key: "/motd"}); err != nil {
