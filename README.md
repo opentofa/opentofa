@@ -11,13 +11,14 @@ opentofa is the project, `tofa` its command.
 ## Usage
 
 ```bash
-tofa validate             # check the configuration of a directory
-tofa plan                 # show the changes to make
-tofa apply                # show the changes, then make them once confirmed
-tofa apply -auto-approve  # make them without asking
-tofa -chdir=DIR plan      # go to a directory first, with any command
-tofa -version             # show the version
-tofa -help                # show the commands and the options
+tofa validate              # check the configuration of a directory
+tofa plan                  # show the changes to make
+tofa apply                 # show the changes, then make them once confirmed
+tofa apply -auto-approve   # make them without asking
+tofa plan -var NAME=VALUE  # give a value to a variable
+tofa -chdir=DIR plan       # go to a directory first, with any command
+tofa -version              # show the version
+tofa -help                 # show the commands and the options
 ```
 
 ## Configuration
@@ -53,6 +54,11 @@ resource "file" "motd" {
 | `locals` | any named values | `local.NAME` |
 | `host "NAME"` | `connection` (`"ssh"`, the default, or `"local"`), `address` (required unless local), `user`, `port` | `host.NAME` |
 | `resource "TYPE" "NAME"` | `host`, optionally `depends_on`, and the arguments of the type | `TYPE.NAME` |
+
+`-var` gives a variable a value that replaces its default, for `validate`,
+`plan` and `apply`; it can be repeated. The value of a string is written as
+is, and the values of the other types as in HCL: `-var 'ports=[80, 443]'`.
+`plan` and `apply` need a value for every variable that a resource uses.
 
 A reference makes a declaration depend on another one; `depends_on` lists
 the resources to depend on without using their values. The declarations can
