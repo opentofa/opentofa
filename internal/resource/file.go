@@ -112,6 +112,9 @@ func (File) Write(root string, object *Object) (err error) {
 	return os.Rename(temporary.Name(), path)
 }
 
+// Removable is always true: a managed file goes away with its declaration.
+func (File) Removable(bool) bool { return true }
+
 // Delete removes the file at a path.
 func (File) Delete(root, path string) error {
 	if err := os.Remove(filepath.Join(root, path)); err != nil && !errors.Is(err, fs.ErrNotExist) {

@@ -42,7 +42,7 @@ func (p *Plan) summary() string {
 		counts[change.Action]++
 	}
 	var parts []string
-	for _, action := range []Action{Create, Update, Replace, Delete, Adopt, Forget} {
+	for _, action := range []Action{Create, Update, Replace, Delete, Refresh, Adopt, Forget} {
 		if counts[action] > 0 {
 			parts = append(parts, fmt.Sprintf("%d to %s", counts[action], action))
 		}
@@ -59,7 +59,7 @@ func (c *Change) show(text *strings.Builder) {
 	case Create:
 		showDifference(text, nil, c.Desired)
 	case Update:
-		if c.Recorded == nil {
+		if c.Recorded == nil && c.Desired.Content != nil {
 			text.WriteString("  already exists: it will be overwritten\n")
 		}
 		showDifference(text, c.Actual, c.Desired)
@@ -67,12 +67,14 @@ func (c *Change) show(text *strings.Builder) {
 		if c.Previous != nil {
 			fmt.Fprintf(text, "  %s on %s will be deleted\n", printable(c.Previous.Attributes[c.kind.Key()]), c.Recorded.Host)
 		}
-		if c.Actual != nil {
+		if c.Actual != nil && c.Desired.Content != nil {
 			text.WriteString("  the new one already exists: it will be overwritten\n")
 		}
 		showDifference(text, c.Actual, c.Desired)
 	case Delete:
 		fmt.Fprintf(text, "  %s will be deleted\n", printable(c.Actual.Attributes[c.kind.Key()]))
+	case Refresh:
+		text.WriteString("  not declared: only the state changes\n")
 	case Adopt:
 		text.WriteString("  already as declared: only the state changes\n")
 	case Forget:
@@ -93,7 +95,11 @@ func (c *Change) showDrift(text *strings.Builder) {
 		at = " applied at " + c.Recorded.Versions[0].AppliedAt.Format("2006-01-02 15:04:05 MST")
 	}
 	if found == nil {
-		fmt.Fprintf(text, "  drift: deleted outside of tofa (sha256 %s%s)\n", short(digest(c.Recorded)), at)
+		text.WriteString("  drift: deleted outside of tofa")
+		if sum := digest(c.Recorded); sum != "" {
+			fmt.Fprintf(text, " (sha256 %s%s)", short(sum), at)
+		}
+		text.WriteString("\n")
 		return
 	}
 	text.WriteString("  drift: changed outside of tofa\n")
@@ -106,7 +112,7 @@ func (c *Change) showDrift(text *strings.Builder) {
 		return
 	}
 	fmt.Fprintf(text, "    sha256: %s%s -> %s\n", short(digest(c.Recorded)), at, short(found.Digest()))
-	shown := c.Action == Update && c.Desired.Digest() == digest(c.Recorded)
+	shown := c.Action == Update && c.Desired.Content != nil && c.Desired.Digest() == digest(c.Recorded)
 	if !shown && c.Applied != nil {
 		showContent(text, "applied", "found", c.Applied, found.Content)
 	}
@@ -123,6 +129,9 @@ func showDifference(text *strings.Builder, from, to *resource.Object) {
 		case from.Attributes[name] != to.Attributes[name]:
 			fmt.Fprintf(text, "  %s: %s -> %s\n", name, printable(from.Attributes[name]), value)
 		}
+	}
+	if to.Content == nil {
+		return
 	}
 	var before []byte
 	if from != nil {

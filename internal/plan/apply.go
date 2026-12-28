@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/opentofa/opentofa/internal/config"
@@ -23,6 +24,8 @@ import (
 func (p *Plan) Apply(done func(*Change)) error {
 	n := len(p.Changes)
 	errs, stopped, finished := make([]error, n), make([]bool, n), make([]chan struct{}, n)
+	// touched holds the changes that may have changed what depends on them.
+	touched := make([]bool, n)
 	for i := range finished {
 		finished[i] = make(chan struct{})
 	}
@@ -32,6 +35,7 @@ func (p *Plan) Apply(done func(*Change)) error {
 		for _, before := range p.previous(i) {
 			<-finished[before]
 			stopped[i] = stopped[i] || stopped[before]
+			touched[i] = touched[i] || touched[before] && p.Changes[i].follows(p.Changes[before])
 		}
 		if stopped[i] {
 			return
@@ -39,9 +43,13 @@ func (p *Plan) Apply(done func(*Change)) error {
 		slots <- struct{}{}
 		defer func() { <-slots }()
 		change := p.Changes[i]
-		if err := p.apply(change, done); err != nil {
+		if err := p.apply(change, touched[i], done); err != nil {
 			errs[i] = fmt.Errorf("%s: %w", change.Address, err)
 			stopped[i] = true
+		}
+		switch change.Action {
+		case Create, Update, Replace, Delete:
+			touched[i] = true
 		}
 	})
 	skipped := 0
@@ -65,11 +73,17 @@ func (p *Plan) previous(i int) []int {
 	change := p.Changes[i]
 	var list []int
 	for j, other := range p.Changes[:i] {
-		if change.sharesMachine(other) || slices.Contains(change.dependsOn, other.Address) || slices.Contains(other.dependsOn, change.Address) {
+		if change.sharesMachine(other) || change.follows(other) {
 			list = append(list, j)
 		}
 	}
 	return list
+}
+
+// follows tells whether a change that comes later in the plan depends on
+// another one. A removal comes before those of its dependencies.
+func (c *Change) follows(other *Change) bool {
+	return slices.Contains(c.dependsOn, other.Address) || slices.Contains(other.dependsOn, c.Address)
 }
 
 func (c *Change) sharesMachine(other *Change) bool {
@@ -83,13 +97,14 @@ func (c *Change) sharesMachine(other *Change) bool {
 	return false
 }
 
-func (p *Plan) apply(change *Change, done func(*Change)) error {
-	if err := change.run(); err != nil {
+func (p *Plan) apply(change *Change, expected bool, done func(*Change)) error {
+	found, err := change.run(expected)
+	if err != nil {
 		return err
 	}
 	p.mutex.Lock()
 	defer p.mutex.Unlock()
-	if err := p.save(change); err != nil {
+	if err := p.save(change, found); err != nil {
 		return err
 	}
 	if change.Action != None {
@@ -98,16 +113,20 @@ func (p *Plan) apply(change *Change, done func(*Change)) error {
 	return nil
 }
 
-// save records a change that was made in the state.
-func (p *Plan) save(change *Change) error {
-	if change.Desired == nil {
+// save records a change that was made in the state, with the object found on
+// the machine after it.
+func (p *Plan) save(change *Change, found *resource.Object) error {
+	if found == nil {
 		delete(p.state.Resources, change.Address)
 		return p.store.Write(p.state)
 	}
 
-	digest, err := p.store.PutContent(change.Desired.Content)
-	if err != nil {
-		return err
+	digest := ""
+	if found.Content != nil {
+		var err error
+		if digest, err = p.store.PutContent(found.Content); err != nil {
+			return err
+		}
 	}
 	resource := &state.Resource{
 		Type:       change.at.typeName,
@@ -117,7 +136,8 @@ func (p *Plan) save(change *Change) error {
 		User:       change.at.host.User,
 		Port:       change.at.host.Port,
 		Privileged: change.at.privileged,
-		Attributes: change.Desired.Attributes,
+		Attributes: found.Attributes,
+		Adopted:    change.adopted(),
 		DependsOn:  change.dependsOn,
 	}
 	if change.at.host.Local {
@@ -134,55 +154,94 @@ func (p *Plan) save(change *Change) error {
 	return p.store.Write(p.state)
 }
 
-// run changes the machine, unless it is no longer as it was when the plan
-// was made: a change that was not shown is never made.
-func (c *Change) run() error {
+// run changes the machine and returns the object it then has. It refuses when
+// the machine is no longer as it was when the plan was made: a change that was
+// not shown is never made. After a change it depends on, a difference is
+// expected instead: a package brings files and services.
+func (c *Change) run(expected bool) (*resource.Object, error) {
 	switch c.Action {
-	case Create, Update, Adopt:
-		if err := c.unchanged(c.at, c.Desired, c.Actual); err != nil || c.Action == Adopt {
-			return err
-		}
-		return c.at.write(c.Desired)
-	case Replace:
-		if err := c.unchanged(c.at, c.Desired, c.Actual); err != nil {
-			return err
-		}
-		if c.Previous != nil {
-			if err := c.remove(c.before, c.Previous); err != nil {
-				return err
-			}
-		}
-		return c.at.write(c.Desired)
 	case Delete:
-		return c.remove(c.at, c.Actual)
+		return nil, c.remove(c.at, c.Actual, expected)
+	case Forget:
+		return nil, nil
+	case None:
+		if !expected {
+			return c.Actual, nil
+		}
 	}
-	return nil
+	key := c.Desired.Attributes[c.kind.Key()]
+	current, err := c.at.read(key)
+	if err != nil {
+		return nil, err
+	}
+	if !expected && !current.Equal(c.Actual) {
+		return nil, changed(key)
+	}
+	if c.Previous != nil {
+		if err := c.remove(c.before, c.Previous, expected); err != nil {
+			return nil, err
+		}
+	}
+	if current.Satisfies(c.Desired) {
+		return current, nil
+	}
+	if err := c.at.write(c.Desired); err != nil {
+		return nil, err
+	}
+	if c.Action == None {
+		c.Action = Update
+	}
+	if current, err = c.at.read(key); err != nil {
+		return nil, err
+	}
+	if !current.Satisfies(c.Desired) {
+		return nil, fmt.Errorf("%s is not as declared after the change%s", key, difference(current, c.Desired))
+	}
+	return current, nil
 }
 
-func (c *Change) remove(from place, object *resource.Object) error {
-	if err := c.unchanged(from, object, object); err != nil {
-		return err
-	}
-	return from.remove(object.Attributes[c.kind.Key()])
-}
-
-// unchanged checks that the object with the key of another one is still the
-// planned one.
-func (c *Change) unchanged(at place, identified, planned *resource.Object) error {
-	key := identified.Attributes[c.kind.Key()]
-	actual, err := at.read(key)
+func (c *Change) remove(from place, object *resource.Object, expected bool) error {
+	key := object.Attributes[c.kind.Key()]
+	current, err := from.read(key)
 	if err != nil {
 		return err
 	}
-	if !actual.Equal(planned) {
-		return fmt.Errorf("%s changed since the plan was made: plan again", key)
+	if !expected && !current.Equal(object) {
+		return changed(key)
 	}
-	return nil
+	return from.remove(key)
+}
+
+func changed(key string) error {
+	return fmt.Errorf("%s changed since the plan was made: plan again", key)
+}
+
+// difference tells which attributes are not as declared.
+func difference(found, desired *resource.Object) string {
+	if found == nil {
+		return ": it is absent"
+	}
+	var text strings.Builder
+	for _, name := range slices.Sorted(maps.Keys(desired.Attributes)) {
+		if got, want := found.Attributes[name], desired.Attributes[name]; got != want {
+			fmt.Fprintf(&text, ": %s is %q instead of %q", name, got, want)
+		}
+	}
+	return text.String()
+}
+
+// adopted tells whether the object was there before it was managed. Moving a
+// resource to another object starts again.
+func (c *Change) adopted() bool {
+	if c.Recorded == nil || c.Action == Replace {
+		return c.Actual != nil
+	}
+	return c.Recorded.Adopted
 }
 
 func same(a, b *state.Resource) bool {
 	return a.Type == b.Type && a.Host == b.Host && a.Connection == b.Connection &&
 		a.Address == b.Address && a.User == b.User && a.Port == b.Port && a.Privileged == b.Privileged &&
-		maps.Equal(a.Attributes, b.Attributes) && slices.Equal(a.DependsOn, b.DependsOn) &&
+		a.Adopted == b.Adopted && maps.Equal(a.Attributes, b.Attributes) && slices.Equal(a.DependsOn, b.DependsOn) &&
 		slices.Equal(a.Versions, b.Versions)
 }

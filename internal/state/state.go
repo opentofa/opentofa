@@ -48,11 +48,13 @@ type Resource struct {
 	User    string `json:"user,omitempty"`
 	Port    int    `json:"port,omitempty"`
 	// Privileged tells that the resource is managed as root.
-	Privileged bool              `json:"privileged,omitempty"`
+	Privileged bool `json:"privileged,omitempty"`
+	// Adopted tells that the object was there before it was managed.
+	Adopted    bool              `json:"adopted,omitempty"`
 	Attributes map[string]string `json:"attributes"`
 	DependsOn  []string          `json:"depends_on,omitempty"`
 	// Versions are the contents that were applied, the last one first.
-	Versions []Version `json:"versions"`
+	Versions []Version `json:"versions,omitempty"`
 }
 
 // Version is a content that was applied.

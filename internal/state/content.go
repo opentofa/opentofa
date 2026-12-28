@@ -23,9 +23,10 @@ const MaxVersions = 10
 const contentsName = "contents"
 
 // Record puts a content first in the versions of the resource, unless it is
-// already the last one applied, and forgets the oldest ones.
+// already the last one applied, and forgets the oldest ones. An empty digest
+// is the one of a resource without content.
 func (r *Resource) Record(digest string, at time.Time) {
-	if len(r.Versions) > 0 && r.Versions[0].SHA256 == digest {
+	if digest == "" || len(r.Versions) > 0 && r.Versions[0].SHA256 == digest {
 		return
 	}
 	versions := append([]Version{{SHA256: digest, AppliedAt: at.UTC()}}, r.Versions...)

@@ -37,6 +37,8 @@ const (
 	Replace Action = "replace"
 	// Delete removes an object that is no longer declared.
 	Delete Action = "delete"
+	// Refresh records what changed outside of what is declared.
+	Refresh Action = "refresh"
 	// Adopt starts to manage an object that is already as declared.
 	Adopt Action = "adopt"
 	// Forget stops managing an object without touching the machine.
@@ -198,7 +200,7 @@ func (p *Plan) compare(configuration *config.Config, t target, claimed map[strin
 		at:        at,
 		dependsOn: t.declared.Dependencies,
 	}
-	equal := actual.Equal(t.object)
+	equal := actual.Satisfies(t.object)
 	if change.Recorded == nil {
 		switch {
 		case actual == nil:
@@ -218,7 +220,7 @@ func (p *Plan) compare(configuration *config.Config, t target, claimed map[strin
 	if oldKey := change.Recorded.Attributes[t.kind.Key()]; oldKey != key || last != t.host.Endpoint() {
 		change.Action = Replace
 		// The old object stays when another resource now manages it.
-		if claimed[claim(last, t.declared.Type, oldKey)] {
+		if claimed[claim(last, t.declared.Type, oldKey)] || !t.kind.Removable(change.Recorded.Adopted) {
 			return change, nil
 		}
 		if change.Previous, err = change.before.read(oldKey); err != nil {
@@ -234,7 +236,13 @@ func (p *Plan) compare(configuration *config.Config, t target, claimed map[strin
 	default:
 		change.Action = Update
 	}
-	return change, p.drift(change, actual)
+	if err := p.drift(change, actual); err != nil {
+		return nil, err
+	}
+	if equal && change.Drifted && !t.object.Satisfies(actual) {
+		change.Action = Refresh
+	}
+	return change, nil
 }
 
 // removals returns the changes of the resources that are no longer
@@ -284,7 +292,7 @@ func (p *Plan) compareRemoved(configuration *config.Config, change *Change, clai
 		return err
 	}
 	key := change.Recorded.Attributes[change.kind.Key()]
-	if claimed[claim(change.at.host.Endpoint(), change.Recorded.Type, key)] {
+	if claimed[claim(change.at.host.Endpoint(), change.Recorded.Type, key)] || !change.kind.Removable(change.Recorded.Adopted) {
 		return nil
 	}
 	if change.Actual, err = change.at.read(key); err != nil || change.Actual == nil {

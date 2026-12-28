@@ -13,14 +13,19 @@ import (
 	"slices"
 )
 
-// Object is the state of a resource, desired or found on a machine.
+// Object is the state of a resource, desired or found on a machine. A desired
+// one only has the attributes that are declared, and a nil content when it is
+// not declared.
 type Object struct {
 	Attributes map[string]string
 	Content    []byte
 }
 
-// Digest is the SHA-256 sum of the content.
+// Digest is the SHA-256 sum of the content, empty when there is none.
 func (o *Object) Digest() string {
+	if o.Content == nil {
+		return ""
+	}
 	sum := sha256.Sum256(o.Content)
 	return hex.EncodeToString(sum[:])
 }
@@ -31,6 +36,19 @@ func (o *Object) Equal(other *Object) bool {
 		return o == other
 	}
 	return maps.Equal(o.Attributes, other.Attributes) && bytes.Equal(o.Content, other.Content)
+}
+
+// Satisfies tells whether an object has all that is declared.
+func (o *Object) Satisfies(desired *Object) bool {
+	if o == nil || desired.Content != nil && !bytes.Equal(o.Content, desired.Content) {
+		return false
+	}
+	for name, value := range desired.Attributes {
+		if o.Attributes[name] != value {
+			return false
+		}
+	}
+	return true
 }
 
 // Argument is an argument of a type of resource. All are strings.
@@ -52,6 +70,9 @@ type Type interface {
 	Read(root, key string) (*Object, error)
 	// Write creates or updates the object.
 	Write(root string, object *Object) error
+	// Removable tells whether the object is deleted from the machine once it
+	// is no longer declared; adopted, when it was there before it was managed.
+	Removable(adopted bool) bool
 	// Delete removes the object, which may be absent.
 	Delete(root, key string) error
 }
