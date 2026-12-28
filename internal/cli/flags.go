@@ -94,13 +94,22 @@ func (f *flagSet) Arg(i int) string {
 	return f.arguments[i]
 }
 
-// without returns the command to type, without one of its arguments.
+// without returns the command to type, without one of its arguments. The values of the
+// variables may be secrets: they are not shown.
 func (f *flagSet) without(argument string) string {
 	words, removed := []string{f.name}, false
 	for i, one := range f.line {
-		if !removed && one == argument && (i == 0 || !f.takesValue(f.line[i-1])) {
+		name, value, _ := strings.Cut(one, "=")
+		switch {
+		case !removed && one == argument && (i == 0 || !f.takesValue(f.line[i-1])):
 			removed = true
 			continue
+		case strings.TrimLeft(name, "-") == "var" && strings.HasPrefix(name, "-") && value != "":
+			variable, _, _ := strings.Cut(value, "=")
+			one = "-var=" + variable + "=..."
+		case i > 0 && strings.HasPrefix(f.line[i-1], "-") && strings.TrimLeft(f.line[i-1], "-") == "var":
+			variable, _, _ := strings.Cut(one, "=")
+			one = variable + "=..."
 		}
 		words = append(words, shellWord(one))
 	}

@@ -26,8 +26,11 @@ const usage = `Usage: tofa [options]
 Commands, on the configuration of the working directory:
   validate   check the configuration, or the one of the PATH that is given
   plan       show the changes to make, without making them
-  apply      show the changes, ask for a confirmation and make them;
-             -auto-approve makes them without asking
+  apply      show the changes, ask for a confirmation and make them
+
+Command options:
+  -var NAME=VALUE  give a value to a variable; can be repeated
+  -auto-approve    with apply, make the changes without asking
 
 Options:
   -chdir=DIR  go to this directory before anything else

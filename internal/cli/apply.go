@@ -17,19 +17,20 @@ import (
 func apply(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	flags := newFlags("apply")
 	confirmed := flags.Bool("auto-approve", false)
-	if code, ok := parseArguments(flags, args, 0, 0, "", stdout, stderr); !ok {
+	from, code, ok := parseSource(flags, args, stdout, stderr)
+	if !ok {
 		return code
 	}
 
 	// Nobody else changes the state between the plan and its end.
-	store := state.NewStore(".")
+	store := state.NewStore(from.dir)
 	unlock, err := store.Lock()
 	if err != nil {
 		return failure(stderr, err)
 	}
 	defer func() { _ = unlock() }()
 
-	changes, code := makePlan(".", store, stdout, stderr)
+	changes, code := makePlan(from, store, stdout, stderr)
 	if code != ExitOK {
 		return code
 	}

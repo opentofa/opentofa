@@ -6,11 +6,21 @@ package cli
 import (
 	"errors"
 	"io"
+	"strings"
 
 	"github.com/hashicorp/hcl/v2"
 
 	"github.com/opentofa/opentofa/internal/config"
 )
+
+// source is the configuration a command works on.
+type source struct {
+	dir string
+	// inputs are the values given to the variables.
+	inputs map[string]string
+}
+
+func (s source) load() (*config.Config, hcl.Diagnostics) { return config.Load(s.dir, s.inputs) }
 
 // parse parses the options of a command. The command ends with the code when ok is false.
 func parse(flags *flagSet, args []string, stdout, stderr io.Writer) (code int, ok bool) {
@@ -21,6 +31,15 @@ func parse(flags *flagSet, args []string, stdout, stderr io.Writer) (code int, o
 		return usageError(stderr, err.Error()), false
 	}
 	return ExitOK, true
+}
+
+// parseSource parses the options of a command that works on the configuration of the
+// working directory and takes no argument. The command ends with the exit code when ok is
+// false.
+func parseSource(flags *flagSet, args []string, stdout, stderr io.Writer) (from source, code int, ok bool) {
+	addSource(flags, &from)
+	code, ok = parseArguments(flags, args, 0, 0, "", stdout, stderr)
+	return from, code, ok
 }
 
 // parseArguments parses the options of a command that takes between least and most
@@ -35,6 +54,19 @@ func parseArguments(flags *flagSet, args []string, least, most int, missing stri
 		return unexpected(flags, flags.Arg(most), stderr), false
 	}
 	return ExitOK, true
+}
+
+// addSource adds the options that tell which configuration a command works on.
+func addSource(flags *flagSet, from *source) {
+	*from = source{dir: ".", inputs: map[string]string{}}
+	flags.Func("var", func(text string) error {
+		name, value, ok := strings.Cut(text, "=")
+		if !ok || name == "" {
+			return errors.New("a variable is given as NAME=VALUE")
+		}
+		from.inputs[name] = value
+		return nil
+	})
 }
 
 // report writes the diagnostics with the source they point to, and returns

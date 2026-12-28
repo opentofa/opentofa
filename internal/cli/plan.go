@@ -6,24 +6,24 @@ package cli
 import (
 	"io"
 
-	"github.com/opentofa/opentofa/internal/config"
 	"github.com/opentofa/opentofa/internal/plan"
 	"github.com/opentofa/opentofa/internal/state"
 )
 
 // showPlan shows what apply would change, without changing anything.
 func showPlan(args []string, stdout, stderr io.Writer) int {
-	if code, ok := parseArguments(newFlags("plan"), args, 0, 0, "", stdout, stderr); !ok {
+	from, code, ok := parseSource(newFlags("plan"), args, stdout, stderr)
+	if !ok {
 		return code
 	}
-	_, code := makePlan(".", state.NewStore("."), stdout, stderr)
+	_, code = makePlan(from, state.NewStore(from.dir), stdout, stderr)
 	return code
 }
 
-// makePlan computes and shows the plan of a directory. The plan is nil when
+// makePlan computes and shows the plan of a configuration. The plan is nil when
 // the exit code is not ExitOK.
-func makePlan(dir string, store *state.Store, stdout, stderr io.Writer) (*plan.Plan, int) {
-	configuration, diags := config.Load(dir, nil)
+func makePlan(from source, store *state.Store, stdout, stderr io.Writer) (*plan.Plan, int) {
+	configuration, diags := from.load()
 	if diags.HasErrors() {
 		return nil, report(stderr, configuration, diags)
 	}
