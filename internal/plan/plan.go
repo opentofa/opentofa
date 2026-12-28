@@ -288,7 +288,7 @@ func (p *Plan) compare(configuration *config.Config, t target, claimed map[strin
 	if oldKey := change.Recorded.Attributes[t.kind.Key()]; oldKey != key || last != t.host.Endpoint() {
 		change.Action = Replace
 		// The old object stays when another resource now manages it.
-		if claimed[claim(last, t.declared.Type, oldKey)] || !t.kind.Removable(change.Recorded.Adopted) {
+		if claimed[claim(last, t.declared.Type, oldKey)] || !removable(t.kind, change.Recorded) {
 			return change, nil
 		}
 		if change.Previous, err = change.before.read(oldKey, change.Recorded.Brought); err != nil {
@@ -388,7 +388,7 @@ func (p *Plan) compareRemoved(configuration *config.Config, change *Change, clai
 		return err
 	}
 	key := change.Recorded.Attributes[change.kind.Key()]
-	if claimed[claim(change.at.host.Endpoint(), change.Recorded.Type, key)] || !change.kind.Removable(change.Recorded.Adopted) {
+	if claimed[claim(change.at.host.Endpoint(), change.Recorded.Type, key)] || !removable(change.kind, change.Recorded) {
 		return nil
 	}
 	// It is removed with the other one, once nothing needs it.
@@ -434,6 +434,15 @@ func sameAttributes(actual *resource.Object, applied *state.Resource) bool {
 		}
 	}
 	return true
+}
+
+// removable tells whether a resource of the state is deleted from the machine
+// once it is no longer declared.
+func removable(kind resource.Type, recorded *state.Resource) bool {
+	if custom, ok := kind.(resource.Custom); ok && !custom.CanDelete(recorded.Options) {
+		return false
+	}
+	return kind.Removable(recorded.Adopted)
 }
 
 // last returns where the object last applied is.

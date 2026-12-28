@@ -141,8 +141,8 @@ func (p place) write(object *resource.Object) (brought map[string]string, err er
 	return result.Brought, err
 }
 
-func (p place) remove(key string) error {
-	_, err := p.do(agent.Request{Operation: agent.Delete, Key: key})
+func (p place) remove(key string, options map[string]string) error {
+	_, err := p.do(agent.Request{Operation: agent.Delete, Key: key, Options: options})
 	return err
 }
 

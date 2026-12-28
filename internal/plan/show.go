@@ -9,6 +9,7 @@ import (
 	"io"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -181,6 +182,13 @@ func (c *Change) showDifference(text *strings.Builder, from, to *resource.Object
 		case from.Attributes[name] != to.Attributes[name]:
 			fmt.Fprintf(text, "  %s: %s -> %s\n", name, printable(from.Attributes[name]), value)
 		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(to.Options)) {
+		value := to.Options[name]
+		if strings.Contains(value, "\n") {
+			value = strconv.Quote(value)
+		}
+		fmt.Fprintf(text, "  %s: %s\n", name, printable(value))
 	}
 	if to.Content == nil {
 		return
