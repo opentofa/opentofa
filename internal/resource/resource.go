@@ -121,6 +121,7 @@ var types = map[string]Type{
 	"check":     Check{},
 	"command":   Shell{},
 	"directory": Directory{},
+	"download":  Download{},
 	"file":      File{},
 	"group":     Group{},
 	"package":   Package{},
