@@ -56,6 +56,10 @@ func accountName(root, database string, id uint32) (string, error) {
 
 // accountID returns the number of a user or of a group.
 func accountID(root, database, name string) (int, error) {
+	// What belongs to an account without a name is read as a number.
+	if id, err := strconv.Atoi(name); err == nil {
+		return id, nil
+	}
 	fields, err := account(root, database, func(fields []string) bool { return fields[0] == name }, name)
 	if err != nil {
 		return 0, err
