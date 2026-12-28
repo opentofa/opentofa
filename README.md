@@ -11,9 +11,56 @@ opentofa is the project, `tofa` its command.
 ## Usage
 
 ```bash
+tofa validate  # check the configuration of a directory
 tofa -version  # show the version
-tofa -help     # show the options
+tofa -help     # show the commands and the options
 ```
+
+## Configuration
+
+A configuration is made of the `.hcl` files of a directory. Hidden files and
+subdirectories are ignored, and the names of the files do not matter.
+
+```hcl
+variable "domain" {
+  description = "Domain of the machines."
+  type        = string
+  default     = "example.org"
+}
+
+locals {
+  motd = "Welcome to ${var.domain}\n"
+}
+
+host "web1" {
+  address = "web1.${var.domain}"
+  user    = "deploy"
+  port    = 22
+}
+
+resource "file" "motd" {
+  host    = host.web1
+  path    = "/etc/motd"
+  content = local.motd
+}
+```
+
+| Block | Content | Reference |
+| --- | --- | --- |
+| `variable "NAME"` | `type`, `default`, `description`, all optional | `var.NAME` |
+| `locals` | any named values | `local.NAME` |
+| `host "NAME"` | `address`, and optionally `user` and `port` | `host.NAME` |
+| `resource "TYPE" "NAME"` | `host`, optionally `depends_on`, and any other argument | `TYPE.NAME` |
+
+A reference makes a declaration depend on another one; `depends_on` lists
+the resources to depend on without using their values. The declarations can
+be in any order, but they cannot depend on each other in a cycle.
+
+`tofa validate` checks the syntax, the blocks, the references and the
+values, and shows the file and the line of each error. It reaches no host,
+does not require the variables to be set, and does not check the types of the
+resources nor their arguments. It exits with 0 when the configuration is
+valid, 1 when it is not and 2 when the command line is wrong.
 
 ## Development
 
