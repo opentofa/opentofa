@@ -11,6 +11,7 @@ import (
 	"github.com/hashicorp/hcl/v2"
 
 	"github.com/opentofa/opentofa/internal/config"
+	"github.com/opentofa/opentofa/internal/plan"
 )
 
 // validate checks the configuration of a directory without reaching any
@@ -32,6 +33,9 @@ func validate(args []string, stdout, stderr io.Writer) int {
 	}
 
 	configuration, diags := config.Load(dir)
+	if !diags.HasErrors() {
+		diags = append(diags, plan.Check(configuration)...)
+	}
 	if err := hcl.NewDiagnosticTextWriter(stderr, configuration.Files, 80, false).WriteDiagnostics(diags); err != nil {
 		return ExitError
 	}
