@@ -58,12 +58,24 @@ type Resource struct {
 // Address is the name of the resource in a reference.
 func (r *Resource) Address() string { return r.Type + "." + r.Name }
 
+// Action is an operation done on a host once resources have changed, or on
+// demand.
+type Action struct {
+	Resource
+	// Triggers are the addresses of the resources that trigger the action.
+	Triggers []string
+}
+
+// Address is the name of the action.
+func (a *Action) Address() string { return "action." + a.Resource.Address() }
+
 var rootSchema = &hcl.BodySchema{
 	Blocks: []hcl.BlockHeaderSchema{
 		{Type: "variable", LabelNames: []string{"name"}},
 		{Type: "locals"},
 		{Type: "host", LabelNames: []string{"name"}},
 		{Type: "resource", LabelNames: []string{"type", "name"}},
+		{Type: "action", LabelNames: []string{"type", "name"}},
 	},
 }
 
@@ -84,9 +96,17 @@ var resourceSchema = &hcl.BodySchema{
 	},
 }
 
+var actionSchema = &hcl.BodySchema{
+	Attributes: []hcl.AttributeSchema{
+		{Name: "host", Required: true},
+		{Name: "triggered_by"},
+		{Name: "privileged"},
+	},
+}
+
 // reserved are the first names of the references that are not resources: no
 // resource type can have them.
-var reserved = map[string]bool{"var": true, "local": true, "host": true}
+var reserved = map[string]bool{"var": true, "local": true, "host": true, "action": true}
 
 // decode adds the blocks of a file to the configuration.
 func (c *Config) decode(body hcl.Body) hcl.Diagnostics {
@@ -105,6 +125,8 @@ func (c *Config) decode(body hcl.Body) hcl.Diagnostics {
 			diags = append(diags, c.decodeHost(block)...)
 		case "resource":
 			diags = append(diags, c.decodeResource(block)...)
+		case "action":
+			diags = append(diags, c.decodeAction(block)...)
 		}
 	}
 	return diags
@@ -129,7 +151,28 @@ func (c *Config) decodeResource(block *hcl.Block) hcl.Diagnostics {
 			Subject:  &block.LabelRanges[0],
 		}}
 	}
-	content, remain, diags := block.Body.PartialContent(resourceSchema)
+	resource, diags := decodeBlock(block, resourceSchema, "depends_on")
+	if previous, ok := c.Resources[resource.Address()]; ok {
+		return append(diags, duplicate(resource.Address(), resource.Range, previous.Range))
+	}
+	c.Resources[resource.Address()] = resource
+	return diags
+}
+
+func (c *Config) decodeAction(block *hcl.Block) hcl.Diagnostics {
+	resource, diags := decodeBlock(block, actionSchema, "triggered_by")
+	action := &Action{Resource: *resource}
+	if previous, ok := c.Actions[action.Address()]; ok {
+		return append(diags, duplicate(action.Address(), action.Range, previous.Range))
+	}
+	c.Actions[action.Address()] = action
+	return diags
+}
+
+// decodeBlock decodes what resources and actions have in common; after is the
+// name of the argument that lists the resources they come after.
+func decodeBlock(block *hcl.Block, schema *hcl.BodySchema, after string) (*Resource, hcl.Diagnostics) {
+	content, remain, diags := block.Body.PartialContent(schema)
 	attributes, attributeDiags := remain.JustAttributes()
 	diags = append(diags, attributeDiags...)
 
@@ -143,17 +186,13 @@ func (c *Config) decodeResource(block *hcl.Block) hcl.Diagnostics {
 	if attribute, ok := content.Attributes["host"]; ok {
 		resource.Host = attribute.Expr
 	}
-	if attribute, ok := content.Attributes["depends_on"]; ok {
+	if attribute, ok := content.Attributes[after]; ok {
 		resource.DependsOn = attribute.Expr
 	}
 	if attribute, ok := content.Attributes["privileged"]; ok {
 		resource.privileged = attribute.Expr
 	}
-	if previous, ok := c.Resources[resource.Address()]; ok {
-		return append(diags, duplicate(resource.Address(), resource.Range, previous.Range))
-	}
-	c.Resources[resource.Address()] = resource
-	return diags
+	return resource, diags
 }
 
 // checkLabels checks that the labels of a block can be used in a reference.

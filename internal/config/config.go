@@ -28,6 +28,8 @@ type Config struct {
 	Hosts map[string]*Host
 	// Resources holds the resources by address.
 	Resources map[string]*Resource
+	// Actions holds the actions by address.
+	Actions map[string]*Action
 	// Order holds the addresses of the resources, each one after those it
 	// depends on.
 	Order []string
@@ -44,6 +46,7 @@ func Load(dir string, inputs map[string]string) (*Config, hcl.Diagnostics) {
 		Locals:    map[string]*Local{},
 		Hosts:     map[string]*Host{},
 		Resources: map[string]*Resource{},
+		Actions:   map[string]*Action{},
 	}
 
 	paths, diags := list(dir)

@@ -104,6 +104,9 @@ func (c *Config) setDependencies(order []string, targets map[string][]string) {
 			resource.Dependencies = resources
 			c.Order = append(c.Order, address)
 		}
+		if action, ok := c.Actions[address]; ok {
+			action.Dependencies = resources
+		}
 	}
 }
 
@@ -128,21 +131,32 @@ func (c *Config) nodes() (map[string]node, hcl.Diagnostics) {
 		}
 	}
 	for _, address := range slices.Sorted(maps.Keys(c.Resources)) {
-		resource := c.Resources[address]
-		links, linkDiags := resource.links()
-		diags = append(diags, linkDiags...)
-		used := expressions(resource.Attributes)
-		if resource.privileged != nil {
-			used = append(used, resource.privileged)
-		}
-		nodes[resource.Address()] = node{
-			declared:    resource.Range,
-			expressions: used,
-			links:       links,
-			evaluate:    resource.evaluate,
+		resourceNode, nodeDiags := c.Resources[address].node()
+		diags = append(diags, nodeDiags...)
+		nodes[address] = resourceNode
+	}
+	for _, address := range slices.Sorted(maps.Keys(c.Actions)) {
+		action := c.Actions[address]
+		actionNode, nodeDiags := action.node()
+		diags = append(diags, nodeDiags...)
+		nodes[address] = actionNode
+		if len(actionNode.links) > 0 {
+			for _, link := range actionNode.links[1:] {
+				trigger, _ := target(link)
+				action.Triggers = append(action.Triggers, trigger)
+			}
 		}
 	}
 	return nodes, diags
+}
+
+func (r *Resource) node() (node, hcl.Diagnostics) {
+	links, diags := r.links()
+	used := expressions(r.Attributes)
+	if r.privileged != nil {
+		used = append(used, r.privileged)
+	}
+	return node{declared: r.Range, expressions: used, links: links, evaluate: r.evaluate}, diags
 }
 
 func (v *Variable) evaluate(values) (cty.Value, hcl.Diagnostics) {
@@ -291,7 +305,7 @@ func (r *Resource) links() ([]hcl.Traversal, hcl.Diagnostics) {
 			diags = append(diags, &hcl.Diagnostic{
 				Severity: hcl.DiagError,
 				Summary:  "Invalid dependency",
-				Detail:   "depends_on is a list of references to resources, such as file.motd.",
+				Detail:   "This is a list of references to resources, such as file.motd.",
 				Subject:  item.Range().Ptr(),
 			})
 			continue
