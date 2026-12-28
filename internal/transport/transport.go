@@ -24,6 +24,9 @@ type Host struct {
 	// set.
 	User string
 	Port int
+	// Fresh asks for a connection that does not go through one that is already
+	// open: it tells whether the machine can still be reached.
+	Fresh bool
 }
 
 // Endpoint identifies the machine: two hosts that have the same one are the
@@ -76,6 +79,9 @@ func (c Connector) arguments(host Host) []string {
 	}
 	if c.SSHConfig != "" {
 		arguments = append(arguments, "-F", c.SSHConfig)
+	}
+	if host.Fresh {
+		arguments = append(arguments, "-o", "ControlPath=none")
 	}
 	if host.User != "" {
 		arguments = append(arguments, "-l", host.User)
