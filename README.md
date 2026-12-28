@@ -11,9 +11,13 @@ opentofa is the project, `tofa` its command.
 ## Usage
 
 ```bash
-tofa validate  # check the configuration of a directory
-tofa -version  # show the version
-tofa -help     # show the commands and the options
+tofa validate             # check the configuration of a directory
+tofa plan                 # show the changes to make
+tofa apply                # show the changes, then make them once confirmed
+tofa apply -auto-approve  # make them without asking
+tofa -chdir=DIR plan      # go to a directory first, with any command
+tofa -version             # show the version
+tofa -help                # show the commands and the options
 ```
 
 ## Configuration
@@ -32,14 +36,12 @@ locals {
   motd = "Welcome to ${var.domain}\n"
 }
 
-host "web1" {
-  address = "web1.${var.domain}"
-  user    = "deploy"
-  port    = 22
+host "me" {
+  connection = "local"
 }
 
 resource "file" "motd" {
-  host    = host.web1
+  host    = host.me
   path    = "/etc/motd"
   content = local.motd
 }
@@ -49,18 +51,55 @@ resource "file" "motd" {
 | --- | --- | --- |
 | `variable "NAME"` | `type`, `default`, `description`, all optional | `var.NAME` |
 | `locals` | any named values | `local.NAME` |
-| `host "NAME"` | `address`, and optionally `user` and `port` | `host.NAME` |
-| `resource "TYPE" "NAME"` | `host`, optionally `depends_on`, and any other argument | `TYPE.NAME` |
+| `host "NAME"` | `connection` (`"ssh"`, the default, or `"local"`), `address` (required unless local), `user`, `port` | `host.NAME` |
+| `resource "TYPE" "NAME"` | `host`, optionally `depends_on`, and the arguments of the type | `TYPE.NAME` |
 
 A reference makes a declaration depend on another one; `depends_on` lists
 the resources to depend on without using their values. The declarations can
 be in any order, but they cannot depend on each other in a cycle.
 
 `tofa validate` checks the syntax, the blocks, the references and the
-values, and shows the file and the line of each error. It reaches no host,
-does not require the variables to be set, and does not check the types of the
-resources nor their arguments. It exits with 0 when the configuration is
-valid, 1 when it is not and 2 when the command line is wrong.
+values, and shows the file and the line of each error. It reaches no host and
+does not require the variables to have a value.
+
+The commands work on the configuration of the working directory. `-chdir=DIR`, before the
+name of the command, goes to another directory before anything else, as with `tofu`: the
+other paths of the command line start from it. Only `validate` takes a path.
+
+Every command exits with 0 when it succeeds, 1 when it fails and 2 when the
+command line is wrong.
+
+### Files
+
+`file` is the only type of resource. It manages a regular file:
+
+| Argument | Meaning |
+| --- | --- |
+| `path` | absolute path; its directory must exist |
+| `content` | content of the file |
+| `mode` | permissions in octal, `"0644"` by default |
+
+An existing file keeps its owner and its group. A symbolic link or a directory
+at that path is an error.
+
+## Plan and apply
+
+`plan` compares the configuration, the state and the machine, and changes
+nothing. `apply` shows the same plan and asks before making the changes.
+Only hosts whose connection is `"local"` can be planned.
+
+- A resource that is no longer declared is deleted from the machine.
+- A file that already exists as declared is adopted: only the state changes.
+- A file changed outside of tofa is a drift. The plan shows the
+  permissions, the SHA-256 sums and the content, as last applied and as found,
+  then what it takes to go back to the declaration.
+- `apply` stops at the first failure and keeps what was done. It refuses to
+  touch a file that changed since the plan was shown.
+
+The state is kept in `.tofa/`, next to the configuration, and is locked
+during an `apply`. It holds the paths, the permissions and the SHA-256 sums of
+the managed files. The last ten contents applied for each resource are saved
+beside it, compressed and **not encrypted**: do not commit this directory.
 
 ## Development
 
