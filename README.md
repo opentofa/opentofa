@@ -138,6 +138,8 @@ described in `lab/` with [OpenTofu](https://opentofu.org/).
 ```bash
 make lab-up        # create or start the machines, wait for SSH
 make lab-status    # state, address and SSH access of the machines
+make lab-plan      # show what lab/config changes on each machine
+make lab-apply     # apply lab/config on each machine, without asking
 make lab-down      # stop the machines, keep their disks
 make lab-destroy   # delete the machines, their disks and the network
 ```
@@ -153,7 +155,13 @@ downloads the pinned Debian image and checks its SHA-512 sum.
 | `node1` | `10.36.10.11` |
 | `node2` | `10.36.10.12` |
 
-The state and the SSH keys of the lab are kept in
+`lab/config/` is a tofa configuration to try the command on real
+machines. `lab-plan` and `lab-apply` copy it with the built command to
+`~/tofa` on each machine and run it there with `sudo`, as its host is
+the local machine. The state stays on the machine. To see a drift, change a
+file by hand, then run `make lab-plan` again.
+
+OpenTofu keeps its state, and the lab its SSH keys, in
 `~/.local/state/tofa-lab`. The `lab` user can use `sudo` without a
 password:
 
