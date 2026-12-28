@@ -337,6 +337,35 @@ resource "sysctl" "forward" {
 `plan` compares the value that the kernel uses, not only the file. A parameter
 that is no longer declared keeps its value until the machine restarts.
 
+### Firewall
+
+`nftables` manages a whole table of nftables, and leaves the other ones as they
+are. The machine needs the package `nftables` and systemd:
+
+```hcl
+resource "nftables" "filter" {
+  host       = host.web
+  privileged = true
+  table      = "inet filter"
+  rules      = <<-EOT
+    chain input {
+      type filter hook input priority 0; policy drop;
+      ct state established,related accept
+      iif lo accept
+      tcp dport { 22, 80 } accept
+    }
+  EOT
+}
+```
+
+The rules are checked, then replace the table at once. They are loaded again
+when the machine starts, before the network. When the loaded table is not the
+one that was applied, `plan` shows it as `nft` writes it. A set that the rules
+fill themselves is seen as such a change.
+
+Nothing checks that the machine can still be reached: keep the port of SSH
+open.
+
 ### Order
 
 A resource is handled after those it refers to and those in its `depends_on`.
