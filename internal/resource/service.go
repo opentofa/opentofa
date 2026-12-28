@@ -17,17 +17,18 @@ type Service struct{}
 
 var validUnit = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.:@\\-]*$`)
 
+func checkBoolean(value string) string {
+	if value != "true" && value != "false" {
+		return "The value is true or false."
+	}
+	return ""
+}
+
 // Key returns the attribute that identifies a service.
 func (Service) Key() string { return "name" }
 
 // Arguments returns the arguments of a service.
 func (Service) Arguments() map[string]Argument {
-	boolean := func(value string) string {
-		if value != "true" && value != "false" {
-			return "The value is true or false."
-		}
-		return ""
-	}
 	return map[string]Argument{
 		"name": {Required: true, Check: func(value string) string {
 			if !validUnit.MatchString(value) {
@@ -35,8 +36,8 @@ func (Service) Arguments() map[string]Argument {
 			}
 			return ""
 		}},
-		"running": {Check: boolean},
-		"enabled": {Check: boolean},
+		"running": {Check: checkBoolean},
+		"enabled": {Check: checkBoolean},
 	}
 }
 

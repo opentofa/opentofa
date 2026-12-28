@@ -22,25 +22,30 @@ var validMode = regexp.MustCompile(`^0[0-7]{3}$`)
 // keeps its owner and its group.
 type File struct{}
 
+// checkPath checks the path of what a resource manages.
+func checkPath(value string) string {
+	if !filepath.IsAbs(value) || filepath.Clean(value) != value || value == "/" {
+		return "The path is absolute, without . or .. and without a final slash."
+	}
+	return ""
+}
+
+func checkMode(value string) string {
+	if !validMode.MatchString(value) {
+		return `The mode is written in octal, as in "0644".`
+	}
+	return ""
+}
+
 // Key returns the attribute that identifies a file.
 func (File) Key() string { return "path" }
 
 // Arguments returns the arguments of a file.
 func (File) Arguments() map[string]Argument {
 	return map[string]Argument{
-		"path": {Required: true, Check: func(value string) string {
-			if !filepath.IsAbs(value) || filepath.Clean(value) != value || value == "/" {
-				return "The path of a file is absolute, without . or .. and without a final slash."
-			}
-			return ""
-		}},
+		"path":    {Required: true, Check: checkPath},
 		"content": {Required: true, Secret: true},
-		"mode": {Check: func(value string) string {
-			if !validMode.MatchString(value) {
-				return `The mode of a file is written in octal, as in "0644".`
-			}
-			return ""
-		}},
+		"mode":    {Check: checkMode},
 	}
 }
 
