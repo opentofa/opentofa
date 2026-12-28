@@ -169,13 +169,17 @@ It needs `privileged = true` to change something.
   from new lists without upgrading the machine can break it. When they are too
   old, the installation fails: run `pacman -Syu`.
 - A package that was already installed when it was first applied is never
-  removed. The dependencies of a removed package stay. Its configuration files
-  stay on Debian; elsewhere, those that were changed are kept under another
-  name.
+  removed.
+- The packages that an installation adds are followed with the one that was
+  asked, and removed with it once the package manager tells that nothing needs
+  them. When another package still does, a package that tofa manages on
+  the same machine takes charge of them. Those that were already there stay.
+- The configuration files of a removed package stay on Debian; elsewhere, those
+  that were changed are kept under another name.
 - The plan shows the files of the package that changed since the last `apply`,
   with their SHA-256 sums, or its new version. Nothing is repaired: `apply`
-  only records them. The files managed by a `file` resource are left out, and
-  those of the dependencies are not watched.
+  only records them. The files managed by a `file` resource are left out.
+  The packages that came with it are watched in the same way.
 
 ### Services
 
