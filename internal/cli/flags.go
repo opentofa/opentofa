@@ -45,6 +45,11 @@ func (f *flagSet) add(names []string, set func(text string) error, isBool bool) 
 	f.flags = append(f.flags, &cli.GenericFlag{Name: names[0], Aliases: names[1:], Local: true, Value: &setter{func(text string) error { return set(taken(text)) }, isBool}})
 }
 
+// Func adds an option that takes a value, which a function gets each time.
+func (f *flagSet) Func(name string, set func(text string) error) {
+	f.add([]string{name}, set, false)
+}
+
 // Bool adds an option that takes no value, or true or false after an equals sign.
 func (f *flagSet) Bool(name string, value bool) *bool {
 	set := &value
@@ -63,6 +68,16 @@ func setBool(value *bool, text string) error {
 	}
 	*value = set
 	return nil
+}
+
+func (f *flagSet) String(name string) *string {
+	value := new(string)
+	f.StringVar(value, name)
+	return value
+}
+
+func (f *flagSet) StringVar(value *string, name string) {
+	f.Func(name, func(text string) error { *value = text; return nil })
 }
 
 // Args returns the arguments that are not options.

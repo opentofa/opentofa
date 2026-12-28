@@ -3,7 +3,7 @@
 
 GO ?= go
 
-.PHONY: help build
+.PHONY: help build test
 .DEFAULT_GOAL := help
 
 help: ## Show the targets.
@@ -11,3 +11,6 @@ help: ## Show the targets.
 
 build: ## Build the command into bin/tofa.
 	$(GO) build -trimpath -o bin/tofa ./cmd/tofa
+
+test: ## Run the unit and functional tests.
+	$(GO) test -race -count=1 ./...
