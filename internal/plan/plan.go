@@ -101,6 +101,8 @@ type Plan struct {
 	machines *machines
 	// files are the paths of the managed files, by machine.
 	files map[string]map[string]bool
+	// outputs are the declared outputs, nil when the plan leaves them.
+	outputs map[string]*state.Output
 }
 
 // Close ends the connections to the machines.
@@ -108,7 +110,7 @@ func (p *Plan) Close() error { return p.machines.close() }
 
 // Empty tells whether the plan has nothing to do.
 func (p *Plan) Empty() bool {
-	return !slices.ContainsFunc(p.Changes, func(c *Change) bool { return c.Action != None })
+	return len(p.changedOutputs()) == 0 && !slices.ContainsFunc(p.Changes, func(c *Change) bool { return c.Action != None })
 }
 
 // New compares the configuration, the state and the machines. It changes
@@ -123,6 +125,8 @@ func New(configuration *config.Config, store *state.Store, connect Connect) (_ *
 	for _, t := range slices.Concat(declared, actions) {
 		diags = append(diags, ready(t)...)
 	}
+	given, outputDiags := outputs(configuration)
+	diags = append(diags, outputDiags...)
 	if diags.HasErrors() {
 		return nil, diags
 	}
@@ -131,7 +135,7 @@ func New(configuration *config.Config, store *state.Store, connect Connect) (_ *
 		return nil, append(diags, failure("Cannot read the state", err, nil))
 	}
 
-	plan := &Plan{state: recorded, store: store, machines: newMachines(connect)}
+	plan := &Plan{state: recorded, store: store, machines: newMachines(connect), outputs: given}
 	plan.files = managedFiles(configuration, declared, recorded)
 	defer func() {
 		if diags.HasErrors() {
@@ -180,7 +184,7 @@ func New(configuration *config.Config, store *state.Store, connect Connect) (_ *
 // tells how to reach the hosts.
 func Destroy(configuration *config.Config, store *state.Store, connect Connect) (*Plan, hcl.Diagnostics) {
 	empty := *configuration
-	empty.Resources, empty.Order, empty.Actions = nil, nil, nil
+	empty.Resources, empty.Order, empty.Actions, empty.Outputs = nil, nil, nil, nil
 	return New(&empty, store, connect)
 }
 
@@ -189,12 +193,16 @@ func ready(t target) hcl.Diagnostics {
 	if t.known {
 		return nil
 	}
-	return hcl.Diagnostics{{
+	return hcl.Diagnostics{unknownValue(t.address(), t.declared.Range)}
+}
+
+func unknownValue(address string, subject hcl.Range) *hcl.Diagnostic {
+	return &hcl.Diagnostic{
 		Severity: hcl.DiagError,
 		Summary:  "Unknown value",
-		Detail:   t.address() + " depends on a variable that has no value. Give one with -var, or a default.",
-		Subject:  t.declared.Range.Ptr(),
-	}}
+		Detail:   address + " depends on a variable that has no value. Give one with -var, or a default.",
+		Subject:  &subject,
+	}
 }
 
 // reachAll connects to the hosts of the declared resources, and reports each

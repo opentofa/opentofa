@@ -21,13 +21,17 @@ import (
 // maxDiff is the size of the largest content that is compared line by line.
 const maxDiff = 256 * 1024
 
-// Show writes the changes of the plan, then how many there are of each kind.
+// Show writes the changes of the plan and of the outputs, then how many
+// changes there are of each kind.
 func (p *Plan) Show(w io.Writer) error {
 	var text strings.Builder
 	for _, change := range p.Changes {
 		if change.Action != None {
 			change.show(&text)
 		}
+	}
+	if err := p.showOutputs(&text); err != nil {
+		return err
 	}
 	text.WriteString(p.summary())
 	_, err := io.WriteString(w, text.String())
@@ -47,6 +51,9 @@ func (p *Plan) summary() string {
 		if counts[action] > 0 {
 			parts = append(parts, fmt.Sprintf("%d to %s", counts[action], action))
 		}
+	}
+	if len(parts) == 0 {
+		return "Plan: only the outputs change.\n"
 	}
 	return "Plan: " + strings.Join(parts, ", ") + ".\n"
 }

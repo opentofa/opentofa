@@ -20,7 +20,8 @@ import (
 // The changes of a machine are made one by one, in order, while the machines
 // go on at the same time. A failure stops the rest of its machine and what
 // depends on it, and the next waves. The state is saved after each change: it always holds those
-// already made. The store must be locked since before the plan was made.
+// already made. The outputs are saved when all went well. The store must be
+// locked since before the plan was made.
 func (p *Plan) Apply(done func(*Change)) error {
 	previous, err := p.order()
 	if err != nil {
@@ -74,6 +75,12 @@ func (p *Plan) Apply(done func(*Change)) error {
 	}
 	if err := errors.Join(errs...); err != nil {
 		return err
+	}
+	if len(p.changedOutputs()) > 0 {
+		p.state.Outputs = p.outputs
+		if err := p.store.Write(p.state); err != nil {
+			return err
+		}
 	}
 	return p.store.Prune(p.state)
 }

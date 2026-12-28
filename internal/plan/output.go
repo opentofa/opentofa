@@ -1,0 +1,133 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Chris <goabonga@pm.me>
+
+package plan
+
+import (
+	"bytes"
+	"fmt"
+	"io"
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/hashicorp/hcl/v2"
+	"github.com/hashicorp/hcl/v2/hclwrite"
+	ctyjson "github.com/zclconf/go-cty/cty/json"
+
+	"github.com/opentofa/opentofa/internal/config"
+	"github.com/opentofa/opentofa/internal/state"
+)
+
+// hiddenOutput is shown in place of the value of a sensitive output.
+const hiddenOutput = "(sensitive value)"
+
+// outputs returns the outputs of a configuration as the state keeps them.
+func outputs(configuration *config.Config) (map[string]*state.Output, hcl.Diagnostics) {
+	var diags hcl.Diagnostics
+	list := map[string]*state.Output{}
+	for _, name := range slices.Sorted(maps.Keys(configuration.Outputs)) {
+		declared := configuration.Outputs[name]
+		if !declared.Value.IsWhollyKnown() {
+			diags = append(diags, unknownValue(declared.Address(), declared.Range))
+			continue
+		}
+		value, err := ctyjson.Marshal(declared.Value, declared.Value.Type())
+		if err == nil {
+			var ty []byte
+			ty, err = ctyjson.MarshalType(declared.Value.Type())
+			list[name] = &state.Output{Value: value, Type: ty, Sensitive: declared.Sensitive}
+		}
+		if err != nil {
+			diags = append(diags, failure("Cannot keep "+declared.Address(), err, declared.Range.Ptr()))
+		}
+	}
+	return list, diags
+}
+
+// changedOutputs returns the names of the outputs that the plan changes.
+func (p *Plan) changedOutputs() []string {
+	if p.outputs == nil {
+		return nil
+	}
+	names := maps.Clone(p.state.Outputs)
+	if names == nil {
+		names = map[string]*state.Output{}
+	}
+	maps.Copy(names, p.outputs)
+	return slices.DeleteFunc(slices.Sorted(maps.Keys(names)), func(name string) bool {
+		before, after := p.state.Outputs[name], p.outputs[name]
+		return before != nil && after != nil && before.Sensitive == after.Sensitive &&
+			bytes.Equal(before.Value, after.Value) && bytes.Equal(before.Type, after.Type)
+	})
+}
+
+// showOutputs shows the outputs that change.
+func (p *Plan) showOutputs(text *strings.Builder) error {
+	names := p.changedOutputs()
+	if len(names) == 0 {
+		return nil
+	}
+	text.WriteString("Outputs:\n")
+	for _, name := range names {
+		before, after := p.state.Outputs[name], p.outputs[name]
+		// A value that was sensitive, or becomes so, is not shown either.
+		hide := before != nil && before.Sensitive || after != nil && after.Sensitive
+		var shown [2]string
+		for i, output := range []*state.Output{before, after} {
+			var err error
+			switch {
+			case output == nil:
+				shown[i] = "(none)"
+			case hide:
+				shown[i] = hiddenOutput
+			default:
+				if shown[i], err = FormatOutput(output); err != nil {
+					return fmt.Errorf("output.%s: %w", name, err)
+				}
+			}
+		}
+		if before == nil {
+			fmt.Fprintf(text, "  %s: %s\n", name, shown[1])
+		} else {
+			fmt.Fprintf(text, "  %s: %s -> %s\n", name, shown[0], shown[1])
+		}
+	}
+	text.WriteString("\n")
+	return nil
+}
+
+// FormatOutput writes the value of an output as in HCL, sensitive or not.
+func FormatOutput(output *state.Output) (string, error) {
+	ty, err := ctyjson.UnmarshalType(output.Type)
+	if err != nil {
+		return "", err
+	}
+	value, err := ctyjson.Unmarshal(output.Value, ty)
+	if err != nil {
+		return "", err
+	}
+	return string(hclwrite.Format(hclwrite.TokensForValue(value).Bytes())), nil
+}
+
+// ShowOutputs writes the outputs, one after the other, without the values of
+// the sensitive ones.
+func ShowOutputs(w io.Writer, list map[string]*state.Output) error {
+	for _, name := range slices.Sorted(maps.Keys(list)) {
+		text := hiddenOutput
+		if !list[name].Sensitive {
+			var err error
+			if text, err = FormatOutput(list[name]); err != nil {
+				return fmt.Errorf("output.%s: %w", name, err)
+			}
+		}
+		if _, err := fmt.Fprintf(w, "%s = %s\n", name, text); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Outputs returns the outputs of the state: those of the plan once it is
+// applied.
+func (p *Plan) Outputs() map[string]*state.Output { return p.state.Outputs }
