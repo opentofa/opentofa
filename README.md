@@ -170,6 +170,41 @@ The parent directory must exist. A directory that is no longer declared is
 removed when tofa made it and it is empty: with something in it, `apply`
 stops with an error and keeps it.
 
+### Downloads and archives
+
+`download` manages a file that the machine gets from a server, and `archive` a
+directory extracted from an archive of the machine:
+
+```hcl
+resource "download" "tool" {
+  host   = host.web
+  path   = "/opt/tool.tar.gz"
+  url    = "https://example.com/tool-1.2.tar.gz"
+  sha256 = var.tool_sha256
+}
+
+resource "archive" "tool" {
+  host   = host.web
+  path   = "/opt/tool"
+  source = download.tool.path
+  sha256 = download.tool.sha256
+  strip  = 1
+}
+```
+
+| Type | Arguments |
+| --- | --- |
+| `download` | `path`, `url`, `sha256`, `mode` (`"0644"` by default), `owner`, `group` |
+| `archive` | `path`, `source`, `sha256`, `strip` (number of leading directories to leave out) |
+
+A file whose sum is not `sha256` is never put in place. The machine downloads
+it with its own `curl` or `wget`.
+
+An archive is a `.tar`, a `.tar.gz`, a `.tgz` or a `.zip`. Another `sha256`
+replaces the whole directory, with what was added to it: keep data elsewhere.
+Changes made by hand inside are not seen, and a directory that does not come
+from an archive is refused.
+
 ### Packages
 
 `package` manages a package of the distribution, with its own package manager.
