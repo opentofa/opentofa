@@ -229,7 +229,7 @@ func TestReplace(t *testing.T) {
 func TestRenamedResourceKeepsFile(t *testing.T) {
 	l := newLab(t)
 	l.apply(l.want([]string{"file.a: create"}, l.file("a", "a", "one\n", "")))
-	l.apply(l.want([]string{"file.b: adopt", "file.a: forget"}, l.file("b", "a", "one\n", "")))
+	l.apply(l.want([]string{"file.b: rename"}, l.file("b", "a", "one\n", "")))
 	l.wantFile("a", "one\n")
 	l.want(nil, l.file("b", "a", "one\n", ""))
 }

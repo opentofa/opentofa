@@ -152,9 +152,10 @@ func (p *Plan) save(change *Change, found *resource.Object) error {
 		resource.Versions = change.Recorded.Versions
 	}
 	resource.Record(digest, time.Now())
-	if !p.setPending(change) && change.Recorded != nil && same(change.Recorded, resource) {
+	if !p.setPending(change) && change.Former == "" && change.Recorded != nil && same(change.Recorded, resource) {
 		return nil
 	}
+	delete(p.state.Resources, change.Former)
 	p.state.Resources[change.Address] = resource
 	return p.store.Write(p.state)
 }
@@ -239,7 +240,7 @@ func difference(found, desired *resource.Object) string {
 // resource to another object starts again.
 func (c *Change) adopted() bool {
 	if c.Recorded == nil || c.Action == Replace {
-		return c.Actual != nil
+		return c.foreign
 	}
 	return c.Recorded.Adopted
 }

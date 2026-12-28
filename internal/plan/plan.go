@@ -44,6 +44,8 @@ const (
 	Adopt Action = "adopt"
 	// Run does an action.
 	Run Action = "run"
+	// Rename keeps an object under another address.
+	Rename Action = "rename"
 	// Forget stops managing an object without touching the machine.
 	Forget Action = "forget"
 )
@@ -55,6 +57,8 @@ type Change struct {
 	Action  Action
 	// Recorded is the resource in the state, nil when it is not managed yet.
 	Recorded *state.Resource
+	// Former is the address the resource had before, when it was renamed.
+	Former string
 	// Drifted tells whether the object changed since it was last applied.
 	Drifted bool
 	// Applied is the content last applied, nil when it is not kept.
@@ -68,6 +72,8 @@ type Change struct {
 	Desired *resource.Object
 
 	kind resource.Type
+	// foreign tells that the object was there before tofa managed it.
+	foreign bool
 	// sensitive tells that the declared content must not be shown.
 	sensitive bool
 	// at is where the object is declared, or last was when it no longer is;
@@ -149,7 +155,13 @@ func New(configuration *config.Config, store *state.Store, connect Connect) (_ *
 			diags = append(diags, failure("Cannot read "+t.Address(), err, t.Range.Ptr()))
 		}
 	}
-	removed, err := plan.removals(configuration, claimed)
+	renamed := map[string]bool{}
+	for _, change := range plan.Changes {
+		if change != nil && change.Former != "" {
+			renamed[change.Former] = true
+		}
+	}
+	removed, err := plan.removals(configuration, claimed, renamed)
 	if err != nil {
 		diags = append(diags, failure("Cannot plan the removals", err, nil))
 	}
@@ -230,6 +242,13 @@ func (p *Plan) compare(configuration *config.Config, t target, claimed map[strin
 		sensitive: t.sensitive,
 		dependsOn: t.declared.Dependencies,
 	}
+	change.foreign = actual != nil
+	if former, recorded := p.formerOwner(configuration, t); recorded != nil {
+		change.foreign = recorded.Adopted
+		if _, declared := configuration.Resources[former]; !declared && change.Recorded == nil {
+			change.Former, change.Recorded = former, recorded
+		}
+	}
 	equal := actual.Satisfies(t.object)
 	if change.Recorded == nil {
 		switch {
@@ -272,12 +291,29 @@ func (p *Plan) compare(configuration *config.Config, t target, claimed map[strin
 	if equal && change.Drifted && !t.object.Satisfies(actual) {
 		change.Action = Refresh
 	}
+	if change.Action == None && change.Former != "" {
+		change.Action = Rename
+	}
 	return change, nil
 }
 
+// formerOwner returns the resource of the state, under any other address, that
+// manages the object of a declared one.
+func (p *Plan) formerOwner(configuration *config.Config, t target) (string, *state.Resource) {
+	key := t.kind.Key()
+	for _, address := range slices.Sorted(maps.Keys(p.state.Resources)) {
+		recorded := p.state.Resources[address]
+		if address != t.declared.Address() && recorded.Type == t.declared.Type && recorded.Attributes[key] == t.object.Attributes[key] &&
+			lastHost(configuration, recorded).Endpoint() == t.host.Endpoint() {
+			return address, recorded
+		}
+	}
+	return "", nil
+}
+
 // removals returns the changes of the resources that are no longer
-// declared, each one before those it depends on.
-func (p *Plan) removals(configuration *config.Config, claimed map[string]bool) ([]*Change, error) {
+// declared nor renamed, each one before those it depends on.
+func (p *Plan) removals(configuration *config.Config, claimed, renamed map[string]bool) ([]*Change, error) {
 	order := graph.New()
 	for address, recorded := range p.state.Resources {
 		if _, ok := configuration.Resources[address]; !ok {
@@ -293,7 +329,7 @@ func (p *Plan) removals(configuration *config.Config, claimed map[string]bool) (
 	var changes []*Change
 	for _, address := range addresses {
 		recorded := p.state.Resources[address]
-		if _, ok := configuration.Resources[address]; ok || recorded == nil {
+		if _, ok := configuration.Resources[address]; ok || recorded == nil || renamed[address] {
 			continue
 		}
 		kind, ok := resource.Lookup(recorded.Type)

@@ -43,7 +43,7 @@ func (p *Plan) summary() string {
 		counts[change.Action]++
 	}
 	var parts []string
-	for _, action := range []Action{Create, Update, Replace, Delete, Refresh, Adopt, Forget, Run} {
+	for _, action := range []Action{Create, Update, Replace, Delete, Refresh, Rename, Adopt, Forget, Run} {
 		if counts[action] > 0 {
 			parts = append(parts, fmt.Sprintf("%d to %s", counts[action], action))
 		}
@@ -53,6 +53,9 @@ func (p *Plan) summary() string {
 
 func (c *Change) show(text *strings.Builder) {
 	fmt.Fprintf(text, "%s on %s: %s\n", c.Address, c.Host, c.Action)
+	if c.Former != "" {
+		fmt.Fprintf(text, "  was %s\n", c.Former)
+	}
 	if c.Drifted {
 		c.showDrift(text)
 	}
@@ -81,6 +84,8 @@ func (c *Change) show(text *strings.Builder) {
 			text.WriteString("  still to do since the last apply\n")
 		}
 		c.showDifference(text, nil, c.Desired)
+	case Rename:
+		text.WriteString("  only the state changes\n")
 	case Refresh:
 		text.WriteString("  not declared: only the state changes\n")
 	case Adopt:

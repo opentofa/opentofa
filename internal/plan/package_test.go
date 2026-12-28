@@ -141,3 +141,17 @@ func TestDestroy(t *testing.T) {
 		t.Errorf("got %v, want an empty state", saved.Resources)
 	}
 }
+
+func TestRenamedPackageIsStillRemoved(t *testing.T) {
+	s := newServer(t)
+	s.apply(s.want([]string{"package.web: create"}, webPackage))
+	renamed := strings.Replace(webPackage, `"package" "web"`, `"package" "other"`, 1)
+	plan := s.want([]string{"package.other: rename"}, renamed)
+	s.wantShown(plan, "was package.web", "Plan: 1 to rename.")
+	s.apply(plan)
+	s.want(nil, renamed)
+	s.apply(s.want([]string{"package.other: delete"}))
+	if _, err := os.Stat(filepath.Join(s.dir, "version")); err == nil {
+		t.Error("the package was taken for one that was there before")
+	}
+}
