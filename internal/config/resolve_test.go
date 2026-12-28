@@ -4,6 +4,7 @@
 package config
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/zclconf/go-cty/cty"
@@ -59,6 +60,36 @@ resource "service" "site" {
 	}
 	if got := config.Resources["service.site"].Value.GetAttr("config"); !got.RawEquals(cty.StringVal("/etc/site")) {
 		t.Errorf("config: got %#v", got)
+	}
+}
+
+func TestResolveOrder(t *testing.T) {
+	config, diags := load(t, map[string]string{"main.hcl": `
+host "me" { connection = "local" }
+
+locals {
+  path = file.b.path
+}
+
+resource "file" "a" {
+  host = host.me
+  path = "${local.path}.bak"
+}
+
+resource "file" "b" {
+  host = host.me
+  path = "/etc/b"
+}
+`})
+	if diags.HasErrors() {
+		t.Fatal(diags)
+	}
+	if want := []string{"file.b", "file.a"}; !slices.Equal(config.Order, want) {
+		t.Errorf("order: got %v, want %v", config.Order, want)
+	}
+	a := config.Resources["file.a"]
+	if a.HostName != "me" || !slices.Equal(a.Dependencies, []string{"file.b"}) {
+		t.Errorf("file.a: got host %q and dependencies %v", a.HostName, a.Dependencies)
 	}
 }
 
