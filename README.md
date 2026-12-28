@@ -241,6 +241,47 @@ something. What is not declared is left as it is.
 A service that is no longer declared is left as it is: to stop it, declare
 `running = false`. To reload one when a file changes, use an action.
 
+### Commands
+
+`command` does what no other type does, once:
+
+```hcl
+resource "command" "key" {
+  host    = host.web
+  creates = "/srv/app/key"
+  create  = "openssl rand -hex 32 > /srv/app/key"
+  delete  = "rm /srv/app/key"
+}
+```
+
+| Argument | Meaning |
+| --- | --- |
+| `create` | command to run |
+| `creates` | path that exists once it is done |
+| `unless` | command that succeeds once it is done, in place of `creates` |
+| `delete` | command that undoes it when it is no longer declared |
+
+`plan` runs `unless` to know whether there is something to do: it must change
+nothing and last less than 30 seconds. Changing `create` does not run it again.
+Without `delete`, a command that is no longer declared is only forgotten. To
+run a command each time something changes, use an action.
+
+### Conditions
+
+`check` waits until a command succeeds, for `timeout` seconds, 60 by default:
+
+```hcl
+resource "check" "web" {
+  host       = host.web
+  command    = "curl -fs http://localhost/ > /dev/null"
+  depends_on = [service.nginx]
+}
+```
+
+`apply` stops there when it does not, and what depends on it is not changed.
+The command must change nothing: `plan` runs it too, and has nothing to show
+when it succeeds.
+
 ### Order
 
 A resource is handled after those it refers to and those in its `depends_on`.
