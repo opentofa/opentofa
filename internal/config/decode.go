@@ -38,6 +38,9 @@ type Resource struct {
 	// DependsOn is the list of the resources to handle before this one, nil
 	// when it is not set.
 	DependsOn hcl.Expression
+	// Privileged is a boolean, true when the resource is managed as root. It
+	// is unknown when it depends on a variable without value.
+	Privileged cty.Value
 	// HostName and Dependencies are the name of the host and the addresses
 	// of the resources this one depends on, directly or through other
 	// declarations.
@@ -48,6 +51,8 @@ type Resource struct {
 	// Value is an object with the attributes.
 	Value cty.Value
 	Range hcl.Range
+
+	privileged hcl.Expression
 }
 
 // Address is the name of the resource in a reference.
@@ -75,6 +80,7 @@ var resourceSchema = &hcl.BodySchema{
 	Attributes: []hcl.AttributeSchema{
 		{Name: "host", Required: true},
 		{Name: "depends_on"},
+		{Name: "privileged"},
 	},
 }
 
@@ -131,6 +137,7 @@ func (c *Config) decodeResource(block *hcl.Block) hcl.Diagnostics {
 		Type:       block.Labels[0],
 		Name:       block.Labels[1],
 		Attributes: attributes,
+		Privileged: cty.False,
 		Range:      block.DefRange,
 	}
 	if attribute, ok := content.Attributes["host"]; ok {
@@ -138,6 +145,9 @@ func (c *Config) decodeResource(block *hcl.Block) hcl.Diagnostics {
 	}
 	if attribute, ok := content.Attributes["depends_on"]; ok {
 		resource.DependsOn = attribute.Expr
+	}
+	if attribute, ok := content.Attributes["privileged"]; ok {
+		resource.privileged = attribute.Expr
 	}
 	if previous, ok := c.Resources[resource.Address()]; ok {
 		return append(diags, duplicate(resource.Address(), resource.Range, previous.Range))

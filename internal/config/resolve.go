@@ -131,9 +131,13 @@ func (c *Config) nodes() (map[string]node, hcl.Diagnostics) {
 		resource := c.Resources[address]
 		links, linkDiags := resource.links()
 		diags = append(diags, linkDiags...)
+		used := expressions(resource.Attributes)
+		if resource.privileged != nil {
+			used = append(used, resource.privileged)
+		}
 		nodes[resource.Address()] = node{
 			declared:    resource.Range,
-			expressions: expressions(resource.Attributes),
+			expressions: used,
 			links:       links,
 			evaluate:    resource.evaluate,
 		}
@@ -227,6 +231,16 @@ func (r *Resource) evaluate(known values) (cty.Value, hcl.Diagnostics) {
 		attributes[name] = value
 	}
 	r.Value = cty.ObjectVal(attributes)
+	if r.privileged != nil {
+		value, valueDiags := known.of(r.privileged)
+		if !valueDiags.HasErrors() {
+			value, valueDiags = convertTo(value, cty.Bool, r.privileged)
+		}
+		diags = append(diags, valueDiags...)
+		if !value.IsNull() {
+			r.Privileged = value
+		}
+	}
 	return r.Value, diags
 }
 
