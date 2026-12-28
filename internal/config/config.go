@@ -21,6 +21,10 @@ type Config struct {
 	// Files holds the parsed files by path, to show the source of a
 	// diagnostic.
 	Files map[string]*hcl.File
+	// Hosts holds the hosts by name.
+	Hosts map[string]*Host
+	// Resources holds the resources by address.
+	Resources map[string]*Resource
 }
 
 // Load reads the configuration files of a directory, without its
@@ -28,7 +32,7 @@ type Config struct {
 // of the diagnostics.
 func Load(dir string) (*Config, hcl.Diagnostics) {
 	parser := hclparse.NewParser()
-	config := &Config{}
+	config := &Config{Hosts: map[string]*Host{}, Resources: map[string]*Resource{}}
 
 	paths, diags := list(dir)
 	for _, path := range paths {
@@ -36,6 +40,12 @@ func Load(dir string) (*Config, hcl.Diagnostics) {
 		diags = append(diags, fileDiags...)
 	}
 	config.Files = parser.Files()
+	if diags.HasErrors() {
+		return config, diags
+	}
+	for _, path := range paths {
+		diags = append(diags, config.decode(config.Files[path].Body)...)
+	}
 	return config, diags
 }
 

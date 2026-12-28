@@ -1,0 +1,150 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Chris <goabonga@pm.me>
+
+package config
+
+import (
+	"fmt"
+
+	"github.com/hashicorp/hcl/v2"
+	"github.com/hashicorp/hcl/v2/hclsyntax"
+)
+
+// Host is a machine the resources are applied to.
+type Host struct {
+	Name       string
+	Attributes hcl.Attributes
+	Range      hcl.Range
+}
+
+// Address is the name of the host in a reference.
+func (h *Host) Address() string { return "host." + h.Name }
+
+// Resource is a thing to manage on a host.
+type Resource struct {
+	Type string
+	Name string
+	// Host is the expression of the host the resource belongs to.
+	Host hcl.Expression
+	// DependsOn is the list of the resources to handle before this one, nil
+	// when it is not set.
+	DependsOn hcl.Expression
+	// Attributes are the arguments specific to the type of the resource.
+	Attributes hcl.Attributes
+	Range      hcl.Range
+}
+
+// Address is the name of the resource in a reference.
+func (r *Resource) Address() string { return r.Type + "." + r.Name }
+
+var rootSchema = &hcl.BodySchema{
+	Blocks: []hcl.BlockHeaderSchema{
+		{Type: "host", LabelNames: []string{"name"}},
+		{Type: "resource", LabelNames: []string{"type", "name"}},
+	},
+}
+
+var hostSchema = &hcl.BodySchema{
+	Attributes: []hcl.AttributeSchema{
+		{Name: "address", Required: true},
+		{Name: "user"},
+		{Name: "port"},
+	},
+}
+
+var resourceSchema = &hcl.BodySchema{
+	Attributes: []hcl.AttributeSchema{
+		{Name: "host", Required: true},
+		{Name: "depends_on"},
+	},
+}
+
+// reserved are the first names of the references that are not resources: no
+// resource type can have them.
+var reserved = map[string]bool{"host": true}
+
+// decode adds the blocks of a file to the configuration.
+func (c *Config) decode(body hcl.Body) hcl.Diagnostics {
+	content, diags := body.Content(rootSchema)
+	for _, block := range content.Blocks {
+		if labelDiags := checkLabels(block); labelDiags.HasErrors() {
+			diags = append(diags, labelDiags...)
+			continue
+		}
+		switch block.Type {
+		case "host":
+			diags = append(diags, c.decodeHost(block)...)
+		case "resource":
+			diags = append(diags, c.decodeResource(block)...)
+		}
+	}
+	return diags
+}
+
+func (c *Config) decodeHost(block *hcl.Block) hcl.Diagnostics {
+	content, diags := block.Body.Content(hostSchema)
+	host := &Host{Name: block.Labels[0], Attributes: content.Attributes, Range: block.DefRange}
+	if previous, ok := c.Hosts[host.Name]; ok {
+		return append(diags, duplicate(host.Address(), host.Range, previous.Range))
+	}
+	c.Hosts[host.Name] = host
+	return diags
+}
+
+func (c *Config) decodeResource(block *hcl.Block) hcl.Diagnostics {
+	if reserved[block.Labels[0]] {
+		return hcl.Diagnostics{{
+			Severity: hcl.DiagError,
+			Summary:  "Reserved resource type",
+			Detail:   fmt.Sprintf("%q starts another kind of reference and cannot be a resource type.", block.Labels[0]),
+			Subject:  &block.LabelRanges[0],
+		}}
+	}
+	content, remain, diags := block.Body.PartialContent(resourceSchema)
+	attributes, attributeDiags := remain.JustAttributes()
+	diags = append(diags, attributeDiags...)
+
+	resource := &Resource{
+		Type:       block.Labels[0],
+		Name:       block.Labels[1],
+		Attributes: attributes,
+		Range:      block.DefRange,
+	}
+	if attribute, ok := content.Attributes["host"]; ok {
+		resource.Host = attribute.Expr
+	}
+	if attribute, ok := content.Attributes["depends_on"]; ok {
+		resource.DependsOn = attribute.Expr
+	}
+	if previous, ok := c.Resources[resource.Address()]; ok {
+		return append(diags, duplicate(resource.Address(), resource.Range, previous.Range))
+	}
+	c.Resources[resource.Address()] = resource
+	return diags
+}
+
+// checkLabels checks that the labels of a block can be used in a reference.
+func checkLabels(block *hcl.Block) hcl.Diagnostics {
+	var diags hcl.Diagnostics
+	for i, label := range block.Labels {
+		if hclsyntax.ValidIdentifier(label) {
+			continue
+		}
+		diags = append(diags, &hcl.Diagnostic{
+			Severity: hcl.DiagError,
+			Summary:  "Invalid name",
+			Detail:   fmt.Sprintf("%q must start with a letter and hold only letters, digits, underscores and dashes.", label),
+			Subject:  &block.LabelRanges[i],
+		})
+	}
+	return diags
+}
+
+func duplicate(address string, subject, previous hcl.Range) *hcl.Diagnostic {
+	return &hcl.Diagnostic{
+		Severity: hcl.DiagError,
+		Summary:  "Duplicate declaration",
+		Detail:   fmt.Sprintf("%s is already declared at %s.", address, previous),
+		Subject:  &subject,
+	}
+}
