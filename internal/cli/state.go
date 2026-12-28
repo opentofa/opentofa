@@ -34,6 +34,11 @@ func show(args []string, stdout, stderr io.Writer) int {
 			}
 		}
 	}
+	for _, output := range recorded.Outputs {
+		if output.Sensitive {
+			output.Value, output.Type = json.RawMessage(`"sensitive"`), json.RawMessage(`"string"`)
+		}
+	}
 	text, err := json.MarshalIndent(recorded, "", "  ")
 	if err != nil {
 		return failure(stderr, err)

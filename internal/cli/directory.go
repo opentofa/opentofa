@@ -61,3 +61,17 @@ func unexpected(flags *flagSet, argument string, stderr io.Writer) int {
 func givenDirectory(flags *flagSet, dir string) string {
 	return fmt.Sprintf("%s takes no directory. To work on %s: %s", flags.name, dir, inDirectory(dir, flags.without(dir)))
 }
+
+// addressLike is what the start of an address looks like.
+var addressLike = regexp.MustCompile(`^[\w-]+\.[\w-]`)
+
+// directoryAmong returns the first argument that is a directory and cannot be the address
+// of a resource, and is empty when there is none.
+func directoryAmong(flags *flagSet) string {
+	for _, one := range flags.Args() {
+		if isDirectory(one) && (strings.ContainsRune(one, filepath.Separator) || !addressLike.MatchString(one)) {
+			return one
+		}
+	}
+	return ""
+}

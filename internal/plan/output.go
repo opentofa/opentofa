@@ -5,10 +5,13 @@ package plan
 
 import (
 	"bytes"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/hashicorp/hcl/v2"
@@ -131,3 +134,24 @@ func ShowOutputs(w io.Writer, list map[string]*state.Output) error {
 // Outputs returns the outputs of the state: those of the plan once it is
 // applied.
 func (p *Plan) Outputs() map[string]*state.Output { return p.state.Outputs }
+
+// RawOutput returns an output as a program wants it: a text, a number or a boolean, as it is.
+func RawOutput(output *state.Output) (string, error) {
+	var value any
+	decoder := json.NewDecoder(bytes.NewReader(output.Value))
+	decoder.UseNumber()
+	if err := decoder.Decode(&value); err != nil {
+		return "", err
+	}
+	switch value := value.(type) {
+	case string:
+		return value, nil
+	case json.Number:
+		return value.String(), nil
+	case bool:
+		return strconv.FormatBool(value), nil
+	case nil:
+		return "", errors.New("it is null: -raw only writes a text, a number or a boolean")
+	}
+	return "", errors.New("it has several values: -raw only writes a text, a number or a boolean. Use -json")
+}

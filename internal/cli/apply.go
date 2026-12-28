@@ -89,10 +89,21 @@ func change(command string, planned planner, args []string, stdin io.Reader, std
 	if err != nil {
 		return failure(stderr, err)
 	}
-	if count == 0 {
+	if count > 0 {
+		if code := printTo(stdout, fmt.Sprintf("Changes applied: %d.\n", count)); code != ExitOK {
+			return code
+		}
+	}
+	if command != "apply" || len(changes.Outputs()) == 0 {
 		return ExitOK
 	}
-	return printTo(stdout, fmt.Sprintf("Changes applied: %d.\n", count))
+	if code := printTo(stdout, "\nOutputs:\n"); code != ExitOK {
+		return code
+	}
+	if err := plan.ShowOutputs(stdout, changes.Outputs()); err != nil {
+		return failure(stderr, err)
+	}
+	return ExitOK
 }
 
 // confirm asks whether to go on; only yes is a yes.

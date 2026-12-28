@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Chris <goabonga@pm.me>
+
+package cli
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"path/filepath"
+	"strings"
+
+	"github.com/opentofa/opentofa/internal/plan"
+	"github.com/opentofa/opentofa/internal/state"
+)
+
+// showOutput writes the outputs of the last apply. A sensitive one is only
+// shown when it is asked by its name, or in JSON.
+func showOutput(args []string, stdout, stderr io.Writer) int {
+	flags := newFlags("output")
+	asJSON, raw := flags.Bool("json", false), flags.Bool("raw", false)
+	var from source
+	addSource(flags, &from)
+	code, ok := parseArguments(flags, args, 0, 1, "", stdout, stderr)
+	name := flags.Arg(0)
+	switch {
+	case !ok:
+		return code
+	case directoryAmong(flags) != "" && strings.ContainsRune(name, filepath.Separator):
+		return usageError(stderr, givenDirectory(flags, name))
+	case *raw && *asJSON:
+		return usageError(stderr, "output takes either -raw or -json")
+	case *raw && name == "":
+		return usageError(stderr, "-raw writes one output: give its name")
+	}
+	saved, _, err := store(from.dir)
+	if err != nil {
+		return failure(stderr, err)
+	}
+	recorded, err := saved.Read()
+	if err != nil {
+		return failure(stderr, err)
+	}
+	if name != "" {
+		output, ok := recorded.Outputs[name]
+		if !ok {
+			if isDirectory(name) {
+				return usageError(stderr, givenDirectory(flags, name))
+			}
+			return failure(stderr, fmt.Errorf("the last apply gave no output %q", name))
+		}
+		text, end := string(output.Value), "\n"
+		switch {
+		case *raw:
+			text, err = plan.RawOutput(output)
+			end = ""
+		case *asJSON:
+		default:
+			text, err = plan.FormatOutput(output)
+		}
+		if err != nil {
+			return failure(stderr, fmt.Errorf("output.%s: %w", name, err))
+		}
+		return printTo(stdout, text+end)
+	}
+	if *asJSON {
+		all := recorded.Outputs
+		if all == nil {
+			all = map[string]*state.Output{}
+		}
+		text, err := json.MarshalIndent(all, "", "  ")
+		if err != nil {
+			return failure(stderr, err)
+		}
+		return printTo(stdout, string(text)+"\n")
+	}
+	if err := plan.ShowOutputs(stdout, recorded.Outputs); err != nil {
+		return failure(stderr, err)
+	}
+	return ExitOK
+}
