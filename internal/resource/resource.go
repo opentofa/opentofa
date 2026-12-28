@@ -118,19 +118,20 @@ func declared(arguments map[string]string) *Object {
 }
 
 var types = map[string]Type{
-	"archive":   Archive{},
-	"check":     Check{},
-	"command":   Shell{},
-	"directory": Directory{},
-	"download":  Download{},
-	"file":      File{},
-	"group":     Group{},
-	"nftables":  Nftables{},
-	"package":   Package{},
-	"service":   Service{},
-	"symlink":   Symlink{},
-	"sysctl":    Sysctl{},
-	"user":      User{},
+	"archive":        Archive{},
+	"authorized_key": AuthorizedKey{},
+	"check":          Check{},
+	"command":        Shell{},
+	"directory":      Directory{},
+	"download":       Download{},
+	"file":           File{},
+	"group":          Group{},
+	"nftables":       Nftables{},
+	"package":        Package{},
+	"service":        Service{},
+	"symlink":        Symlink{},
+	"sysctl":         Sysctl{},
+	"user":           User{},
 }
 
 // Lookup returns a type of resource by name.
