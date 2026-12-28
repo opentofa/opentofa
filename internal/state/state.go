@@ -1,0 +1,154 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Chris <goabonga@pm.me>
+
+// Package state keeps what is managed, as it was when it was last applied.
+package state
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"syscall"
+	"time"
+)
+
+// Directory is the name of the directory of the state, next to the
+// configuration.
+const Directory = ".tofa"
+
+const (
+	format   = 1
+	fileName = "state.json"
+	lockName = "lock"
+)
+
+// ErrLocked reports that another process is changing the state.
+var ErrLocked = errors.New("the state is locked by another process")
+
+// State is the list of what is managed.
+type State struct {
+	// Format is the version of the format of the file.
+	Format int `json:"format"`
+	// Serial grows each time the state is written.
+	Serial int `json:"serial"`
+	// Resources holds the managed resources by address.
+	Resources map[string]*Resource `json:"resources"`
+}
+
+// Resource is a managed resource.
+type Resource struct {
+	Type       string            `json:"type"`
+	Host       string            `json:"host"`
+	Connection string            `json:"connection"`
+	Attributes map[string]string `json:"attributes"`
+	DependsOn  []string          `json:"depends_on,omitempty"`
+	// Versions are the contents that were applied, the last one first.
+	Versions []Version `json:"versions"`
+}
+
+// Version is a content that was applied.
+type Version struct {
+	SHA256    string    `json:"sha256"`
+	AppliedAt time.Time `json:"applied_at"`
+}
+
+// Store reads and writes the state in a directory.
+type Store struct {
+	dir string
+}
+
+// NewStore returns the store of the configuration of a directory. Nothing is
+// created before the first lock.
+func NewStore(configuration string) *Store {
+	return &Store{dir: filepath.Join(configuration, Directory)}
+}
+
+// Lock keeps other processes from changing the state until the returned
+// function is called or the process ends.
+func (s *Store) Lock() (unlock func() error, err error) {
+	if err := os.MkdirAll(s.dir, 0o700); err != nil {
+		return nil, err
+	}
+	file, err := os.OpenFile(filepath.Join(s.dir, lockName), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		_ = file.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return nil, ErrLocked
+		}
+		return nil, err
+	}
+	return file.Close, nil
+}
+
+// Read returns the state, empty when nothing was applied yet.
+func (s *Store) Read() (*State, error) {
+	path := filepath.Join(s.dir, fileName)
+	text, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return &State{Format: format, Resources: map[string]*Resource{}}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	state := &State{}
+	if err := json.Unmarshal(text, state); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	if state.Format != format {
+		return nil, fmt.Errorf("%s has the format %d and this version reads the format %d", path, state.Format, format)
+	}
+	if state.Resources == nil {
+		state.Resources = map[string]*Resource{}
+	}
+	return state, nil
+}
+
+// Write saves the state. The store must be locked.
+func (s *Store) Write(state *State) error {
+	state.Serial++
+	text, err := json.MarshalIndent(state, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeFile(filepath.Join(s.dir, fileName), append(text, '\n'))
+}
+
+// writeFile replaces a file at once, so that an interruption leaves the old
+// content or the new one.
+func writeFile(path string, content []byte) (err error) {
+	dir := filepath.Dir(path)
+	temporary, err := os.CreateTemp(dir, ".tmp-*")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			_ = temporary.Close()
+			_ = os.Remove(temporary.Name())
+		}
+	}()
+	if _, err = temporary.Write(content); err != nil {
+		return err
+	}
+	if err = temporary.Sync(); err != nil {
+		return err
+	}
+	if err = temporary.Close(); err != nil {
+		return err
+	}
+	if err = os.Rename(temporary.Name(), path); err != nil {
+		return err
+	}
+	// The new name is only safe once the directory is written too.
+	directory, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	return errors.Join(directory.Sync(), directory.Close())
+}
