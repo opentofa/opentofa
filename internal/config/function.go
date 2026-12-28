@@ -4,11 +4,16 @@
 package config
 
 import (
+	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"unicode/utf8"
 
+	"github.com/hashicorp/hcl/v2"
+	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"github.com/zclconf/go-cty/cty"
+	"github.com/zclconf/go-cty/cty/convert"
 	"github.com/zclconf/go-cty/cty/function"
 	"github.com/zclconf/go-cty/cty/function/stdlib"
 )
@@ -16,7 +21,7 @@ import (
 // functions returns the functions that expressions can call. The paths are
 // relative to the directory of the configuration.
 func functions(dir string) map[string]function.Function {
-	return map[string]function.Function{
+	all := map[string]function.Function{
 		"file":       readFile(dir),
 		"concat":     stdlib.ConcatFunc,
 		"contains":   stdlib.ContainsFunc,
@@ -40,6 +45,9 @@ func functions(dir string) map[string]function.Function {
 		"upper":      stdlib.UpperFunc,
 		"values":     stdlib.ValuesFunc,
 	}
+	// A template cannot read another one.
+	all["templatefile"] = templateFile(dir, maps.Clone(all))
+	return all
 }
 
 // readFile returns a function that reads a text file.
@@ -48,18 +56,61 @@ func readFile(dir string) function.Function {
 		Params: []function.Parameter{{Name: "path", Type: cty.String}},
 		Type:   function.StaticReturnType(cty.String),
 		Impl: func(args []cty.Value, _ cty.Type) (cty.Value, error) {
-			path := args[0].AsString()
-			if !filepath.IsAbs(path) {
-				path = filepath.Join(dir, path)
-			}
-			content, err := os.ReadFile(path)
+			_, content, err := readText(dir, args[0].AsString())
 			if err != nil {
 				return cty.UnknownVal(cty.String), function.NewArgError(0, err)
 			}
-			if !utf8.Valid(content) {
-				return cty.UnknownVal(cty.String), function.NewArgErrorf(0, "%s is not a text file in UTF-8", path)
+			return cty.StringVal(content), nil
+		},
+	})
+}
+
+// readText returns the path and the content of a text file.
+func readText(dir, path string) (string, string, error) {
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(dir, path)
+	}
+	content, err := os.ReadFile(path)
+	if err != nil {
+		return path, "", err
+	}
+	if !utf8.Valid(content) {
+		return path, "", fmt.Errorf("%s is not a text file in UTF-8", path)
+	}
+	return path, string(content), nil
+}
+
+// templateFile returns a function that reads a text file and replaces its
+// expressions, which only see the values given to the function.
+func templateFile(dir string, functions map[string]function.Function) function.Function {
+	return function.New(&function.Spec{
+		Params: []function.Parameter{{Name: "path", Type: cty.String}, {Name: "values", Type: cty.DynamicPseudoType}},
+		Type:   function.StaticReturnType(cty.String),
+		Impl: func(args []cty.Value, _ cty.Type) (cty.Value, error) {
+			unknown := cty.UnknownVal(cty.String)
+			path, content, err := readText(dir, args[0].AsString())
+			if err != nil {
+				return unknown, function.NewArgError(0, err)
 			}
-			return cty.StringVal(string(content)), nil
+			if t := args[1].Type(); !t.IsObjectType() && !t.IsMapType() {
+				return unknown, function.NewArgErrorf(1, "the values of a template are a map")
+			}
+			template, diags := hclsyntax.ParseTemplate([]byte(content), path, hcl.InitialPos)
+			if diags.HasErrors() {
+				return unknown, function.NewArgError(0, diags)
+			}
+			value, diags := template.Value(&hcl.EvalContext{Variables: args[1].AsValueMap(), Functions: functions})
+			if diags.HasErrors() {
+				return unknown, function.NewArgError(1, diags)
+			}
+			value, err = convert.Convert(value, cty.String)
+			if err != nil {
+				return unknown, function.NewArgError(0, err)
+			}
+			if value.IsNull() {
+				return unknown, function.NewArgErrorf(0, "the result of %s is null", path)
+			}
+			return value, nil
 		},
 	})
 }
