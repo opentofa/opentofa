@@ -69,6 +69,12 @@ not given. The value of a string is written as
 is, and the values of the other types as in HCL: `-var 'ports=[80, 443]'`.
 `plan` and `apply` need a value for every variable that a resource uses.
 
+An expression can call these functions: `concat`, `contains`, `file` (the
+content of a text file, whose path starts from the directory of the
+configuration), `format`, `join`, `jsonencode`, `keys`, `length`, `lookup`,
+`lower`, `merge`, `range`, `replace`, `split`, `tolist`, `tomap`, `tonumber`,
+`toset`, `tostring`, `trimspace`, `upper` and `values`.
+
 A reference makes a declaration depend on another one; `depends_on` lists
 the resources to depend on without using their values. The declarations can
 be in any order, but they cannot depend on each other in a cycle.
@@ -83,6 +89,49 @@ other paths of the command line start from it. Only `validate` takes a path.
 
 Every command exits with 0 when it succeeds, 1 when it fails and 2 when the
 command line is wrong.
+
+### Loops
+
+`for_each` declares a `host`, a `resource` or an `action` once for each element
+of a map or of a set of strings, and `count` a number of times:
+
+```hcl
+variable "web" {
+  default = {
+    web1 = "10.0.0.11"
+    web2 = "10.0.0.12"
+  }
+}
+
+host "web" {
+  for_each = var.web
+  address  = each.value
+}
+
+resource "file" "name" {
+  for_each = var.web
+  host     = host.web[each.key]
+  path     = "/etc/web-name"
+  content  = "${each.key}\n"
+}
+
+resource "file" "part" {
+  count   = 3
+  host    = host.web["web1"]
+  path    = "/etc/part-${count.index}"
+  content = ""
+}
+```
+
+- The addresses are `file.name["web1"]` and `file.part[0]`. In a shell, quote
+  them: `tofa state rm 'file.name["web1"]'`.
+- An instance only waits for the ones it names: `file.name["web1"]` in
+  `depends_on` or `triggered_by` is one instance, `file.name` is all of them.
+- With `count`, removing an element from the middle of a list moves the next
+  ones. Prefer `for_each` when the elements have a name.
+- The keys and the count cannot be sensitive.
+- A block that becomes a loop, or that is renamed, keeps what it manages: only
+  the state changes.
 
 ### Files
 
