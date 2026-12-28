@@ -1,0 +1,126 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Chris <goabonga@pm.me>
+
+package cli
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/opentofa/opentofa/internal/state"
+)
+
+// run runs a command and checks its exit code; it returns its outputs.
+// runFrom runs a command, then goes back to the directory that -chdir left.
+func runFrom(t *testing.T, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	t.Helper()
+	here, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := os.Chdir(here); err != nil {
+			t.Fatal(err)
+		}
+	}()
+	return Run(args, stdin, stdout, stderr)
+}
+
+func run(t *testing.T, code int, stdin string, args ...string) (stdout, stderr string) {
+	t.Helper()
+	var out, errs bytes.Buffer
+	if got := runFrom(t, args, strings.NewReader(stdin), &out, &errs); got != code {
+		t.Fatalf("%v: got the exit code %d, want %d\n%s%s", args, got, code, out.String(), errs.String())
+	}
+	return out.String(), errs.String()
+}
+
+// managed returns a configuration that manages a file, and the file.
+func managed(t *testing.T) (dir, path string) {
+	t.Helper()
+	path = filepath.Join(t.TempDir(), "motd")
+	return configure(t, fmt.Sprintf("host \"me\" { connection = \"local\" }\n"+
+		"resource \"file\" \"motd\" {\n  host = host.me\n  path = %q\n  content = \"hello\\n\"\n}\n", path)), path
+}
+
+func wantContains(t *testing.T, got, want string) {
+	t.Helper()
+	if !strings.Contains(got, want) {
+		t.Errorf("got %q, want %q in it", got, want)
+	}
+}
+
+func TestPlanThenApply(t *testing.T) {
+	dir, path := managed(t)
+	stdout, _ := run(t, ExitOK, "", "-chdir="+dir, "plan")
+	wantContains(t, stdout, "Plan: 1 to create.")
+
+	for _, answer := range []string{"", "no\n", "y\n"} {
+		stdout, _ = run(t, ExitError, answer, "-chdir="+dir, "apply")
+		wantContains(t, stdout, "Nothing was changed.")
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("got %v, want no file without a confirmation", err)
+	}
+
+	stdout, _ = run(t, ExitOK, "yes\n", "-chdir="+dir, "apply")
+	wantContains(t, stdout, "file.motd: create done\nChanges applied: 1.\n")
+	if content, err := os.ReadFile(path); err != nil || string(content) != "hello\n" {
+		t.Errorf("got %q (%v)", content, err)
+	}
+
+	for _, command := range []string{"plan", "apply"} {
+		stdout, _ = run(t, ExitOK, "", "-chdir="+dir, command)
+		if want := "No changes: the machines match the configuration.\n"; stdout != want {
+			t.Errorf("%s: got %q, want %q", command, stdout, want)
+		}
+	}
+}
+
+func TestApplyWithoutAsking(t *testing.T) {
+	dir, path := managed(t)
+	run(t, ExitOK, "", "-chdir="+dir, "apply", "-auto-approve")
+	if _, err := os.Stat(path); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestApplyFailures(t *testing.T) {
+	dir, path := managed(t)
+	unlock, err := state.NewStore(dir).Lock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, stderr := run(t, ExitError, "", "-chdir="+dir, "apply", "-auto-approve")
+	wantContains(t, stderr, "locked by another process")
+	if err := errors.Join(unlock(), os.Remove(filepath.Dir(path))); err != nil {
+		t.Fatal(err)
+	}
+	_, stderr = run(t, ExitError, "", "-chdir="+dir, "apply", "-auto-approve")
+	wantContains(t, stderr, "tofa: file.motd: ")
+}
+
+func TestPlanReportsErrors(t *testing.T) {
+	_, stderr := run(t, ExitError, "", "-chdir="+configure(t, "a = 1\n"), "plan")
+	wantContains(t, stderr, "main.hcl line 1")
+	remote := configure(t, "host \"web\" { address = \"a\" }\nresource \"file\" \"a\" {\n  host = host.web\n  path = \"/a\"\n  content = \"\"\n}\n")
+	_, stderr = run(t, ExitError, "", "-chdir="+remote, "plan")
+	wantContains(t, stderr, "is not the local machine")
+	_, stderr = run(t, ExitUsage, "", "plan", "-auto-approve")
+	wantContains(t, stderr, "-auto-approve")
+}
+
+func makeDirectories(t *testing.T, paths ...string) {
+	t.Helper()
+	for _, path := range paths {
+		if err := os.MkdirAll(path, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
