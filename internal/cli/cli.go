@@ -21,11 +21,13 @@ const (
 )
 
 const usage = `Usage: tofa [options]
-       tofa [options] COMMAND
+       tofa [options] COMMAND [command options] [arguments]
 
 Commands, on the configuration of the working directory:
   validate   check the configuration, or the one of the PATH that is given
   plan       show the changes to make, without making them
+  apply      show the changes, ask for a confirmation and make them;
+             -auto-approve makes them without asking
 
 Options:
   -chdir=DIR  go to this directory before anything else
@@ -35,7 +37,7 @@ Options:
 
 // Run executes the command line with the arguments that follow the name of
 // the program and returns its exit code.
-func Run(args []string, _ io.Reader, stdout, stderr io.Writer) int {
+func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	flags := newFlags("tofa")
 	showVersion := flags.Bool("version", false)
 	directory := flags.String("chdir")
@@ -43,8 +45,7 @@ func Run(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	startedIn = *directory
 	if err == nil && *directory != "" {
 		if err := os.Chdir(*directory); err != nil {
-			_ = printTo(stderr, "tofa: "+err.Error()+"\n")
-			return ExitError
+			return failure(stderr, err)
 		}
 	}
 	switch {
@@ -56,6 +57,8 @@ func Run(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 		return validate(flags.Args()[1:], stdout, stderr)
 	case !*showVersion && flags.Arg(0) == "plan":
 		return showPlan(flags.Args()[1:], stdout, stderr)
+	case !*showVersion && flags.Arg(0) == "apply":
+		return apply(flags.Args()[1:], stdin, stdout, stderr)
 	case flags.NArg() > 0:
 		return usageError(stderr, fmt.Sprintf("unexpected argument %q", flags.Arg(0)))
 	case *showVersion:

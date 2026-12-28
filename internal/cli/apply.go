@@ -1,0 +1,66 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Chris <goabonga@pm.me>
+
+package cli
+
+import (
+	"bufio"
+	"fmt"
+	"io"
+	"strings"
+
+	"github.com/opentofa/opentofa/internal/plan"
+	"github.com/opentofa/opentofa/internal/state"
+)
+
+// apply shows the changes to make, asks for a confirmation and makes them.
+func apply(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	flags := newFlags("apply")
+	confirmed := flags.Bool("auto-approve", false)
+	if code, ok := parseArguments(flags, args, 0, 0, "", stdout, stderr); !ok {
+		return code
+	}
+
+	// Nobody else changes the state between the plan and its end.
+	store := state.NewStore(".")
+	unlock, err := store.Lock()
+	if err != nil {
+		return failure(stderr, err)
+	}
+	defer func() { _ = unlock() }()
+
+	changes, code := makePlan(".", store, stdout, stderr)
+	if code != ExitOK {
+		return code
+	}
+	if !changes.Empty() && !*confirmed && !confirm(stdin, stdout) {
+		_ = printTo(stdout, "Nothing was changed.\n")
+		return ExitError
+	}
+	count := 0
+	err = changes.Apply(func(change *plan.Change) {
+		count++
+		_ = printTo(stdout, fmt.Sprintf("%s: %s done\n", change.Address, change.Action))
+	})
+	if err != nil {
+		return failure(stderr, err)
+	}
+	if count == 0 {
+		return ExitOK
+	}
+	return printTo(stdout, fmt.Sprintf("Changes applied: %d.\n", count))
+}
+
+// confirm asks whether to go on; only yes is a yes.
+func confirm(stdin io.Reader, stdout io.Writer) bool {
+	if printTo(stdout, "Type yes to apply these changes: ") != ExitOK {
+		return false
+	}
+	answer, _ := bufio.NewReader(stdin).ReadString('\n')
+	return strings.TrimSpace(answer) == "yes"
+}
+
+func failure(stderr io.Writer, err error) int {
+	_, _ = fmt.Fprintf(stderr, "tofa: %s\n", err)
+	return ExitError
+}
