@@ -62,6 +62,11 @@ type Argument struct {
 	Required bool
 	// Secret tells that the value may be sensitive: it is never shown then.
 	Secret bool
+	// List tells that the value is a list of strings, whose order does not
+	// matter: they are sorted and separated by commas.
+	List bool
+	// OneOf is the name of another argument: one of the two is set, not both.
+	OneOf string
 	// Check returns what is wrong with a value, or an empty string.
 	Check func(value string) string
 }
