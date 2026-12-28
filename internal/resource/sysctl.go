@@ -90,6 +90,9 @@ func (Sysctl) Write(root string, object *Object) error {
 	if err := os.WriteFile(live, []byte(value), 0); err != nil {
 		return err
 	}
+	if object.Attributes["at_boot"] == "" {
+		return File{}.Delete(root, saved)
+	}
 	return writeSystemFile(root, saved, name+" = "+value+"\n")
 }
 
