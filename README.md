@@ -28,3 +28,14 @@ make test   # unit and functional tests
 ```
 
 The functional tests build the command and run it.
+
+## Code quality
+
+```bash
+make format-check   # gofmt and goimports, without modifying files
+make lint           # golangci-lint, go mod tidy -diff
+make format         # apply gofmt and goimports
+```
+
+golangci-lint is pinned in `tools/golangci-lint/go.mod` and built by
+`go tool` the first time it runs: there is nothing else to install.
