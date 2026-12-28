@@ -153,6 +153,25 @@ func TestDestroy(t *testing.T) {
 	}
 }
 
+func TestRunAndWaves(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ran")
+	dir := configure(t, fmt.Sprintf("host \"me\" { connection = \"local\" }\naction \"command\" \"touch\" {\n  host = host.me\n  command = \"touch %s\"\n}\n", path))
+	stdout, _ := run(t, ExitOK, "", "-chdir="+dir, "plan")
+	wantContains(t, stdout, "No changes")
+	run(t, ExitError, "no\n", "-chdir="+dir, "run", "action.command.touch")
+	if _, err := os.Stat(path); err == nil {
+		t.Error("the action ran without a confirmation")
+	}
+	stdout, _ = run(t, ExitOK, "", "-chdir="+dir, "run", "action.command.touch", "-auto-approve", "-wave", "1")
+	wantContains(t, stdout, "Waves: me.")
+	wantContains(t, stdout, "action.command.touch: run done")
+	if _, err := os.Stat(path); err != nil {
+		t.Error(err)
+	}
+	run(t, ExitUsage, "", "run")
+	run(t, ExitUsage, "", "-chdir="+dir, "apply", "-wave", "-1")
+}
+
 func makeDirectories(t *testing.T, paths ...string) {
 	t.Helper()
 	for _, path := range paths {
