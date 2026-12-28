@@ -15,6 +15,8 @@ tofa validate               # check the configuration of a directory
 tofa plan                   # show the changes to make
 tofa apply                  # show the changes, then make them once confirmed
 tofa apply -auto-approve    # make them without asking
+tofa destroy                # remove all that is managed, once confirmed
+tofa state rm NAME          # stop managing a resource or a host
 tofa plan -var NAME=VALUE   # give a value to a variable
 tofa plan -ssh-config=FILE  # give a configuration file to ssh
 tofa -chdir=DIR plan        # go to a directory first, with any command
@@ -57,7 +59,7 @@ resource "file" "motd" {
 | `resource "TYPE" "NAME"` | `host`, optionally `depends_on` and `privileged`, and the arguments of the type | `TYPE.NAME` |
 
 `-var` gives a variable a value that replaces its default, for `validate`,
-`plan` and `apply`; it can be repeated. The value of a string is written as
+`plan`, `apply` and `destroy`; it can be repeated. The value of a string is written as
 is, and the values of the other types as in HCL: `-var 'ports=[80, 443]'`.
 `plan` and `apply` need a value for every variable that a resource uses.
 
@@ -78,7 +80,7 @@ command line is wrong.
 
 ### Files
 
-`file` is the only type of resource. It manages a regular file:
+`file` manages a regular file:
 
 | Argument | Meaning |
 | --- | --- |
@@ -89,12 +91,67 @@ command line is wrong.
 An existing file keeps its owner and its group. A symbolic link or a directory
 at that path is an error.
 
+### Packages
+
+`package` manages a package of Debian or its derivatives, with `apt-get`. It
+needs `privileged = true` to change something.
+
+| Argument | Meaning |
+| --- | --- |
+| `name` | name of the package |
+| `version` | exact version; any version when it is not set |
+
+- A change that would remove another package is refused.
+- A package that was already installed when it was first applied is never
+  removed. The dependencies of a removed package stay, and so do its
+  configuration files.
+- The plan shows the files of the package that changed since the last `apply`,
+  with their SHA-256 sums, or its new version. Nothing is repaired: `apply`
+  only records them. The files managed by a `file` resource are left out.
+
+### Services
+
+`service` manages a unit of systemd. It needs `privileged = true` to change
+something. What is not declared is left as it is.
+
+| Argument | Meaning |
+| --- | --- |
+| `name` | name of the unit |
+| `running` | whether it runs now |
+| `enabled` | whether it starts with the machine |
+
+A service that is no longer declared is left as it is: to stop it, declare
+`running = false`. A service that already runs is not restarted when a file
+changes.
+
+### Order
+
+A resource is handled after those it refers to and those in its `depends_on`.
+A file or a service that a package brings needs `depends_on` on this package:
+
+```hcl
+resource "package" "nginx" {
+  host       = host.web1
+  name       = "nginx"
+  privileged = true
+}
+
+resource "service" "nginx" {
+  host       = host.web1
+  name       = "nginx"
+  running    = true
+  enabled    = true
+  privileged = true
+  depends_on = [package.nginx]
+}
+```
+
 ## Hosts
 
 A host is reached with the `ssh` command of the computer that runs
 tofa, so its configuration, its `ssh-agent` and its jump hosts apply. `user`
 and `port` replace those of the SSH configuration, and `-ssh-config` gives
-another configuration file to `plan` and `apply`. Nothing is ever asked: the
+another configuration file to `plan`, `apply` and `destroy`. Nothing is ever asked: the
 key of the host must already be known, and a key with a passphrase must be in
 the `ssh-agent`.
 
@@ -113,6 +170,8 @@ A host whose connection is `"local"` is the computer that runs tofa.
 A resource whose host changes is deleted from the old machine. Renaming a host
 that keeps its address changes nothing on the machine. The resources of a host
 that is no longer declared are deleted too: the host must still be reachable.
+When it is gone for good, `tofa state rm host.NAME` removes its resources
+from the state.
 
 ## Plan and apply
 
@@ -120,12 +179,16 @@ that is no longer declared are deleted too: the host must still be reachable.
 nothing. `apply` shows the same plan and asks before making the changes.
 
 - A resource that is no longer declared is deleted from the machine.
+  `destroy` does it for all of them.
 - A file that already exists as declared is adopted: only the state changes.
 - A file changed outside of tofa is a drift. The plan shows the
   permissions, the SHA-256 sums and the content, as last applied and as found,
   then what it takes to go back to the declaration.
-- `apply` stops at the first failure and keeps what was done. It refuses to
-  touch a file that changed since the plan was shown.
+- `apply` changes up to ten machines at the same time, and each one step by
+  step. A failure stops the rest of its machine and what depends on it; the
+  other machines go on. What was done is kept.
+- `apply` refuses to touch a resource that changed since the plan was shown,
+  and checks each one after its change.
 
 The state is kept in `.tofa/`, next to the configuration, and is locked
 during an `apply`. It holds the address of the hosts, the paths, the permissions and the SHA-256 sums of
