@@ -16,7 +16,15 @@ import (
 
 func main() {
 	root := flag.String("root", "/", "directory the resources are under")
+	guard := flag.String("guard", "", "directory of the change to undo without a confirmation")
 	flag.Parse()
+
+	if *guard != "" {
+		if err := agent.Guard(*guard); err != nil {
+			os.Exit(1)
+		}
+		return
+	}
 
 	server := &agent.Server{Root: *root}
 	if os.Geteuid() != 0 {

@@ -28,13 +28,20 @@ const (
 	Prune Operation = "prune"
 	// Run does an action, whose arguments are the attributes of the object.
 	Run Operation = "run"
+	// Protect starts a guard, which undoes the next changes unless they are
+	// confirmed in time.
+	Protect Operation = "protect"
+	// Confirm keeps the changes that a guard protects.
+	Confirm Operation = "confirm"
+	// Undo makes a guard undo them now.
+	Undo Operation = "undo"
 )
 
 // Request asks for an operation on a resource.
 type Request struct {
 	Operation Operation `json:"operation"`
 	Type      string    `json:"type"`
-	// Key identifies the object to read or to delete.
+	// Key identifies the object to read or to delete, or the guard.
 	Key string `json:"key,omitempty"`
 	// Object is the object to write.
 	Object *resource.Object `json:"object,omitempty"`
@@ -43,6 +50,10 @@ type Request struct {
 	// Brought holds the names of what came with the object to read, or of what
 	// to prune.
 	Brought []string `json:"brought,omitempty"`
+	// Undo holds the requests that a guard runs after Seconds without a
+	// confirmation.
+	Undo    []Request `json:"undo,omitempty"`
+	Seconds int       `json:"seconds,omitempty"`
 	// Privileged asks for the operation to be done as root.
 	Privileged bool `json:"privileged,omitempty"`
 }
@@ -63,8 +74,15 @@ type hello struct {
 // Execute runs a request under a root directory, with the rights of the
 // current process.
 func Execute(root string, request Request) (*resource.Object, error) {
-	if request.Operation == Run {
+	switch request.Operation {
+	case Run:
 		return nil, run(root, request)
+	case Protect:
+		return startGuard(root, request)
+	case Confirm:
+		return nil, confirm(request.Key)
+	case Undo:
+		return nil, undo(request.Key)
 	}
 	kind, ok := resource.Lookup(request.Type)
 	if !ok {
