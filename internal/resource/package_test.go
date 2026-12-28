@@ -35,6 +35,7 @@ func fakeApt(t *testing.T) (dir string) {
 	updated.Unlock()
 	return fakeCommands(t, map[string]string{
 		"dpkg-query": `for name; do :; done
+[ "$name" != dpkg ] || { echo "installed 1"; exit; }
 [ "$name" = tool ] && [ -f "$FAKE/version" ] || { echo "no packages found" >&2; exit 1; }
 case $1 in
 --show) echo "installed $(cat "$FAKE/version")" ;;

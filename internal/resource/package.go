@@ -4,7 +4,6 @@
 package resource
 
 import (
-	"bufio"
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
@@ -57,48 +56,62 @@ func (Package) Object(arguments map[string]string) *Object {
 	return declared(arguments)
 }
 
-// Read returns the package with a name, nil when it is not installed.
-func (Package) Read(root, name string) (*Object, error) {
-	status, err := output(root, "dpkg-query", "--show", "--showformat", "${db:Status-Status} ${Version}\n", name)
-	if errors.Is(err, exec.ErrNotFound) {
-		return nil, errors.New("this machine has no dpkg: only the packages of Debian and its derivatives are managed")
-	}
-	var exit *exec.ExitError
-	if errors.As(err, &exit) && exit.ExitCode() == 1 {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	for line := range strings.Lines(status) {
-		version, installed := strings.CutPrefix(strings.TrimSpace(line), "installed ")
-		if !installed {
+// packageManager installs the packages of a family of distributions.
+type packageManager interface {
+	// self is the package of the manager. It is installed where the manager
+	// is the one of the machine, and not only a tool.
+	self() string
+	// version returns the version of an installed package, empty when it is
+	// not installed. The error is exec.ErrNotFound without the manager.
+	version(root, name string) (string, error)
+	// files returns the paths of the files of an installed package.
+	files(root, name string) ([]string, error)
+	// install installs a package, in a version when it is not empty.
+	install(root, name, version string) error
+	// remove removes a package, and no other one.
+	remove(root, name string) error
+}
+
+var packageManagers = []packageManager{apt{}}
+
+// managerOf returns the package manager of a machine.
+func managerOf(root string) (packageManager, error) {
+	for _, manager := range packageManagers {
+		version, err := manager.version(root, manager.self())
+		if errors.Is(err, exec.ErrNotFound) {
 			continue
 		}
-		content, err := manifest(root, name)
 		if err != nil {
 			return nil, err
 		}
-		return &Object{Attributes: map[string]string{"name": name, "version": version}, Content: content}, nil
+		if version != "" {
+			return manager, nil
+		}
 	}
-	return nil, nil
+	return nil, errors.New("this machine has no dpkg: only the packages of Debian and its derivatives are managed")
 }
 
-// manifest lists the files of a package, one per line: the SHA-256 sum, the
-// permissions and the path. Another word replaces the sum of what is not a
-// file that can be read.
-func manifest(root, name string) ([]byte, error) {
-	list, err := output(root, "dpkg-query", "--listfiles", name)
+// Read returns the package with a name, nil when it is not installed.
+func (Package) Read(root, name string) (*Object, error) {
+	manager, err := managerOf(root)
 	if err != nil {
 		return nil, err
 	}
-	var paths []string
-	for line := range strings.Lines(list) {
-		// The other lines tell about diversions.
-		if path := strings.TrimSuffix(line, "\n"); filepath.IsAbs(path) {
-			paths = append(paths, path)
-		}
+	version, err := manager.version(root, name)
+	if err != nil || version == "" {
+		return nil, err
 	}
+	paths, err := manager.files(root, name)
+	if err != nil {
+		return nil, err
+	}
+	return &Object{Attributes: map[string]string{"name": name, "version": version}, Content: manifest(root, paths)}, nil
+}
+
+// manifest describes the files of a package, one per line: the SHA-256 sum, the
+// permissions and the path. Another word replaces the sum of what is not a
+// file that can be read.
+func manifest(root string, paths []string) []byte {
 	slices.Sort(paths)
 	// Its bytes are not nil, also for a package without files.
 	text := bytes.NewBuffer([]byte{})
@@ -122,7 +135,7 @@ func manifest(root, name string) ([]byte, error) {
 			fmt.Fprintf(text, "%s %s %s\n", sum, octal(info.Mode()), path)
 		}
 	}
-	return text.Bytes(), nil
+	return text.Bytes()
 }
 
 func digestFile(path string) (sum string, err error) {
@@ -153,64 +166,29 @@ func WithoutFiles(content []byte, managed map[string]bool) []byte {
 
 // Write installs a package, or changes its version.
 func (Package) Write(root string, object *Object) error {
-	if err := updateLists(root); err != nil {
+	manager, err := managerOf(root)
+	if err != nil {
 		return err
 	}
-	name, version := object.Attributes["name"], object.Attributes["version"]
-	wanted := name
-	arguments := []string{"install"}
-	if version != "" {
-		wanted += "=" + version
-		arguments = append(arguments, "--allow-downgrades")
-	}
-	return apt(root, name, "Inst", append(arguments, wanted)...)
+	return manager.install(root, object.Attributes["name"], object.Attributes["version"])
 }
 
 // Removable tells that a package that was already installed is kept: the
 // machine may need it.
 func (Package) Removable(adopted bool) bool { return !adopted }
 
-// Delete removes a package. Its configuration files stay, as with apt.
+// Delete removes a package. Its configuration files may stay: the package
+// manager decides.
 func (Package) Delete(root, name string) error {
-	return apt(root, name, "Remv", "remove", name)
-}
-
-// apt runs apt-get, once a simulation has shown that it does what is asked to
-// this very package, and removes no other one.
-func apt(root, name, step string, arguments ...string) error {
-	options := append([]string{
-		"--yes", "--quiet",
-		"--option", "DPkg::Lock::Timeout=60",
-		"--option", "Dpkg::Options::=--force-confdef",
-		"--option", "Dpkg::Options::=--force-confold",
-	}, arguments...)
-	plan, err := output(root, "apt-get", append([]string{"--simulate"}, options...)...)
+	manager, err := managerOf(root)
 	if err != nil {
 		return err
 	}
-	bare, _, _ := strings.Cut(name, ":")
-	found := false
-	var removed []string
-	lines := bufio.NewScanner(strings.NewReader(plan))
-	for lines.Scan() {
-		fields := strings.Fields(lines.Text())
-		if len(fields) < 2 {
-			continue
-		}
-		other, _, _ := strings.Cut(fields[1], ":")
-		found = found || fields[0] == step && other == bare
-		if fields[0] == "Remv" && other != bare {
-			removed = append(removed, fields[1])
-		}
-	}
-	if len(removed) > 0 {
-		return fmt.Errorf("this would also remove %s: nothing was done", strings.Join(removed, ", "))
-	}
-	if !found {
-		return fmt.Errorf("apt has no package named %s to handle", name)
-	}
-	_, err = output(root, "apt-get", options...)
-	return err
+	return manager.remove(root, name)
+}
+
+func wouldRemove(names []string) error {
+	return fmt.Errorf("this would also remove %s: nothing was done", strings.Join(names, ", "))
 }
 
 var updated = struct {
@@ -218,14 +196,14 @@ var updated = struct {
 	roots map[string]bool
 }{roots: map[string]bool{}}
 
-// updateLists updates the lists of packages, once for each run.
-func updateLists(root string) error {
+// updateLists updates the lists of packages with a command, once for each run.
+func updateLists(root, name string, arguments ...string) error {
 	updated.Lock()
 	defer updated.Unlock()
 	if updated.roots[root] {
 		return nil
 	}
-	if _, err := output(root, "apt-get", "--quiet", "--option", "DPkg::Lock::Timeout=60", "update"); err != nil {
+	if _, err := output(root, name, arguments...); err != nil {
 		return err
 	}
 	updated.roots[root] = true

@@ -23,7 +23,8 @@ func newServer(t *testing.T) server {
 	t.Helper()
 	dir := t.TempDir()
 	for name, script := range map[string]string{
-		"dpkg-query": `[ -f "$FAKE/version" ] || exit 1
+		"dpkg-query": `case "$*" in *" dpkg") echo "installed 1"; exit ;; esac
+[ -f "$FAKE/version" ] || exit 1
 case $1 in --show) echo "installed $(cat "$FAKE/version")" ;; *) echo "$FAKE/program"; echo "$FAKE/conf" ;; esac`,
 		"apt-get": `case " $* " in
 *" --simulate "*install*) echo "Inst web" ;;
