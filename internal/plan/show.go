@@ -1,0 +1,160 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Chris <goabonga@pm.me>
+
+package plan
+
+import (
+	"fmt"
+	"io"
+	"maps"
+	"slices"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	udiff "github.com/aymanbagabas/go-udiff"
+
+	"github.com/opentofa/opentofa/internal/resource"
+)
+
+// maxDiff is the size of the largest content that is compared line by line.
+const maxDiff = 256 * 1024
+
+// Show writes the changes of the plan, then how many there are of each kind.
+func (p *Plan) Show(w io.Writer) error {
+	var text strings.Builder
+	for _, change := range p.Changes {
+		if change.Action != None {
+			change.show(&text)
+		}
+	}
+	text.WriteString(p.summary())
+	_, err := io.WriteString(w, text.String())
+	return err
+}
+
+func (p *Plan) summary() string {
+	if p.Empty() {
+		return "No changes: the machines match the configuration.\n"
+	}
+	counts := map[Action]int{}
+	for _, change := range p.Changes {
+		counts[change.Action]++
+	}
+	var parts []string
+	for _, action := range []Action{Create, Update, Replace, Delete, Adopt, Forget} {
+		if counts[action] > 0 {
+			parts = append(parts, fmt.Sprintf("%d to %s", counts[action], action))
+		}
+	}
+	return "Plan: " + strings.Join(parts, ", ") + ".\n"
+}
+
+func (c *Change) show(text *strings.Builder) {
+	fmt.Fprintf(text, "%s on %s: %s\n", c.Address, c.Host, c.Action)
+	if c.Drifted {
+		c.showDrift(text)
+	}
+	switch c.Action {
+	case Create:
+		showDifference(text, nil, c.Desired)
+	case Update:
+		if c.Recorded == nil {
+			text.WriteString("  already exists: it will be overwritten\n")
+		}
+		showDifference(text, c.Actual, c.Desired)
+	case Replace:
+		if c.Previous != nil {
+			fmt.Fprintf(text, "  %s will be deleted\n", printable(c.Previous.Attributes[c.kind.Key()]))
+		}
+		if c.Actual != nil {
+			text.WriteString("  the new one already exists: it will be overwritten\n")
+		}
+		showDifference(text, c.Actual, c.Desired)
+	case Delete:
+		fmt.Fprintf(text, "  %s will be deleted\n", printable(c.Actual.Attributes[c.kind.Key()]))
+	case Adopt:
+		text.WriteString("  already as declared: only the state changes\n")
+	case Forget:
+		text.WriteString("  only the state changes\n")
+	}
+	text.WriteString("\n")
+}
+
+// showDrift shows what changed outside of tofa. The content is only
+// compared when the change to apply does not show the same lines.
+func (c *Change) showDrift(text *strings.Builder) {
+	found := c.Actual
+	if c.Action == Replace {
+		found = c.Previous
+	}
+	at := ""
+	if len(c.Recorded.Versions) > 0 {
+		at = " applied at " + c.Recorded.Versions[0].AppliedAt.Format("2006-01-02 15:04:05 MST")
+	}
+	if found == nil {
+		fmt.Fprintf(text, "  drift: deleted outside of tofa (sha256 %s%s)\n", short(digest(c.Recorded)), at)
+		return
+	}
+	text.WriteString("  drift: changed outside of tofa\n")
+	for _, name := range slices.Sorted(maps.Keys(found.Attributes)) {
+		if before := c.Recorded.Attributes[name]; before != found.Attributes[name] {
+			fmt.Fprintf(text, "    %s: %s -> %s\n", name, printable(before), printable(found.Attributes[name]))
+		}
+	}
+	if digest(c.Recorded) == found.Digest() {
+		return
+	}
+	fmt.Fprintf(text, "    sha256: %s%s -> %s\n", short(digest(c.Recorded)), at, short(found.Digest()))
+	shown := c.Action == Update && c.Desired.Digest() == digest(c.Recorded)
+	if !shown && c.Applied != nil {
+		showContent(text, "applied", "found", c.Applied, found.Content)
+	}
+}
+
+// showDifference shows how to go from an object, nil when it is absent, to
+// another one.
+func showDifference(text *strings.Builder, from, to *resource.Object) {
+	for _, name := range slices.Sorted(maps.Keys(to.Attributes)) {
+		value := printable(to.Attributes[name])
+		switch {
+		case from == nil:
+			fmt.Fprintf(text, "  %s: %s\n", name, value)
+		case from.Attributes[name] != to.Attributes[name]:
+			fmt.Fprintf(text, "  %s: %s -> %s\n", name, printable(from.Attributes[name]), value)
+		}
+	}
+	var before []byte
+	if from != nil {
+		before = from.Content
+	}
+	showContent(text, "found", "declared", before, to.Content)
+}
+
+func showContent(text *strings.Builder, fromLabel, toLabel string, from, to []byte) {
+	if string(from) == string(to) {
+		return
+	}
+	if len(from) > maxDiff || len(to) > maxDiff || !utf8.Valid(from) || !utf8.Valid(to) {
+		fmt.Fprintf(text, "    the content changes: %d bytes -> %d bytes\n", len(from), len(to))
+		return
+	}
+	for line := range strings.Lines(udiff.Unified(fromLabel, toLabel, string(from), string(to))) {
+		fmt.Fprintf(text, "    %s\n", printable(strings.TrimSuffix(line, "\n")))
+	}
+}
+
+// printable replaces the characters that could act on a terminal: the
+// contents found on a machine are not trusted.
+func printable(text string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '\t' || unicode.IsPrint(r) {
+			return r
+		}
+		return '\uFFFD'
+	}, text)
+}
+
+func short(digest string) string {
+	return digest[:min(len(digest), 12)]
+}

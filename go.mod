@@ -3,6 +3,7 @@ module github.com/opentofa/opentofa
 go 1.27.5
 
 require (
+	github.com/aymanbagabas/go-udiff v0.4.2
 	github.com/hashicorp/hcl/v2 v2.26.0
 	github.com/urfave/cli/v3 v3.10.1
 	github.com/zclconf/go-cty v1.19.0
