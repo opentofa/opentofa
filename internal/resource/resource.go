@@ -128,6 +128,7 @@ var types = map[string]Type{
 	"package":   Package{},
 	"service":   Service{},
 	"symlink":   Symlink{},
+	"sysctl":    Sysctl{},
 	"user":      User{},
 }
 
