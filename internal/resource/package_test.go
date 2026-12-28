@@ -1,0 +1,149 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Chris <goabonga@pm.me>
+
+package resource
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// fakeCommands puts scripts in place of the commands of a machine. Their
+// directory is in $FAKE.
+func fakeCommands(t *testing.T, scripts map[string]string) (dir string) {
+	t.Helper()
+	dir = t.TempDir()
+	for name, script := range scripts {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+script), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("FAKE", dir)
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return dir
+}
+
+// fakeApt knows one package, tool, whose version is in $FAKE/version once it
+// is installed, and whose files are in $FAKE/files.
+func fakeApt(t *testing.T) (dir string) {
+	t.Helper()
+	updated.Lock()
+	clear(updated.roots)
+	updated.Unlock()
+	return fakeCommands(t, map[string]string{
+		"dpkg-query": `for name; do :; done
+[ "$name" = tool ] && [ -f "$FAKE/version" ] || { echo "no packages found" >&2; exit 1; }
+case $1 in
+--show) echo "installed $(cat "$FAKE/version")" ;;
+--listfiles) printf '/.\ndiverted by other to: /x\n'; cat "$FAKE/files" ;;
+esac
+`,
+		"apt-get": `for name; do :; done
+echo "$*" >>"$FAKE/log"
+case " $* " in
+*" --simulate "*)
+  [ ! -f "$FAKE/simulation" ] || { cat "$FAKE/simulation"; exit; }
+  case " $* " in *" install "*) echo "Inst tool (2.0 Debian)" ;; *) echo "Remv tool [2.0]" ;; esac ;;
+*" install "*) case $name in *=*) echo "${name#*=}" ;; *) echo 2.0 ;; esac >"$FAKE/version" ;;
+*" remove "*) rm "$FAKE/version" ;;
+esac
+`,
+	})
+}
+
+func write(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPackageLifecycle(t *testing.T) {
+	dir := fakeApt(t)
+	file, link := filepath.Join(dir, "a file"), filepath.Join(dir, "link")
+	write(t, file, "hello")
+	if err := os.Symlink("target", link); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(dir, "files"), strings.Join([]string{file, link, "/zzz"}, "\n")+"\n")
+
+	if got, err := (Package{}).Read("/", "tool"); err != nil || got != nil {
+		t.Fatalf("got %v (%v), want no package", got, err)
+	}
+	latest, pinned := declared(map[string]string{"name": "tool"}), declared(map[string]string{"name": "tool", "version": "1.0"})
+	if err := (Package{}).Write("/", latest); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Package{}.Read("/", "tool")
+	if err != nil || !got.Satisfies(latest) || got.Satisfies(pinned) || got.Attributes["version"] != "2.0" {
+		t.Fatalf("got %+v (%v)", got, err)
+	}
+	want := fmt.Sprintf("2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824 0600 %s\n"+
+		"link:34a04005bcaf206eec990bd9637d9fdb6725e0a0c0d4aebf003f17f4c956eb5c - %s\nmissing - /zzz\n", file, link)
+	if string(got.Content) != want {
+		t.Errorf("got the files:\n%s\nwant:\n%s", got.Content, want)
+	}
+	if err := (Package{}).Write("/", pinned); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := (Package{}).Read("/", "tool"); err != nil || !got.Satisfies(pinned) {
+		t.Errorf("got %+v (%v), want the version 1.0", got, err)
+	}
+	if err := (Package{}).Delete("/", "tool"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := (Package{}).Read("/", "tool"); err != nil || got != nil {
+		t.Errorf("got %v (%v), want no package", got, err)
+	}
+	log, err := os.ReadFile(filepath.Join(dir, "log"))
+	if err != nil || strings.Count(string(log), " update\n") != 1 {
+		t.Errorf("got %q (%v), want the lists to be updated once", log, err)
+	}
+}
+
+func TestPackageRefusesOtherChanges(t *testing.T) {
+	tests := []struct{ name, simulation, want string }{
+		{"removes another one", "Remv ssh [1]\nInst tool (2.0)\n", "would also remove ssh"},
+		{"provided by another one", "Inst other (2.0)\n", "no package named tool"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := fakeApt(t)
+			write(t, filepath.Join(dir, "simulation"), tt.simulation)
+			err := Package{}.Write("/", declared(map[string]string{"name": "tool"}))
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("got %v, want %q", err, tt.want)
+			}
+			if _, err := os.Stat(filepath.Join(dir, "version")); err == nil {
+				t.Error("the package was installed")
+			}
+		})
+	}
+}
+
+func TestPackageArguments(t *testing.T) {
+	arguments := Package{}.Arguments()
+	for value, valid := range map[string]bool{"nginx": true, "g++": true, "libc6:amd64": true, "nginx-": false, "-y": false, "a b": false, "*": false} {
+		if got := arguments["name"].Check(value) == ""; got != valid {
+			t.Errorf("name %q: got valid %t, want %t", value, got, valid)
+		}
+	}
+	for value, valid := range map[string]bool{"1:2.0-1+deb13u1~x": true, "-y": false, "1 2": false} {
+		if got := arguments["version"].Check(value) == ""; got != valid {
+			t.Errorf("version %q: got valid %t, want %t", value, got, valid)
+		}
+	}
+	if (Package{}).Removable(true) || !(Package{}).Removable(false) {
+		t.Error("only a package that tofa installed is removed")
+	}
+}
+
+func TestWithoutFiles(t *testing.T) {
+	content := []byte("aa 0644 /etc/a b\nbb 0644 /etc/c\n")
+	if got := WithoutFiles(content, map[string]bool{"/etc/a b": true}); string(got) != "bb 0644 /etc/c\n" {
+		t.Errorf("got %q", got)
+	}
+}
