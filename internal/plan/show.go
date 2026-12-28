@@ -132,7 +132,7 @@ func (c *Change) showDrift(text *strings.Builder) {
 	}
 	text.WriteString("  drift: changed outside of tofa\n")
 	for _, name := range slices.Sorted(maps.Keys(found.Attributes)) {
-		if before := c.Recorded.Attributes[name]; before != found.Attributes[name] {
+		if before, ok := c.Recorded.Attributes[name]; ok && before != found.Attributes[name] {
 			fmt.Fprintf(text, "    %s: %s -> %s\n", name, printable(before), printable(found.Attributes[name]))
 		}
 	}

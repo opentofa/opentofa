@@ -406,7 +406,7 @@ func (p *Plan) compareRemoved(configuration *config.Config, change *Change, clai
 // drift compares an object with what was last applied.
 func (p *Plan) drift(change *Change, actual *resource.Object) error {
 	applied := change.Recorded
-	change.Drifted = actual == nil || !maps.Equal(actual.Attributes, applied.Attributes) || !maps.Equal(actual.Brought, applied.Brought) || actual.Digest() != digest(applied)
+	change.Drifted = actual == nil || !sameAttributes(actual, applied) || !maps.Equal(actual.Brought, applied.Brought) || actual.Digest() != digest(applied)
 	if digest(applied) == "" {
 		return nil
 	}
@@ -420,9 +420,20 @@ func (p *Plan) drift(change *Change, actual *resource.Object) error {
 	// The files managed on their own may not be the same ones as before.
 	change.Applied = change.last().own(content)
 	if actual != nil && bytes.Equal(change.Applied, actual.Content) {
-		change.Drifted = !maps.Equal(actual.Attributes, applied.Attributes) || !maps.Equal(actual.Brought, applied.Brought)
+		change.Drifted = !sameAttributes(actual, applied) || !maps.Equal(actual.Brought, applied.Brought)
 	}
 	return nil
+}
+
+// sameAttributes tells whether an object still has the attributes last applied.
+// One that an older version did not record is not a drift.
+func sameAttributes(actual *resource.Object, applied *state.Resource) bool {
+	for name, value := range applied.Attributes {
+		if actual.Attributes[name] != value {
+			return false
+		}
+	}
+	return true
 }
 
 // last returns where the object last applied is.
