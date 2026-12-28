@@ -62,6 +62,16 @@ resource "service" "site" {
 	}
 }
 
+func TestResolveLocalHost(t *testing.T) {
+	config, diags := load(t, map[string]string{"main.hcl": `host "me" { connection = "local" }`})
+	if diags.HasErrors() {
+		t.Fatal(diags)
+	}
+	if got := config.Hosts["me"].Value.GetAttr("connection"); !got.RawEquals(cty.StringVal(ConnectionLocal)) {
+		t.Errorf("connection: got %#v", got)
+	}
+}
+
 func TestResolveErrors(t *testing.T) {
 	const host = `host "web1" { address = "10.0.0.11" }` + "\n"
 	resource := func(argument string) string {
@@ -84,6 +94,7 @@ func TestResolveErrors(t *testing.T) {
 		{"dependency on a host", resource("depends_on = [host.web1]"), "Invalid dependency", 4},
 		{"dependency on itself", resource("depends_on = [file.a]"), "file.a -> file.a", 2},
 		{"cycle", "locals {\n  a = local.b\n  b = local.a\n}\n", "local.a -> local.b -> local.a", 2},
+		{"unknown connection", `host "web1" { connection = "telnet" }`, `"ssh" or "local"`, 1},
 		{"empty address", `host "web1" { address = "" }`, "cannot be empty", 1},
 		{"port out of range", "host \"web1\" {\n  address = \"a\"\n  port = 70000\n}\n", "from 1 to 65535", 3},
 		{"port that is not a number", "host \"web1\" {\n  address = \"a\"\n  port = \"ssh\"\n}\n", "a number is required", 3},
