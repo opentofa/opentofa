@@ -124,6 +124,11 @@ func TestFileOwner(t *testing.T) {
 	if got, err := (File{}).Read(root, "/motd"); err != nil || !got.Satisfies(want) {
 		t.Errorf("got %+v (%v), want %+v", got, err, want)
 	}
+	// An account without a name is a number, as it is read.
+	want.Attributes["owner"] = mine
+	if err := (File{}).Write(root, want); err != nil {
+		t.Error(err)
+	}
 	want.Attributes["owner"] = "nobody-here"
 	if err := (File{}).Write(root, want); err == nil || !strings.Contains(err.Error(), "there is no nobody-here") {
 		t.Errorf("got %v, want an unknown owner", err)
