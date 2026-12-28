@@ -129,3 +129,19 @@ func TestFileOwner(t *testing.T) {
 		t.Errorf("got %v, want an unknown owner", err)
 	}
 }
+
+func TestFileIsValidatedFirst(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "it's here")
+	for content, accepted := range map[string]bool{"good\n": true, "bad\n": false} {
+		object := File{}.Object(map[string]string{"path": path, "content": content, "validate": "grep -q good %s"})
+		if err := (File{}).Write("/", object); (err == nil) != accepted {
+			t.Errorf("%q: got %v, want accepted %t", content, err, accepted)
+		}
+	}
+	if entries, err := os.ReadDir(filepath.Dir(path)); err != nil || len(entries) != 1 {
+		t.Errorf("got %v (%v), want no temporary file", entries, err)
+	}
+	if (File{}).Arguments()["validate"].Check("true") == "" {
+		t.Error("a command that does not read the file is accepted")
+	}
+}
