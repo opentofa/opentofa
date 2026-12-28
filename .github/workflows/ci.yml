@@ -80,7 +80,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          cache-dependency-path: tools/*/go.sum
+          cache-dependency-path: "**/go.sum"
       - name: gofmt and goimports
         shell: bash
         run: make format-check 2>&1 | tee lint.txt
@@ -106,7 +106,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          cache-dependency-path: tools/*/go.sum
+          cache-dependency-path: "**/go.sum"
       - name: Unit and functional tests
         shell: bash
         run: make test 2>&1 | tee test.txt
@@ -129,7 +129,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          cache-dependency-path: tools/*/go.sum
+          cache-dependency-path: "**/go.sum"
       - name: Build the command
         shell: bash
         run: make build 2>&1 | tee build.txt
