@@ -20,7 +20,9 @@ type flagSet struct {
 	name      string
 	flags     []cli.Flag
 	arguments []string
-	help      bool
+	// line is the command line, after the name of the command.
+	line []string
+	help bool
 }
 
 // newFlags returns the options of a command, which all have the one of the help.
@@ -92,6 +94,29 @@ func (f *flagSet) Arg(i int) string {
 	return f.arguments[i]
 }
 
+// without returns the command to type, without one of its arguments.
+func (f *flagSet) without(argument string) string {
+	words, removed := []string{f.name}, false
+	for i, one := range f.line {
+		if !removed && one == argument && (i == 0 || !f.takesValue(f.line[i-1])) {
+			removed = true
+			continue
+		}
+		words = append(words, shellWord(one))
+	}
+	return strings.Join(words, " ")
+}
+
+// takesValue tells whether a word of the command line is an option whose value is the next
+// one.
+func (f *flagSet) takesValue(word string) bool {
+	name := strings.TrimPrefix(strings.TrimPrefix(word, "-"), "-")
+	return name != word && slices.ContainsFunc(f.flags, func(one cli.Flag) bool {
+		generic, ok := one.(*cli.GenericFlag)
+		return ok && slices.Contains(one.Names(), name) && !generic.Value.(*setter).isBool
+	})
+}
+
 // errHelp tells that the help was asked.
 var errHelp = errors.New("help")
 
@@ -103,6 +128,7 @@ func (f *flagSet) parse(args []string) error { return f.parseUntil(nil, args) }
 
 // parseUntil parses the options, up to one of the arguments if there is a number.
 func (f *flagSet) parseUntil(last *int, args []string) error {
+	f.line = args
 	err := bare(&cli.Command{Name: f.name, Flags: f.flags, StopOnNthArg: last, Action: func(_ context.Context, parsed *cli.Command) error {
 		f.arguments = argumentsOf(parsed)
 		return nil

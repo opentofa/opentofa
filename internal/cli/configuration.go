@@ -5,7 +5,6 @@ package cli
 
 import (
 	"errors"
-	"fmt"
 	"io"
 
 	"github.com/hashicorp/hcl/v2"
@@ -33,7 +32,7 @@ func parseArguments(flags *flagSet, args []string, least, most int, missing stri
 	case flags.NArg() < least:
 		return usageError(stderr, missing), false
 	case flags.NArg() > most:
-		return usageError(stderr, fmt.Sprintf("unexpected argument %q", flags.Arg(most))), false
+		return unexpected(flags, flags.Arg(most), stderr), false
 	}
 	return ExitOK, true
 }

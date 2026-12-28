@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 
 	"github.com/opentofa/opentofa/internal/version"
 )
@@ -20,14 +21,16 @@ const (
 )
 
 const usage = `Usage: tofa [options]
-       tofa validate [PATH]
+       tofa [options] COMMAND
 
-Commands:
-  validate   check the configuration of PATH, the working directory by default
+Commands, on the configuration of the working directory:
+  validate   check the configuration, or the one of the PATH that is given
+  plan       show the changes to make, without making them
 
 Options:
-  -help     show this help
-  -version  show the version
+  -chdir=DIR  go to this directory before anything else
+  -help       show this help
+  -version    show the version
 `
 
 // Run executes the command line with the arguments that follow the name of
@@ -35,8 +38,15 @@ Options:
 func Run(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	flags := newFlags("tofa")
 	showVersion := flags.Bool("version", false)
-
+	directory := flags.String("chdir")
 	err := flags.parseGlobal(args)
+	startedIn = *directory
+	if err == nil && *directory != "" {
+		if err := os.Chdir(*directory); err != nil {
+			_ = printTo(stderr, "tofa: "+err.Error()+"\n")
+			return ExitError
+		}
+	}
 	switch {
 	case errors.Is(err, errHelp):
 		return printTo(stdout, usage)
@@ -44,6 +54,8 @@ func Run(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 		return usageError(stderr, err.Error())
 	case !*showVersion && flags.Arg(0) == "validate":
 		return validate(flags.Args()[1:], stdout, stderr)
+	case !*showVersion && flags.Arg(0) == "plan":
+		return showPlan(flags.Args()[1:], stdout, stderr)
 	case flags.NArg() > 0:
 		return usageError(stderr, fmt.Sprintf("unexpected argument %q", flags.Arg(0)))
 	case *showVersion:
