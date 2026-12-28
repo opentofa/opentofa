@@ -58,6 +58,16 @@ func decodeArguments(what string, declared *config.Resource, arguments map[strin
 	values := map[string]string{}
 	for _, name := range slices.Sorted(maps.Keys(arguments)) {
 		attribute, ok := declared.Attributes[name]
+		if other := arguments[name].OneOf; other > name {
+			if _, both := declared.Attributes[other]; both == ok {
+				diags = append(diags, &hcl.Diagnostic{
+					Severity: hcl.DiagError,
+					Summary:  "One argument of two",
+					Detail:   fmt.Sprintf("Either %q or %q is set, not both.", name, other),
+					Subject:  declared.Range.Ptr(),
+				})
+			}
+		}
 		if !ok {
 			if arguments[name].Required {
 				diags = append(diags, &hcl.Diagnostic{
@@ -71,21 +81,28 @@ func decodeArguments(what string, declared *config.Resource, arguments map[strin
 		}
 		marked := declared.Value.GetAttr(name)
 		value, _ := marked.UnmarkDeep()
-		value, err := convert.Convert(value, cty.String)
+		value, err := convertArgument(value, arguments[name])
 		problem := ""
 		switch {
 		case config.IsSensitive(marked) && !arguments[name].Secret:
 			problem = "This argument is shown and saved with the resource: it cannot use a sensitive value."
 		case err != nil:
 			problem = "The value does not have the expected type: " + err.Error() + "."
-		case !value.IsKnown():
+		case !value.IsWhollyKnown():
 			known = false
 		case value.IsNull():
 			if arguments[name].Required {
 				problem = fmt.Sprintf("The argument %q cannot be null.", name)
 			}
 		default:
-			values[name] = value.AsString()
+			if arguments[name].List {
+				values[name], problem = joinList(value)
+				if problem != "" {
+					break
+				}
+			} else {
+				values[name] = value.AsString()
+			}
 			if check := arguments[name].Check; check != nil {
 				problem = check(values[name])
 			}
@@ -100,6 +117,27 @@ func decodeArguments(what string, declared *config.Resource, arguments map[strin
 		}
 	}
 	return values, known, diags
+}
+
+func convertArgument(value cty.Value, argument resource.Argument) (cty.Value, error) {
+	if argument.List {
+		return convert.Convert(value, cty.Set(cty.String))
+	}
+	return convert.Convert(value, cty.String)
+}
+
+// joinList returns the elements of a set of strings, sorted and separated by
+// commas, or what is wrong with one.
+func joinList(value cty.Value) (text, problem string) {
+	var list []string
+	for _, element := range value.AsValueSlice() {
+		if element.IsNull() || element.AsString() == "" || strings.Contains(element.AsString(), ",") {
+			return "", "An element of the list is null, empty or has a comma."
+		}
+		list = append(list, element.AsString())
+	}
+	slices.Sort(list)
+	return strings.Join(list, ","), ""
 }
 
 func names[V any](m map[string]V) string {
