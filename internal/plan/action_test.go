@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Chris <goabonga@pm.me>
+
+package plan
+
+import (
+	"errors"
+	"io/fs"
+	"os"
+	"strings"
+	"testing"
+)
+
+// logs declares an action that adds a line to a file.
+func (l *lab) logs() string {
+	return "action \"command\" \"log\" {\n  host = host.me\n  command = \"echo ran >>" + l.path("log") + "\"\n  triggered_by = [file.a, file.b]\n}\n"
+}
+
+func (l *lab) wantRuns(want int) {
+	l.Helper()
+	text, err := os.ReadFile(l.path("log"))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		l.Fatal(err)
+	}
+	if got := strings.Count(string(text), "ran\n"); got != want {
+		l.Errorf("the action ran %d times, want %d", got, want)
+	}
+}
+
+func TestActionRunsOnceAfterItsTriggers(t *testing.T) {
+	l := newLab(t)
+	both := func(a string) []string {
+		return []string{l.file("a", "a", a, ""), l.file("b", "b", "b\n", ""), l.logs()}
+	}
+	plan := l.want([]string{"file.a: create", "file.b: create", "action.command.log: run"}, both("1\n")...)
+	l.wantShown(plan, "after the change of file.a, file.b", "Plan: 2 to create, 1 to run.")
+	l.apply(plan)
+	l.wantRuns(1)
+	l.want(nil, both("1\n")...)
+	l.apply(l.want([]string{"file.a: update", "action.command.log: run"}, both("2\n")...))
+	l.wantRuns(2)
+}
+
+func TestFailedActionIsDoneLater(t *testing.T) {
+	l := newLab(t)
+	failing := "action \"command\" \"log\" {\n  host = host.me\n  command = \"exit 1\"\n  triggered_by = [file.a]\n}\n"
+	resources := []string{l.file("a", "a", "a\n", ""), l.file("b", "b", "b\n", "")}
+	plan := l.want([]string{"file.a: create", "file.b: create", "action.command.log: run"}, append(resources, failing)...)
+	if err := plan.Apply(func(*Change) {}); err == nil || !strings.Contains(err.Error(), "action.command.log: ") {
+		t.Fatalf("got %v, want the failure of the action", err)
+	}
+	plan = l.want([]string{"action.command.log: run"}, append(resources, l.logs())...)
+	l.wantShown(plan, "still to do since the last apply")
+	l.apply(plan)
+	l.wantRuns(1)
+	l.want(nil, append(resources, l.logs())...)
+}
+
+func TestActionErrors(t *testing.T) {
+	l := newLab(t)
+	_, diags := l.plan("action \"reboot\" \"a\" { host = host.me }\n")
+	wantDetail(t, diags, "no action type \"reboot\"")
+	_, diags = l.plan("action \"command\" \"a\" { host = host.me }\n")
+	wantDetail(t, diags, "\"command\" is required")
+}
+
+func TestRunAction(t *testing.T) {
+	l := newLab(t)
+	configuration := l.load(l.file("a", "a", "a\n", ""), l.file("b", "b", "b\n", ""), l.logs())
+	plan, diags := RunAction("action.command.log")(configuration, l.store, l.connect)
+	if diags.HasErrors() {
+		t.Fatal(diags)
+	}
+	defer func() { l.check(plan.Close()) }()
+	l.wantShown(plan, "Plan: 1 to run.")
+	l.apply(plan)
+	l.wantRuns(1)
+	l.wantNoFile("a")
+	_, diags = RunAction("action.command.other")(configuration, l.store, l.connect)
+	wantDetail(t, diags, "is not declared")
+}
