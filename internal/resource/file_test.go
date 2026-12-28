@@ -31,7 +31,7 @@ func TestFileLifecycle(t *testing.T) {
 		if err := (File{}).Write("/", want); err != nil {
 			t.Fatal(err)
 		}
-		if got := read(); !got.Equal(want) {
+		if got := read(); !got.Satisfies(want) {
 			t.Errorf("got %v, want %v", got, want)
 		}
 	}
@@ -96,7 +96,7 @@ func TestFileUnderRoot(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, "etc", "motd")); err != nil {
 		t.Error(err)
 	}
-	if got, err := (File{}).Read(root, "/etc/motd"); err != nil || !got.Equal(want) {
+	if got, err := (File{}).Read(root, "/etc/motd"); err != nil || !got.Satisfies(want) {
 		t.Errorf("got %v (%v), want %v", got, err, want)
 	}
 	if err := (File{}).Delete(root, "/etc/motd"); err != nil {
