@@ -56,10 +56,10 @@ lab-down: ## Stop the machines of the lab and keep their disks.
 lab-status: ## Show the machines of the lab, their address and SSH access.
 	lab/lab.sh status
 
-lab-plan: build ## Show what lab/config changes on each machine of the lab.
+lab-plan: build ## Show what lab/config changes on the machines of the lab.
 	lab/lab.sh plan
 
-lab-apply: build ## Apply lab/config on each machine of the lab, without asking.
+lab-apply: build ## Apply lab/config on the machines of the lab, without asking.
 	lab/lab.sh apply
 
 lab-destroy: prepare ## Delete the machines of the lab, their disks and network.

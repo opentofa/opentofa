@@ -11,7 +11,12 @@ locals {
   settings = "/etc/tofa-lab.conf"
 }
 
-# The configuration is copied to each machine of the lab and applied there.
-host "node" {
-  connection = "local"
+# The machines of the lab. Their user, their key and the key of the server
+# are in the SSH configuration that make lab-plan and make lab-apply give.
+host "node1" {
+  address = "10.36.10.11"
+}
+
+host "node2" {
+  address = "10.36.10.12"
 }

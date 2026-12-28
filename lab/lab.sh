@@ -8,7 +8,7 @@
 #   lab.sh up        create the missing machines, start them, wait for SSH
 #   lab.sh down      stop the machines, keep their disks
 #   lab.sh status    show the machines, their address and their SSH access
-#   lab.sh plan      show what the configuration of config/ changes on each machine
+#   lab.sh plan      show what the configuration of config/ changes on the machines
 #   lab.sh apply     make these changes, without asking
 #   lab.sh destroy   delete the machines, their disks and the network
 #
@@ -68,9 +68,19 @@ state_of() { on_libvirt domstate "$1" 2>/dev/null | head -n 1 || true; }
 on_machine() {
   local address=$1
   shift
-  ssh -F /dev/null -i "$LAB_DIR/id_ed25519" -o IdentitiesOnly=yes -o BatchMode=yes \
-    -o ConnectTimeout=2 -o StrictHostKeyChecking=yes \
-    -o UserKnownHostsFile="$LAB_DIR/known_hosts" "lab@$address" "$@"
+  ssh -F "$LAB_DIR/ssh_config" -o BatchMode=yes -o ConnectTimeout=2 "$address" "$@"
+}
+
+# Writes the SSH configuration of the machines, by name and by address.
+write_ssh_config() {
+  local name domain address
+  {
+    while read -r name domain address; do
+      printf 'Host %s\n  HostName %s\n\n' "$name" "$address"
+    done < <(machines)
+    printf 'Host *\n  User lab\n  IdentityFile "%s"\n  IdentitiesOnly yes\n' "$LAB_DIR/id_ed25519"
+    printf '  StrictHostKeyChecking yes\n  UserKnownHostsFile "%s"\n' "$LAB_DIR/known_hosts"
+  } >"$LAB_DIR/ssh_config"
 }
 
 answers() { on_machine "$1" true </dev/null 2>/dev/null; }
@@ -107,6 +117,7 @@ up() {
   while read -r name domain address; do
     echo "$address $(cat "$LAB_DIR/host_ed25519.pub")"
   done < <(machines) >"$LAB_DIR/known_hosts"
+  write_ssh_config
   while read -r name domain address; do
     [ "$(state_of "$domain")" = "running" ] || on_libvirt start "$domain" >/dev/null
   done < <(machines)
@@ -140,6 +151,7 @@ status() {
     echo "lab: not created"
     return
   fi
+  write_ssh_config
   local name domain address state access
   printf '%-10s %-12s %-15s %s\n' MACHINE STATE ADDRESS SSH
   while read -r name domain address; do
@@ -150,21 +162,15 @@ status() {
   done < <(machines)
 }
 
-# Copies the command and the configuration to each machine and runs them
-# there. The state stays on the machine, in ~/tofa.
+# Runs tofa on this computer, with the configuration of config/. It
+# reaches the machines over SSH.
 run_tofa() {
-  require jq ssh tar virsh
-  local bin=$here/../bin name domain address
+  local bin=$here/../bin command=$1
+  shift
   [ -x "$bin/tofa" ] || die "bin/tofa is missing: run make build"
   [ -n "$(machines)" ] || die "the lab is not created: run make lab-up"
-  while read -r name domain address; do
-    [ "$(state_of "$domain")" = "running" ] || die "$name is not running: run make lab-up"
-    echo "=== $name ($address)"
-    # A state left here by a local run must not replace the one of the machine.
-    tar -c --exclude=.tofa -C "$bin" tofa -C "$here/config" . \
-      | on_machine "$address" "mkdir -p tofa && rm -f tofa/*.hcl && tar -x -C tofa"
-    on_machine "$address" sudo tofa/tofa -chdir=tofa "$@" </dev/null
-  done < <(machines)
+  write_ssh_config
+  "$bin/tofa" -chdir="$here/config" "$command" -ssh-config="$LAB_DIR/ssh_config" "$@"
 }
 
 plan() { run_tofa plan; }
@@ -175,7 +181,7 @@ destroy() {
   require jq tofu
   if [ -s "$STATE" ]; then
     run_tofu destroy
-    rm -f "$LAB_DIR/known_hosts"
+    rm -f "$LAB_DIR/known_hosts" "$LAB_DIR/ssh_config"
   else
     echo "lab: not created"
   fi
