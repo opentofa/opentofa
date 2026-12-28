@@ -28,6 +28,8 @@ type lab struct {
 	store         *state.Store
 	// remotes holds the root directory of each remote machine, by address.
 	remotes map[string]string
+	// wrap changes how the remote machines behave.
+	wrap func(transport.Machine) transport.Machine
 }
 
 // connect returns a machine whose files are in the root directory of its
@@ -39,6 +41,9 @@ func (l *lab) connect(host transport.Host) (transport.Machine, error) {
 	root, ok := l.remotes[host.Address]
 	if !ok {
 		return nil, errors.New("no route to host")
+	}
+	if l.wrap != nil {
+		return l.wrap(&agent.Server{Root: root}), nil
 	}
 	return &agent.Server{Root: root}, nil
 }

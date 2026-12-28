@@ -5,15 +5,19 @@ package plan
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/hashicorp/hcl/v2"
 
+	"github.com/opentofa/opentofa/internal/agent"
 	"github.com/opentofa/opentofa/internal/config"
+	"github.com/opentofa/opentofa/internal/resource"
 	"github.com/opentofa/opentofa/internal/transport"
 )
 
@@ -141,5 +145,56 @@ func TestCloseClosesEveryMachine(t *testing.T) {
 	}
 	if err := m.close(); err != nil || len(m.open) != 0 {
 		t.Errorf("got %d open machines (%v), want none", len(m.open), err)
+	}
+}
+
+// meeting is a machine whose writes wait for those of the other machines.
+type meeting struct {
+	transport.Machine
+	arrived *sync.WaitGroup
+}
+
+func (m meeting) Do(request agent.Request) (*resource.Object, error) {
+	if request.Operation == agent.Write {
+		m.arrived.Done()
+		m.arrived.Wait()
+	}
+	return m.Machine.Do(request)
+}
+
+func on(name, extra string) string {
+	return fmt.Sprintf("host %[1]q { address = %[1]q }\nresource \"file\" %[1]q {\n  host = host.%[1]s\n  path = \"/motd\"\n  content = \"\"\n%[2]s}\n", name, extra)
+}
+
+func TestMachinesAreChangedTogether(t *testing.T) {
+	l := newLab(t)
+	var arrived sync.WaitGroup
+	arrived.Add(2)
+	l.wrap = func(machine transport.Machine) transport.Machine { return meeting{machine, &arrived} }
+	onA, onB := l.remote("a"), l.remote("b")
+	// Each write ends only once both have started.
+	l.apply(l.want([]string{"file.a: create", "file.b: create"}, on("a", ""), on("b", "")))
+	l.wantExists(onA, true)
+	l.wantExists(onB, true)
+}
+
+func TestFailureStopsItsMachineAndWhatDependsOnIt(t *testing.T) {
+	l := newLab(t)
+	l.remote("a")
+	onB, onC := l.remote("b"), l.remote("c")
+	second := "resource \"file\" \"second\" {\n  host = host.a\n  path = \"/second\"\n  content = \"\"\n  depends_on = [file.a]\n}\n"
+	plan := l.want([]string{"file.a: create", "file.b: create", "file.c: create", "file.second: create"},
+		on("a", ""), on("b", "  depends_on = [file.a]\n"), on("c", ""), second)
+	l.check(os.Remove(l.remotes["a"]))
+	err := plan.Apply(func(*Change) {})
+	if err == nil || !strings.Contains(err.Error(), "file.a: ") || !strings.Contains(err.Error(), "because of a failure: 2") {
+		t.Errorf("got %v", err)
+	}
+	l.wantExists(onB, false)
+	l.wantExists(onC, true)
+	saved, err := l.store.Read()
+	l.check(err)
+	if len(saved.Resources) != 1 || saved.Resources["file.c"] == nil {
+		t.Errorf("got %v, want only file.c in the state", saved.Resources)
 	}
 }
