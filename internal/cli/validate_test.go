@@ -25,6 +25,7 @@ func TestValidate(t *testing.T) {
 	valid := configure(t, `host "web1" { address = "10.0.0.11" }`)
 	invalid := configure(t, "\nlocals {\n  a = local.b\n}\n")
 	unknownType := configure(t, "host \"me\" { connection = \"local\" }\nresource \"fil\" \"a\" { host = host.me }\n")
+	variable := configure(t, "variable \"address\" {}\n")
 	tests := []struct {
 		name   string
 		args   []string
@@ -35,6 +36,9 @@ func TestValidate(t *testing.T) {
 		{"valid", []string{"validate", valid}, ExitOK, "The configuration is valid.\n", ""},
 		{"invalid", []string{"validate", invalid}, ExitError, "", "main.hcl line 3"},
 		{"unknown type", []string{"validate", unknownType}, ExitError, "", `no resource type "fil"`},
+		{"variable", []string{"validate", "-var", "address=a=b", variable}, ExitOK, "The configuration is valid.\n", ""},
+		{"undeclared variable", []string{"validate", "-var", "host=a", variable}, ExitError, "", "var.host, which is not declared"},
+		{"variable without value", []string{"validate", "-var", "address", variable}, ExitUsage, "", "NAME=VALUE"},
 		{"no configuration", []string{"validate", t.TempDir()}, ExitError, "", "No configuration file"},
 		{"help", []string{"validate", "-help"}, ExitOK, usage, ""},
 		{"unknown option", []string{"validate", "-unknown"}, ExitUsage, "", "-unknown"},
