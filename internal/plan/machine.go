@@ -222,7 +222,7 @@ func (p *Plan) place(host transport.Host, typeName string, privileged bool) (pla
 func managedFiles(configuration *config.Config, declared []target, recorded *state.State) map[string]map[string]bool {
 	files := map[string]map[string]bool{}
 	add := func(host transport.Host, typeName, path string) {
-		if typeName != "file" {
+		if typeName != "file" && typeName != "symlink" {
 			return
 		}
 		if files[host.Endpoint()] == nil {
