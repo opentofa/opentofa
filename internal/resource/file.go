@@ -57,8 +57,9 @@ func (File) Object(arguments map[string]string) *Object {
 }
 
 // Read returns the file at a path, nil when there is none.
-func (File) Read(path string) (*Object, error) {
-	info, err := os.Lstat(path)
+func (File) Read(root, path string) (*Object, error) {
+	target := filepath.Join(root, path)
+	info, err := os.Lstat(target)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -66,9 +67,9 @@ func (File) Read(path string) (*Object, error) {
 		return nil, err
 	}
 	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("%s exists and is not a regular file", path)
+		return nil, fmt.Errorf("%s exists and is not a regular file", target)
 	}
-	content, err := os.ReadFile(path)
+	content, err := os.ReadFile(target)
 	if err != nil {
 		return nil, err
 	}
@@ -77,8 +78,8 @@ func (File) Read(path string) (*Object, error) {
 
 // Write replaces the file at once: a reader sees the old content or the new
 // one, never a part of it.
-func (File) Write(object *Object) (err error) {
-	path := object.Attributes["path"]
+func (File) Write(root string, object *Object) (err error) {
+	path := filepath.Join(root, object.Attributes["path"])
 	mode, err := strconv.ParseUint(object.Attributes["mode"], 8, 32)
 	if err != nil {
 		return err
@@ -112,8 +113,8 @@ func (File) Write(object *Object) (err error) {
 }
 
 // Delete removes the file at a path.
-func (File) Delete(path string) error {
-	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+func (File) Delete(root, path string) error {
+	if err := os.Remove(filepath.Join(root, path)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	return nil

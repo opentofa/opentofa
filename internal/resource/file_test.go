@@ -17,7 +17,7 @@ func TestFileLifecycle(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "motd")
 	read := func() *Object {
 		t.Helper()
-		object, err := File{}.Read(path)
+		object, err := File{}.Read("/", path)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -28,7 +28,7 @@ func TestFileLifecycle(t *testing.T) {
 		t.Fatalf("got %v, want no file", got)
 	}
 	for _, want := range []*Object{file(path, "hello\n", ""), file(path, "bye\n", "0600"), file(path, "", "0444")} {
-		if err := (File{}).Write(want); err != nil {
+		if err := (File{}).Write("/", want); err != nil {
 			t.Fatal(err)
 		}
 		if got := read(); !got.Equal(want) {
@@ -39,7 +39,7 @@ func TestFileLifecycle(t *testing.T) {
 		t.Errorf("got %v (%v), want no temporary file", entries, err)
 	}
 	for range 2 {
-		if err := (File{}).Delete(path); err != nil {
+		if err := (File{}).Delete("/", path); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -56,7 +56,7 @@ func TestFileReadsSpecialBits(t *testing.T) {
 	if err := os.Chmod(path, 0o755|os.ModeSetuid); err != nil {
 		t.Fatal(err)
 	}
-	object, err := File{}.Read(path)
+	object, err := File{}.Read("/", path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,14 +72,14 @@ func TestFileRefusesOtherKinds(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, path := range []string{dir, link} {
-		if _, err := (File{}).Read(path); err == nil {
+		if _, err := (File{}).Read("/", path); err == nil {
 			t.Errorf("%s: got no error", path)
 		}
 	}
 }
 
 func TestFileWriteInMissingDirectory(t *testing.T) {
-	if err := (File{}).Write(file(filepath.Join(t.TempDir(), "missing", "motd"), "", "")); err == nil {
+	if err := (File{}).Write("/", file(filepath.Join(t.TempDir(), "missing", "motd"), "", "")); err == nil {
 		t.Error("got no error")
 	}
 }

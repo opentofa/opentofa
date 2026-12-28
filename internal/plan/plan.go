@@ -143,7 +143,7 @@ func ready(t target) hcl.Diagnostics {
 // compare returns the change of a declared resource.
 func (p *Plan) compare(t target, claimed map[string]bool) (*Change, error) {
 	key := t.object.Attributes[t.kind.Key()]
-	actual, err := t.kind.Read(key)
+	actual, err := t.kind.Read("/", key)
 	if err != nil {
 		return nil, err
 	}
@@ -177,7 +177,7 @@ func (p *Plan) compare(t target, claimed map[string]bool) (*Change, error) {
 		if claimed[claim(change.Recorded.Connection, t.declared.Type, oldKey)] {
 			return change, nil
 		}
-		if change.Previous, err = t.kind.Read(oldKey); err != nil {
+		if change.Previous, err = t.kind.Read("/", oldKey); err != nil {
 			return nil, err
 		}
 		return change, p.drift(change, change.Previous)
@@ -229,7 +229,7 @@ func (p *Plan) removals(configuration *config.Config, claimed map[string]bool) (
 		}
 		key := recorded.Attributes[kind.Key()]
 		if !claimed[claim(recorded.Connection, recorded.Type, key)] {
-			if change.Actual, err = kind.Read(key); err != nil {
+			if change.Actual, err = kind.Read("/", key); err != nil {
 				return nil, err
 			}
 			if change.Actual != nil {
@@ -318,7 +318,7 @@ func (c *Change) run() error {
 		if err := c.unchanged(c.Desired, c.Actual); err != nil || c.Action == Adopt {
 			return err
 		}
-		return c.kind.Write(c.Desired)
+		return c.kind.Write("/", c.Desired)
 	case Replace:
 		if err := c.unchanged(c.Desired, c.Actual); err != nil {
 			return err
@@ -328,7 +328,7 @@ func (c *Change) run() error {
 				return err
 			}
 		}
-		return c.kind.Write(c.Desired)
+		return c.kind.Write("/", c.Desired)
 	case Delete:
 		return c.remove(c.Actual)
 	}
@@ -339,13 +339,13 @@ func (c *Change) remove(object *resource.Object) error {
 	if err := c.unchanged(object, object); err != nil {
 		return err
 	}
-	return c.kind.Delete(object.Attributes[c.kind.Key()])
+	return c.kind.Delete("/", object.Attributes[c.kind.Key()])
 }
 
 // unchanged checks that the object identified by at is still the planned one.
 func (c *Change) unchanged(at, planned *resource.Object) error {
 	key := at.Attributes[c.kind.Key()]
-	actual, err := c.kind.Read(key)
+	actual, err := c.kind.Read("/", key)
 	if err != nil {
 		return err
 	}

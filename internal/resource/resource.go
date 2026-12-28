@@ -40,7 +40,8 @@ type Argument struct {
 	Check func(value string) string
 }
 
-// Type is a type of resource.
+// Type is a type of resource. Its operations act under a root directory, /
+// for the running system.
 type Type interface {
 	// Key is the attribute that identifies an object on a machine.
 	Key() string
@@ -48,11 +49,11 @@ type Type interface {
 	// Object returns the object that valid arguments describe.
 	Object(arguments map[string]string) *Object
 	// Read returns the object found on the machine, nil when it is absent.
-	Read(key string) (*Object, error)
+	Read(root, key string) (*Object, error)
 	// Write creates or updates the object.
-	Write(object *Object) error
+	Write(root string, object *Object) error
 	// Delete removes the object, which may be absent.
-	Delete(key string) error
+	Delete(root, key string) error
 }
 
 var types = map[string]Type{"file": File{}}
