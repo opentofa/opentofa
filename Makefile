@@ -4,8 +4,9 @@
 GO ?= go
 # Each development tool is pinned in its own module under tools/.
 GOLANGCI_LINT = $(GO) tool -modfile=tools/golangci-lint/go.mod golangci-lint
+GORELEASER = $(GO) tool -modfile=tools/goreleaser/go.mod goreleaser
 
-.PHONY: help build test format format-check lint
+.PHONY: help build test format format-check lint snapshot
 .DEFAULT_GOAL := help
 
 help: ## Show the targets.
@@ -26,3 +27,6 @@ format-check: ## Check the formatting without modifying files.
 lint: ## Analyse the sources with golangci-lint and check that go.mod is tidy.
 	$(GOLANGCI_LINT) run
 	$(GO) mod tidy -diff
+
+snapshot: ## Build the release archives of every platform into dist/.
+	$(GORELEASER) release --snapshot --clean
