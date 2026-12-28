@@ -20,13 +20,13 @@ import (
 	"sync"
 )
 
-// Package is a package of Debian and its derivatives. Its content is the list
+// Package is a package of the distribution of the machine. Its content is the list
 // of its files, as found on the machine.
 type Package struct{}
 
 var (
-	validPackage = regexp.MustCompile(`^[a-z0-9][a-z0-9+.-]*[a-z0-9+.](:[a-z0-9-]+)?$`)
-	validVersion = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.+:~-]*$`)
+	validPackage = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9+._-]*[A-Za-z0-9+._](:[a-z0-9-]+)?$`)
+	validVersion = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.+:~^_-]*$`)
 )
 
 // Key returns the attribute that identifies a package.
@@ -72,7 +72,7 @@ type packageManager interface {
 	remove(root, name string) error
 }
 
-var packageManagers = []packageManager{apt{}}
+var packageManagers = []packageManager{apt{}, dnf{}}
 
 // managerOf returns the package manager of a machine.
 func managerOf(root string) (packageManager, error) {
@@ -88,7 +88,7 @@ func managerOf(root string) (packageManager, error) {
 			return manager, nil
 		}
 	}
-	return nil, errors.New("this machine has no dpkg: only the packages of Debian and its derivatives are managed")
+	return nil, errors.New("this machine has neither dpkg nor rpm: its packages cannot be managed")
 }
 
 // Read returns the package with a name, nil when it is not installed.

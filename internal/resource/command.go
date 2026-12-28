@@ -12,8 +12,8 @@ import (
 	"strings"
 )
 
-// output runs a command under a root directory and returns what it writes.
-// The command cannot ask anything.
+// output runs a command under a root directory and returns what it writes,
+// also when it fails. The command cannot ask anything.
 func output(root, name string, arguments ...string) (string, error) {
 	if root != "/" {
 		arguments = append([]string{root, name}, arguments...)
@@ -25,10 +25,10 @@ func output(root, name string, arguments ...string) (string, error) {
 	command.Stderr = &stderr
 	out, err := command.Output()
 	if text := strings.TrimSpace(stderr.String()); err != nil && text != "" {
-		return "", fmt.Errorf("%s: %w: %s", name, err, text)
+		return string(out), fmt.Errorf("%s: %w: %s", name, err, text)
 	}
 	if err != nil && !errors.Is(err, exec.ErrNotFound) {
-		return "", fmt.Errorf("%s: %w", name, err)
+		return string(out), fmt.Errorf("%s: %w", name, err)
 	}
 	return string(out), err
 }
