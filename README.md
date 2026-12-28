@@ -56,3 +56,7 @@ the current commit and without publishing anything.
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+[MIT](LICENSE)
