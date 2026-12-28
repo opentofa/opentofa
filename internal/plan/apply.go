@@ -137,6 +137,7 @@ func (p *Plan) save(change *Change, found *resource.Object) error {
 		Port:       change.at.host.Port,
 		Privileged: change.at.privileged,
 		Attributes: found.Attributes,
+		Sensitive:  change.sensitive,
 		Adopted:    change.adopted(),
 		DependsOn:  change.dependsOn,
 	}
@@ -242,6 +243,6 @@ func (c *Change) adopted() bool {
 func same(a, b *state.Resource) bool {
 	return a.Type == b.Type && a.Host == b.Host && a.Connection == b.Connection &&
 		a.Address == b.Address && a.User == b.User && a.Port == b.Port && a.Privileged == b.Privileged &&
-		a.Adopted == b.Adopted && maps.Equal(a.Attributes, b.Attributes) && slices.Equal(a.DependsOn, b.DependsOn) &&
+		a.Sensitive == b.Sensitive && a.Adopted == b.Adopted && maps.Equal(a.Attributes, b.Attributes) && slices.Equal(a.DependsOn, b.DependsOn) &&
 		slices.Equal(a.Versions, b.Versions)
 }

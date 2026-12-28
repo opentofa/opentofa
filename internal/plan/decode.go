@@ -59,9 +59,13 @@ func decode(declared *config.Resource) (*resource.Object, bool, hcl.Diagnostics)
 			}
 			continue
 		}
-		value, err := convert.Convert(declared.Value.GetAttr(name), cty.String)
+		marked := declared.Value.GetAttr(name)
+		value, _ := marked.UnmarkDeep()
+		value, err := convert.Convert(value, cty.String)
 		problem := ""
 		switch {
+		case config.IsSensitive(marked) && !arguments[name].Secret:
+			problem = "This argument is shown and saved with the resource: it cannot use a sensitive value."
 		case err != nil:
 			problem = "The value does not have the expected type: " + err.Error() + "."
 		case !value.IsKnown():

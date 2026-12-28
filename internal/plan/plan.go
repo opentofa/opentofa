@@ -66,6 +66,8 @@ type Change struct {
 	Desired *resource.Object
 
 	kind resource.Type
+	// sensitive tells that the declared content must not be shown.
+	sensitive bool
 	// at is where the object is declared, or last was when it no longer is;
 	// before is where the object to replace is.
 	at, before place
@@ -209,6 +211,7 @@ func (p *Plan) compare(configuration *config.Config, t target, claimed map[strin
 		Desired:   t.object,
 		kind:      t.kind,
 		at:        at,
+		sensitive: t.sensitive,
 		dependsOn: t.declared.Dependencies,
 	}
 	equal := actual.Satisfies(t.object)

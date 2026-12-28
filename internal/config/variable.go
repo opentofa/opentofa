@@ -23,6 +23,8 @@ type Variable struct {
 	// Default is the value of a variable that is not set, cty.NilVal when it
 	// must be set.
 	Default cty.Value
+	// Sensitive tells that the value must not be shown.
+	Sensitive bool
 	// Input is the value given to the variable, cty.NilVal when it has none.
 	Input cty.Value
 	Range hcl.Range
@@ -49,8 +51,18 @@ var variableSchema = &hcl.BodySchema{
 		{Name: "type"},
 		{Name: "default"},
 		{Name: "description"},
+		{Name: "sensitive"},
 	},
 }
+
+type mark string
+
+// sensitive marks the values that must not be shown. What is computed from
+// one is marked too.
+const sensitive = mark("sensitive")
+
+// IsSensitive tells whether a value, or a part of it, must not be shown.
+func IsSensitive(value cty.Value) bool { return value.ContainsMarked() }
 
 func (c *Config) decodeVariable(block *hcl.Block) hcl.Diagnostics {
 	content, diags := block.Body.Content(variableSchema)
@@ -90,6 +102,15 @@ func (c *Config) decodeVariable(block *hcl.Block) hcl.Diagnostics {
 		}
 	}
 
+	if attribute, ok := content.Attributes["sensitive"]; ok {
+		value, valueDiags := attribute.Expr.Value(nil)
+		if !valueDiags.HasErrors() {
+			value, valueDiags = convertTo(value, cty.Bool, attribute.Expr)
+		}
+		diags = append(diags, valueDiags...)
+		variable.Sensitive = !valueDiags.HasErrors() && !value.IsNull() && value.True()
+	}
+
 	if previous, ok := c.Variables[variable.Name]; ok {
 		return append(diags, duplicate(variable.Address(), variable.Range, previous.Range))
 	}
@@ -125,6 +146,15 @@ func (c *Config) setInputs(inputs map[string]string) hcl.Diagnostics {
 			if value, inputDiags = expr.Value(nil); !inputDiags.HasErrors() {
 				variable.Input, inputDiags = variable.convert(value, expr)
 			}
+		}
+		if inputDiags.HasErrors() && variable.Sensitive {
+			// The other messages show the text.
+			delete(c.Files, source)
+			inputDiags = hcl.Diagnostics{{
+				Severity: hcl.DiagError,
+				Summary:  "Invalid value",
+				Detail:   "The value given to " + variable.Address() + " does not have the type of the variable. It is sensitive and is not shown.",
+			}}
 		}
 		diags = append(diags, inputDiags...)
 	}

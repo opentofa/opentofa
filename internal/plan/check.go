@@ -21,6 +21,8 @@ type target struct {
 	object   *resource.Object
 	// known tells that every value is known.
 	known bool
+	// sensitive tells that the content must not be shown.
+	sensitive bool
 }
 
 // Check checks the resources of a configuration: their types, their
@@ -46,6 +48,7 @@ func targets(configuration *config.Config) ([]target, hcl.Diagnostics) {
 		host, hostKnown := reach(configuration.Hosts[declared.HostName])
 		t.host = host
 		t.known = hostKnown && object != nil && declared.Privileged.IsKnown()
+		t.sensitive = config.IsSensitive(declared.Value)
 		list = append(list, t)
 		if object == nil {
 			continue

@@ -146,13 +146,16 @@ func (c *Config) nodes() (map[string]node, hcl.Diagnostics) {
 }
 
 func (v *Variable) evaluate(values) (cty.Value, hcl.Diagnostics) {
+	value := cty.UnknownVal(v.Type)
 	if v.Input != cty.NilVal {
-		return v.Input, nil
+		value = v.Input
+	} else if v.Default != cty.NilVal {
+		value = v.Default
 	}
-	if v.Default == cty.NilVal {
-		return cty.UnknownVal(v.Type), nil
+	if v.Sensitive {
+		value = value.Mark(sensitive)
 	}
-	return v.Default, nil
+	return value, nil
 }
 
 func (l *Local) evaluate(known values) (cty.Value, hcl.Diagnostics) {
@@ -176,6 +179,9 @@ func (h *Host) evaluate(known values) (cty.Value, hcl.Diagnostics) {
 			value, valueDiags = convertTo(value, attributes[name].Type(), expr)
 		}
 		if !valueDiags.HasErrors() {
+			value, valueDiags = shown(value, expr)
+		}
+		if !valueDiags.HasErrors() {
 			valueDiags = checkHost(name, value, expr)
 		}
 		diags = append(diags, valueDiags...)
@@ -192,6 +198,19 @@ func (h *Host) evaluate(known values) (cty.Value, hcl.Diagnostics) {
 	}
 	h.Value = cty.ObjectVal(attributes)
 	return h.Value, diags
+}
+
+// shown refuses a sensitive value where it would be shown.
+func shown(value cty.Value, expr hcl.Expression) (cty.Value, hcl.Diagnostics) {
+	if !IsSensitive(value) {
+		return value, nil
+	}
+	return cty.UnknownVal(value.Type()), hcl.Diagnostics{{
+		Severity: hcl.DiagError,
+		Summary:  "Sensitive value",
+		Detail:   "This argument is shown and saved with the resource: it cannot use a sensitive value.",
+		Subject:  expr.Range().Ptr(),
+	}}
 }
 
 // checkHost checks the value of an argument of a host, already of its type.
@@ -235,6 +254,9 @@ func (r *Resource) evaluate(known values) (cty.Value, hcl.Diagnostics) {
 		value, valueDiags := known.of(r.privileged)
 		if !valueDiags.HasErrors() {
 			value, valueDiags = convertTo(value, cty.Bool, r.privileged)
+		}
+		if !valueDiags.HasErrors() {
+			value, valueDiags = shown(value, r.privileged)
 		}
 		diags = append(diags, valueDiags...)
 		if !value.IsNull() {

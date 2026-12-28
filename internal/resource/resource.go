@@ -54,6 +54,8 @@ func (o *Object) Satisfies(desired *Object) bool {
 // Argument is an argument of a type of resource. All are strings.
 type Argument struct {
 	Required bool
+	// Secret tells that the value may be sensitive: it is never shown then.
+	Secret bool
 	// Check returns what is wrong with a value, or an empty string.
 	Check func(value string) string
 }

@@ -54,6 +54,8 @@ type Resource struct {
 	Port    int    `json:"port,omitempty"`
 	// Privileged tells that the resource is managed as root.
 	Privileged bool `json:"privileged,omitempty"`
+	// Sensitive tells that the content must not be shown.
+	Sensitive bool `json:"sensitive,omitempty"`
 	// Adopted tells that the object was there before it was managed.
 	Adopted    bool              `json:"adopted,omitempty"`
 	Attributes map[string]string `json:"attributes"`

@@ -58,12 +58,12 @@ func (c *Change) show(text *strings.Builder) {
 	}
 	switch c.Action {
 	case Create:
-		showDifference(text, nil, c.Desired)
+		c.showDifference(text, nil, c.Desired)
 	case Update:
 		if c.Recorded == nil && c.Desired.Content != nil {
 			text.WriteString("  already exists: it will be overwritten\n")
 		}
-		showDifference(text, c.Actual, c.Desired)
+		c.showDifference(text, c.Actual, c.Desired)
 	case Replace:
 		if c.Previous != nil {
 			fmt.Fprintf(text, "  %s on %s will be deleted\n", printable(c.Previous.Attributes[c.kind.Key()]), c.Recorded.Host)
@@ -71,7 +71,7 @@ func (c *Change) show(text *strings.Builder) {
 		if c.Actual != nil && c.Desired.Content != nil {
 			text.WriteString("  the new one already exists: it will be overwritten\n")
 		}
-		showDifference(text, c.Actual, c.Desired)
+		c.showDifference(text, c.Actual, c.Desired)
 	case Delete:
 		fmt.Fprintf(text, "  %s will be deleted\n", printable(c.Actual.Attributes[c.kind.Key()]))
 	case Refresh:
@@ -82,6 +82,12 @@ func (c *Change) show(text *strings.Builder) {
 		text.WriteString("  only the state changes\n")
 	}
 	text.WriteString("\n")
+}
+
+// hidden tells that the content is, or was, sensitive. Even its digest would
+// let anyone check a guess.
+func (c *Change) hidden() bool {
+	return c.sensitive || c.Recorded != nil && c.Recorded.Sensitive
 }
 
 // showDrift shows what changed outside of tofa. The content is only
@@ -97,7 +103,7 @@ func (c *Change) showDrift(text *strings.Builder) {
 	}
 	if found == nil {
 		text.WriteString("  drift: deleted outside of tofa")
-		if sum := digest(c.Recorded); sum != "" {
+		if sum := digest(c.Recorded); sum != "" && !c.hidden() {
 			fmt.Fprintf(text, " (sha256 %s%s)", short(sum), at)
 		}
 		text.WriteString("\n")
@@ -113,16 +119,20 @@ func (c *Change) showDrift(text *strings.Builder) {
 	if digest(c.Recorded) == found.Digest() || bytes.Equal(c.Applied, found.Content) || c.Recorded.Attributes["version"] != found.Attributes["version"] {
 		return
 	}
+	if c.hidden() {
+		text.WriteString("    the content changed: it is sensitive and is not shown\n")
+		return
+	}
 	fmt.Fprintf(text, "    sha256: %s%s -> %s\n", short(digest(c.Recorded)), at, short(found.Digest()))
 	shown := c.Action == Update && c.Desired.Content != nil && c.Desired.Digest() == digest(c.Recorded)
 	if !shown && c.Applied != nil {
-		showContent(text, "applied", "found", c.Applied, found.Content)
+		c.showContent(text, "applied", "found", c.Applied, found.Content)
 	}
 }
 
 // showDifference shows how to go from an object, nil when it is absent, to
 // another one.
-func showDifference(text *strings.Builder, from, to *resource.Object) {
+func (c *Change) showDifference(text *strings.Builder, from, to *resource.Object) {
 	for _, name := range slices.Sorted(maps.Keys(to.Attributes)) {
 		value := printable(to.Attributes[name])
 		switch {
@@ -139,11 +149,15 @@ func showDifference(text *strings.Builder, from, to *resource.Object) {
 	if from != nil {
 		before = from.Content
 	}
-	showContent(text, "found", "declared", before, to.Content)
+	c.showContent(text, "found", "declared", before, to.Content)
 }
 
-func showContent(text *strings.Builder, fromLabel, toLabel string, from, to []byte) {
+func (c *Change) showContent(text *strings.Builder, fromLabel, toLabel string, from, to []byte) {
 	if string(from) == string(to) {
+		return
+	}
+	if c.hidden() {
+		text.WriteString("    the content changes: it is sensitive and is not shown\n")
 		return
 	}
 	if len(from) > maxDiff || len(to) > maxDiff || !utf8.Valid(from) || !utf8.Valid(to) {

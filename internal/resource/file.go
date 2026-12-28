@@ -34,7 +34,7 @@ func (File) Arguments() map[string]Argument {
 			}
 			return ""
 		}},
-		"content": {Required: true},
+		"content": {Required: true, Secret: true},
 		"mode": {Check: func(value string) string {
 			if !validMode.MatchString(value) {
 				return `The mode of a file is written in octal, as in "0644".`
