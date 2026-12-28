@@ -16,6 +16,7 @@ tofa plan                   # show the changes to make
 tofa apply                  # show the changes, then make them once confirmed
 tofa apply -auto-approve    # make them without asking
 tofa destroy                # remove all that is managed, once confirmed
+tofa show -json             # show what is managed, as JSON
 tofa state rm NAME          # stop managing a resource or a host
 tofa plan -var NAME=VALUE   # give a value to a variable
 tofa plan -ssh-config=FILE  # give a configuration file to ssh
@@ -53,13 +54,15 @@ resource "file" "motd" {
 
 | Block | Content | Reference |
 | --- | --- | --- |
-| `variable "NAME"` | `type`, `default`, `description`, all optional | `var.NAME` |
+| `variable "NAME"` | `type`, `default`, `description`, `sensitive`, all optional | `var.NAME` |
 | `locals` | any named values | `local.NAME` |
 | `host "NAME"` | `connection` (`"ssh"`, the default, or `"local"`), `address` (required unless local), `user`, `port` | `host.NAME` |
 | `resource "TYPE" "NAME"` | `host`, optionally `depends_on` and `privileged`, and the arguments of the type | `TYPE.NAME` |
 
 `-var` gives a variable a value that replaces its default, for `validate`,
-`plan`, `apply` and `destroy`; it can be repeated. The value of a string is written as
+`plan`, `apply` and `destroy`; it can be repeated.
+The environment variable `TOFA_VAR_NAME` does the same when the option is
+not given. The value of a string is written as
 is, and the values of the other types as in HCL: `-var 'ports=[80, 443]'`.
 `plan` and `apply` need a value for every variable that a resource uses.
 
@@ -190,10 +193,46 @@ nothing. `apply` shows the same plan and asks before making the changes.
 - `apply` refuses to touch a resource that changed since the plan was shown,
   and checks each one after its change.
 
+### State
+
 The state is kept in `.tofa/`, next to the configuration, and is locked
-during an `apply`. It holds the address of the hosts, the paths, the permissions and the SHA-256 sums of
-the managed files. The last ten contents applied for each resource are saved
-beside it, compressed and **not encrypted**: do not commit this directory.
+during an `apply`. It holds the address of the hosts, the attributes of the
+resources and the SHA-256 sums of their contents. The last ten contents applied
+for each resource are saved beside it. `tofa show -json` shows it.
+
+All of it is encrypted with [age](https://age-encryption.org/). The key is in
+`tofa/key.txt` in the configuration directory of the user
+(`~/.config` on Linux), or in the file named by `TOFA_KEY_FILE`. The
+first `apply` creates it. **Keep a copy of the key: without it, the state cannot
+be read.** The file has the format of `age-keygen`. When it holds several keys,
+each one can read the state.
+
+A state that an older version saved in clear is encrypted by the next `apply`.
+
+### Secrets
+
+A variable with `sensitive = true` is never shown, nor is what is computed from
+it:
+
+```hcl
+variable "password" {
+  type      = string
+  sensitive = true
+}
+
+resource "file" "database" {
+  host       = host.web1
+  path       = "/etc/app/database.conf"
+  mode       = "0600"
+  content    = "password = ${var.password}\n"
+  privileged = true
+}
+```
+
+Give its value in the environment, as an option can be seen by the other users
+of the computer: `TOFA_VAR_password`. Only the content of a file can use a
+sensitive value. The plan then tells that the content changes, without a
+difference or a sum. The file on the machine is in clear: choose its `mode`.
 
 ## Development
 
