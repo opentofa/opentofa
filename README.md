@@ -39,3 +39,12 @@ make format         # apply gofmt and goimports
 
 golangci-lint is pinned in `tools/golangci-lint/go.mod` and built by
 `go tool` the first time it runs: there is nothing else to install.
+
+## Release archives
+
+```bash
+make snapshot   # dist/: one archive per platform and their SHA-256 sums
+```
+
+[GoReleaser](https://goreleaser.com/) builds what a release ships, for
+the current commit and without publishing anything.
