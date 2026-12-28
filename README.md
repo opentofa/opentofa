@@ -392,6 +392,11 @@ The directory must exist. A change unmounts the file system and mounts it
 again. When it cannot be mounted, `/etc/fstab` is put back as it was. Nothing
 is formatted.
 
+### Name of the machine
+
+`hostname` sets the name of the machine, given by `name`. It does not change
+`/etc/hosts`. A machine keeps its name when it is no longer declared.
+
 ### Kernel parameters
 
 `sysctl` sets a parameter of the kernel, now and when the machine starts:
