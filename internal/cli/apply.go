@@ -34,6 +34,7 @@ func apply(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if code != ExitOK {
 		return code
 	}
+	defer func() { _ = changes.Close() }()
 	if !changes.Empty() && !*confirmed && !confirm(stdin, stdout) {
 		_ = printTo(stdout, "Nothing was changed.\n")
 		return ExitError

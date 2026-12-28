@@ -106,12 +106,23 @@ func TestApplyFailures(t *testing.T) {
 	wantContains(t, stderr, "tofa: file.motd: ")
 }
 
+// fakeSSH puts a script in place of ssh.
+func fakeSSH(t *testing.T, script string) {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "ssh"), []byte("#!/bin/sh\n"+script+"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
 func TestPlanReportsErrors(t *testing.T) {
 	_, stderr := run(t, ExitError, "", "-chdir="+configure(t, "a = 1\n"), "plan")
 	wantContains(t, stderr, "main.hcl line 1")
+	fakeSSH(t, "echo no route >&2; exit 255")
 	remote := configure(t, "host \"web\" { address = \"a\" }\nresource \"file\" \"a\" {\n  host = host.web\n  path = \"/a\"\n  content = \"\"\n}\n")
 	_, stderr = run(t, ExitError, "", "-chdir="+remote, "plan")
-	wantContains(t, stderr, "is not the local machine")
+	wantContains(t, stderr, "cannot reach a: no route")
 	_, stderr = run(t, ExitUsage, "", "plan", "-auto-approve")
 	wantContains(t, stderr, "-auto-approve")
 }

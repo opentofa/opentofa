@@ -14,8 +14,10 @@ import (
 
 	"github.com/hashicorp/hcl/v2"
 
+	"github.com/opentofa/opentofa/internal/agent"
 	"github.com/opentofa/opentofa/internal/config"
 	"github.com/opentofa/opentofa/internal/state"
+	"github.com/opentofa/opentofa/internal/transport"
 )
 
 // lab is a configuration and the directory of the files it manages.
@@ -24,12 +26,27 @@ type lab struct {
 	configuration string
 	files         string
 	store         *state.Store
+	// remotes holds the root directory of each remote machine, by address.
+	remotes map[string]string
+}
+
+// connect returns a machine whose files are in the root directory of its
+// address, or the local one.
+func (l *lab) connect(host transport.Host) (transport.Machine, error) {
+	if host.Local {
+		return transport.Connector{}.Connect(host)
+	}
+	root, ok := l.remotes[host.Address]
+	if !ok {
+		return nil, errors.New("no route to host")
+	}
+	return &agent.Server{Root: root}, nil
 }
 
 func newLab(t *testing.T) *lab {
 	t.Helper()
 	dir := t.TempDir()
-	return &lab{T: t, configuration: dir, files: t.TempDir(), store: state.NewStore(dir)}
+	return &lab{T: t, configuration: dir, files: t.TempDir(), store: state.NewStore(dir), remotes: map[string]string{}}
 }
 
 func (l *lab) path(name string) string { return filepath.Join(l.files, name) }
@@ -55,7 +72,11 @@ func (l *lab) plan(resources ...string) (*Plan, hcl.Diagnostics) {
 	if diags.HasErrors() {
 		l.Fatal(diags)
 	}
-	return New(configuration, l.store)
+	plan, diags := New(configuration, l.store, l.connect)
+	if plan != nil {
+		l.Cleanup(func() { l.check(plan.Close()) })
+	}
+	return plan, diags
 }
 
 // want plans the resources and checks the actions, as "address: action".
@@ -188,7 +209,7 @@ func TestReplace(t *testing.T) {
 	l := newLab(t)
 	l.apply(l.want([]string{"file.a: create"}, l.file("a", "old", "one\n", "")))
 	plan := l.want([]string{"file.a: replace"}, l.file("a", "new", "one\n", ""))
-	l.wantShown(plan, l.path("old")+" will be deleted", l.path("new"))
+	l.wantShown(plan, l.path("old")+" on me will be deleted", l.path("new"))
 	l.apply(plan)
 	l.wantNoFile("old")
 	l.wantFile("new", "one\n")
@@ -282,7 +303,7 @@ func TestPlanErrors(t *testing.T) {
 	}{
 		{"same path", []string{l.file("a", "a", "", ""), l.file("b", "a", "", "")}, "file.a already manages"},
 		{"unknown value", []string{"variable \"v\" {}\n", strings.Replace(l.file("a", "a", "X", ""), `"X"`, "var.v", 1)}, "has no value"},
-		{"remote host", []string{remote}, "is not the local machine"},
+		{"remote host", []string{remote}, "cannot reach 10.0.0.1: no route to host"},
 		{"directory", []string{l.file("a", "dir", "", "")}, "not a regular file"},
 	}
 	for _, tt := range tests {

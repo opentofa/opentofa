@@ -65,7 +65,7 @@ func (c *Change) show(text *strings.Builder) {
 		showDifference(text, c.Actual, c.Desired)
 	case Replace:
 		if c.Previous != nil {
-			fmt.Fprintf(text, "  %s will be deleted\n", printable(c.Previous.Attributes[c.kind.Key()]))
+			fmt.Fprintf(text, "  %s on %s will be deleted\n", printable(c.Previous.Attributes[c.kind.Key()]), c.Recorded.Host)
 		}
 		if c.Actual != nil {
 			text.WriteString("  the new one already exists: it will be overwritten\n")

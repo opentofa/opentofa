@@ -7,19 +7,20 @@ import (
 	"fmt"
 
 	"github.com/hashicorp/hcl/v2"
-	"github.com/zclconf/go-cty/cty"
 
 	"github.com/opentofa/opentofa/internal/config"
 	"github.com/opentofa/opentofa/internal/resource"
+	"github.com/opentofa/opentofa/internal/transport"
 )
 
-// target is a resource of the configuration, ready to be compared. Its
-// object is nil when a value is not known.
+// target is a resource of the configuration, ready to be compared.
 type target struct {
-	declared   *config.Resource
-	kind       resource.Type
-	connection string
-	object     *resource.Object
+	declared *config.Resource
+	kind     resource.Type
+	host     transport.Host
+	object   *resource.Object
+	// known tells that every value is known.
+	known bool
 }
 
 // Check checks the resources of a configuration: their types, their
@@ -42,17 +43,17 @@ func targets(configuration *config.Config) ([]target, hcl.Diagnostics) {
 		}
 		kind, _ := resource.Lookup(declared.Type)
 		t := target{declared: declared, kind: kind, object: object}
-		if value := configuration.Hosts[declared.HostName].Value.GetAttr("connection"); value.IsKnown() && value.Type() == cty.String {
-			t.connection = value.AsString()
-		}
+		host, hostKnown := reach(configuration.Hosts[declared.HostName])
+		t.host = host
+		t.known = hostKnown && object != nil && declared.Privileged.IsKnown()
 		list = append(list, t)
-		if object == nil || t.connection == "" {
+		if object == nil {
 			continue
 		}
 		key := object.Attributes[kind.Key()]
-		machine := t.connection
-		if machine != config.ConnectionLocal {
-			machine = "host " + declared.HostName
+		machine := "host " + declared.HostName
+		if hostKnown {
+			machine = host.Endpoint()
 		}
 		id := claim(machine, declared.Type, key)
 		if other, ok := claims[id]; ok {
