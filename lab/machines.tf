@@ -32,7 +32,9 @@ resource "libvirt_pool" "lab" {
 }
 
 resource "libvirt_volume" "base" {
-  name = basename(var.image_path)
+  for_each = toset([for m in local.machines : m.distribution])
+
+  name = basename(var.images[each.key])
   pool = libvirt_pool.lab.name
 
   target = {
@@ -40,7 +42,7 @@ resource "libvirt_volume" "base" {
   }
 
   create = {
-    content = { url = var.image_path }
+    content = { url = var.images[each.key] }
   }
 }
 
@@ -56,14 +58,14 @@ resource "libvirt_volume" "root" {
   }
 
   backing_store = {
-    path   = libvirt_volume.base.path
+    path   = libvirt_volume.base[each.value.distribution].path
     format = { type = "qcow2" }
   }
 
   # Another base image or another seed means a new machine: cloud-init only
   # configures the first boot of a disk.
   lifecycle {
-    replace_triggered_by = [libvirt_volume.base, terraform_data.seed[each.key]]
+    replace_triggered_by = [terraform_data.image[each.key], terraform_data.seed[each.key]]
   }
 }
 
@@ -106,6 +108,12 @@ resource "libvirt_cloudinit_disk" "seed" {
       }
     }
   })
+}
+
+resource "terraform_data" "image" {
+  for_each = local.machines
+
+  input = basename(var.images[each.value.distribution])
 }
 
 resource "terraform_data" "seed" {

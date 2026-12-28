@@ -22,10 +22,16 @@ LAB_DIR=${LAB_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/tofa-lab}
 LAB_CACHE=${LAB_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/tofa-lab}
 
 # Pinned Debian 13 cloud image, checked before it is used.
-IMAGE_BUILD=20261217-2695
-IMAGE_SHA512=95353a3ba8480eb3560ccbb6cff82738d9d0fb066cc30fff9ce8d6978468f8cb82d5b935b8f150d3f481f33dba62be6b2236e7a79111e33569762269867a2e42
-IMAGE=debian-13-genericcloud-amd64-$IMAGE_BUILD.qcow2
-IMAGE_URL=https://cloud.debian.org/images/cloud/trixie/$IMAGE_BUILD/$IMAGE
+declare -A IMAGE_URLS=(
+  [arch]=https://geo.mirror.pkgbuild.com/images/v20261215.640028/Arch-Linux-x86_64-cloudimg-20261215.640028.qcow2
+  [centos]=https://cloud.centos.org/centos/10-stream/x86_64/images/CentOS-Stream-GenericCloud-x86_64-10-20260728.1.x86_64.qcow2
+  [debian]=https://cloud.debian.org/images/cloud/trixie/20261217-2695/debian-13-genericcloud-amd64-20261217-2695.qcow2
+)
+declare -A IMAGE_SUMS=(
+  [arch]=sha256:3de1de012f79d1a1f7b06be245563f37074f02502361016419e3dcb35e64cb29
+  [centos]=sha256:c98bf5b4ebad99dda83a07d184102ee9f16aa051c9ffb7eb4cc2347b2e1b1e8b
+  [debian]=sha512:95353a3ba8480eb3560ccbb6cff82738d9d0fb066cc30fff9ce8d6978468f8cb82d5b935b8f150d3f481f33dba62be6b2236e7a79111e33569762269867a2e42
+)
 
 STATE=$LAB_DIR/terraform.tfstate
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -44,13 +50,22 @@ require() {
 
 on_libvirt() { virsh --connect "$LIBVIRT_URI" "$@"; }
 
+# image_paths prints the path of the image of each distribution, as JSON.
+image_paths() {
+  local name
+  for name in "${!IMAGE_URLS[@]}"; do
+    jq -n --arg name "$name" --arg path "$LAB_CACHE/${IMAGE_URLS[$name]##*/}" '{($name): $path}'
+  done | jq -s add
+}
+
 run_tofu() {
-  local host_key
+  local host_key images
+  images=$(image_paths)
   host_key=$(jq -n --rawfile private "$LAB_DIR/host_ed25519" --rawfile public "$LAB_DIR/host_ed25519.pub" \
     '{private: $private, public: $public}')
   tofu -chdir="$here" init -input=false -reconfigure -backend-config="path=$STATE" >/dev/null
   TF_VAR_libvirt_uri=$LIBVIRT_URI \
-    TF_VAR_image_path=$LAB_CACHE/$IMAGE \
+    TF_VAR_images=$images \
     TF_VAR_ssh_public_key=$(cat "$LAB_DIR/id_ed25519.pub") \
     TF_VAR_ssh_host_key=$host_key \
     tofu -chdir="$here" "$1" -input=false -auto-approve
@@ -90,22 +105,25 @@ create_key() {
 }
 
 fetch_image() {
-  [ ! -f "$LAB_CACHE/$IMAGE" ] || return 0
-  echo "lab: downloading $IMAGE"
+  local url=${IMAGE_URLS[$1]} sum=${IMAGE_SUMS[$1]}
+  local file=$LAB_CACHE/${url##*/}
+  [ ! -f "$file" ] || return 0
+  echo "lab: downloading ${url##*/}"
   mkdir -p "$LAB_CACHE"
-  curl --fail --location --silent --show-error --output "$LAB_CACHE/$IMAGE.part" "$IMAGE_URL"
-  echo "$IMAGE_SHA512  $LAB_CACHE/$IMAGE.part" | sha512sum --check --quiet --strict \
-    || die "the checksum of $IMAGE does not match"
-  mv "$LAB_CACHE/$IMAGE.part" "$LAB_CACHE/$IMAGE"
+  curl --fail --location --silent --show-error --output "$file.part" "$url"
+  echo "${sum#*:}  $file.part" | "${sum%%:*}sum" --check --quiet --strict \
+    || die "the checksum of ${url##*/} does not match"
+  mv "$file.part" "$file"
 }
 
 up() {
-  require curl jq sha512sum ssh ssh-keygen tofu virsh
+  require curl jq sha256sum sha512sum ssh ssh-keygen tofu virsh
   mkdir -p "$LAB_DIR"
   chmod 0700 "$LAB_DIR"
   create_key id_ed25519
   create_key host_ed25519
-  fetch_image
+  local image
+  for image in "${!IMAGE_URLS[@]}"; do fetch_image "$image"; done
 
   # The network does not start with the host.
   if on_libvirt net-list --inactive --name | grep -x tofa-lab >/dev/null; then
@@ -113,7 +131,8 @@ up() {
   fi
   run_tofu apply
 
-  local name domain address deadline=$((SECONDS + 180))
+  # The first start of Arch waits for the time, then makes the keys of pacman.
+  local name domain address deadline=$((SECONDS + 300))
   while read -r name domain address; do
     echo "$address $(cat "$LAB_DIR/host_ed25519.pub")"
   done < <(machines) >"$LAB_DIR/known_hosts"

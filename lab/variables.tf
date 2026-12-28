@@ -6,9 +6,9 @@ variable "libvirt_uri" {
   type        = string
 }
 
-variable "image_path" {
-  description = "Local path of the Debian cloud image the machines boot from."
-  type        = string
+variable "images" {
+  description = "Local paths of the cloud images the machines boot from, by distribution."
+  type        = map(string)
 }
 
 variable "ssh_public_key" {
@@ -38,15 +38,18 @@ variable "nameservers" {
 }
 
 variable "machines" {
-  description = "Machines of the lab: short name to host number in the network and size."
+  description = "Machines of the lab: short name to host number in the network, distribution and size."
   type = map(object({
-    host       = number
-    vcpu       = optional(number, 2)
-    memory_mib = optional(number, 1024)
-    disk_gib   = optional(number, 10)
+    host         = number
+    distribution = optional(string, "debian")
+    vcpu         = optional(number, 2)
+    memory_mib   = optional(number, 1024)
+    disk_gib     = optional(number, 10)
   }))
   default = {
-    node1 = { host = 11 }
-    node2 = { host = 12 }
+    node1  = { host = 11 }
+    node2  = { host = 12 }
+    centos = { host = 13, distribution = "centos", memory_mib = 1536 }
+    arch   = { host = 14, distribution = "arch" }
   }
 }
