@@ -28,6 +28,8 @@ Commands, on the configuration of the working directory:
   plan       show the changes to make, without making them
   apply      show the changes, ask for a confirmation and make them
   destroy    remove all that is managed, once confirmed
+  state rm   given the ADDRESS of a resource or of a host, stop managing it
+             without reaching the machine
 
 Command options:
   -var NAME=VALUE   give a value to a variable; can be repeated
@@ -66,6 +68,8 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return apply(flags.Args()[1:], stdin, stdout, stderr)
 	case !*showVersion && flags.Arg(0) == "destroy":
 		return destroy(flags.Args()[1:], stdin, stdout, stderr)
+	case !*showVersion && flags.Arg(0) == "state":
+		return changeState(flags.Args()[1:], stdout, stderr)
 	case flags.NArg() > 0:
 		return usageError(stderr, fmt.Sprintf("unexpected argument %q", flags.Arg(0)))
 	case *showVersion:
