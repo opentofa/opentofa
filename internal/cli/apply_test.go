@@ -12,8 +12,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/opentofa/opentofa/internal/state"
 )
 
 // run runs a command and checks its exit code; it returns its outputs.
@@ -93,7 +91,11 @@ func TestApplyWithoutAsking(t *testing.T) {
 
 func TestApplyFailures(t *testing.T) {
 	dir, path := managed(t)
-	unlock, err := state.NewStore(dir).Lock()
+	saved, _, err := store(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unlock, err := saved.Lock()
 	if err != nil {
 		t.Fatal(err)
 	}

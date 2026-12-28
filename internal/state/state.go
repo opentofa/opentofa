@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -21,8 +22,10 @@ const Directory = ".tofa"
 
 const (
 	format   = 1
-	fileName = "state.json"
-	lockName = "lock"
+	fileName = "state.age"
+	// clearName is the state of the versions that did not encrypt it.
+	clearName = "state.json"
+	lockName  = "lock"
 )
 
 // ErrLocked reports that another process is changing the state.
@@ -34,6 +37,8 @@ type State struct {
 	Format int `json:"format"`
 	// Serial grows each time the state is written.
 	Serial int `json:"serial"`
+	// Salt makes the names of the contents tell nothing about them.
+	Salt []byte `json:"salt,omitempty"`
 	// Resources holds the managed resources by address.
 	Resources map[string]*Resource `json:"resources"`
 }
@@ -63,15 +68,26 @@ type Version struct {
 	AppliedAt time.Time `json:"applied_at"`
 }
 
-// Store reads and writes the state in a directory.
+// Store reads and writes the state in a directory, encrypted.
 type Store struct {
-	dir string
+	// KeyCreated tells that there was no key and that one was made.
+	KeyCreated bool
+
+	dir     string
+	keyFile string
+	// mutex protects the keys: several contents are read at the same time.
+	mutex sync.Mutex
+	keys  *keys
+	salt  []byte
+	// clear tells that the state found was not encrypted.
+	clear bool
 }
 
 // NewStore returns the store of the configuration of a directory. Nothing is
-// created before the first lock.
-func NewStore(configuration string) *Store {
-	return &Store{dir: filepath.Join(configuration, Directory)}
+// created before the first lock. The key file is created when something is
+// saved for the first time.
+func NewStore(configuration, keyFile string) *Store {
+	return &Store{dir: filepath.Join(configuration, Directory), keyFile: keyFile}
 }
 
 // Lock keeps other processes from changing the state until the returned
@@ -97,7 +113,12 @@ func (s *Store) Lock() (unlock func() error, err error) {
 // Read returns the state, empty when nothing was applied yet.
 func (s *Store) Read() (*State, error) {
 	path := filepath.Join(s.dir, fileName)
-	text, err := os.ReadFile(path)
+	text, err := s.decrypt(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		path = filepath.Join(s.dir, clearName)
+		text, err = os.ReadFile(path)
+		s.clear = err == nil
+	}
 	if errors.Is(err, fs.ErrNotExist) {
 		return &State{Format: format, Resources: map[string]*Resource{}}, nil
 	}
@@ -114,17 +135,37 @@ func (s *Store) Read() (*State, error) {
 	if state.Resources == nil {
 		state.Resources = map[string]*Resource{}
 	}
+	s.salt = state.Salt
 	return state, nil
 }
 
 // Write saves the state. The store must be locked.
 func (s *Store) Write(state *State) error {
-	state.Serial++
-	text, err := json.MarshalIndent(state, "", "  ")
+	if err := s.encryptContents(state); err != nil {
+		return err
+	}
+	salt, err := s.contentSalt()
 	if err != nil {
 		return err
 	}
-	return writeFile(filepath.Join(s.dir, fileName), append(text, '\n'))
+	state.Salt = salt
+	state.Serial++
+	text, err := json.Marshal(state)
+	if err != nil {
+		return err
+	}
+	encrypted, err := s.encrypt(text)
+	if err != nil {
+		return err
+	}
+	if err := writeFile(filepath.Join(s.dir, fileName), encrypted); err != nil {
+		return err
+	}
+	if err := os.Remove(filepath.Join(s.dir, clearName)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	s.clear = false
+	return nil
 }
 
 // writeFile replaces a file at once, so that an interruption leaves the old

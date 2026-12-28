@@ -14,7 +14,7 @@ import (
 )
 
 func TestContent(t *testing.T) {
-	store := NewStore(t.TempDir())
+	store := newStore(t.TempDir())
 	for _, want := range []string{"", "hello\n", strings.Repeat("a line\n", 1000), "\x00\xff"} {
 		digest, err := store.PutContent([]byte(want))
 		if err != nil {
@@ -38,10 +38,12 @@ func TestContent(t *testing.T) {
 }
 
 func TestContentReportsDamage(t *testing.T) {
-	store := NewStore(t.TempDir())
+	store := newStore(t.TempDir())
 	a, errA := store.PutContent([]byte("a"))
 	b, errB := store.PutContent([]byte("b"))
-	if err := errors.Join(errA, errB, os.Rename(store.contentPath(a), store.contentPath(b))); err != nil {
+	pathA, errPathA := store.contentPath(a)
+	pathB, errPathB := store.contentPath(b)
+	if err := errors.Join(errA, errB, errPathA, errPathB, os.Rename(pathA, pathB)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.Content(b); err == nil || !strings.Contains(err.Error(), "is damaged") {
@@ -65,7 +67,7 @@ func TestRecordKeepsLastVersions(t *testing.T) {
 }
 
 func TestPrune(t *testing.T) {
-	store := NewStore(t.TempDir())
+	store := newStore(t.TempDir())
 	if err := store.Prune(&State{}); err != nil {
 		t.Fatal(err)
 	}

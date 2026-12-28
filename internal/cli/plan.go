@@ -23,7 +23,11 @@ func showPlan(args []string, stdout, stderr io.Writer) int {
 		return code
 	}
 	from.sshConfig = *sshConfig
-	changes, code := makePlan(plan.New, from, state.NewStore(from.dir), stdout, stderr)
+	saved, _, err := store(from.dir)
+	if err != nil {
+		return failure(stderr, err)
+	}
+	changes, code := makePlan(plan.New, from, saved, stdout, stderr)
 	if code != ExitOK {
 		return code
 	}

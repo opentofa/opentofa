@@ -13,6 +13,9 @@ import (
 	"time"
 )
 
+// newStore returns a store whose key is next to the configuration.
+func newStore(dir string) *Store { return NewStore(dir, filepath.Join(dir, "key.txt")) }
+
 func lock(t *testing.T, store *Store) func() error {
 	t.Helper()
 	unlock, err := store.Lock()
@@ -24,7 +27,7 @@ func lock(t *testing.T, store *Store) func() error {
 
 func TestReadWithoutState(t *testing.T) {
 	dir := t.TempDir()
-	state, err := NewStore(dir).Read()
+	state, err := newStore(dir).Read()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +40,7 @@ func TestReadWithoutState(t *testing.T) {
 }
 
 func TestWriteThenRead(t *testing.T) {
-	store := NewStore(t.TempDir())
+	store := newStore(t.TempDir())
 	want, err := store.Read()
 	if err != nil {
 		t.Fatal(err)
@@ -77,14 +80,14 @@ func TestWriteThenRead(t *testing.T) {
 
 func TestLock(t *testing.T) {
 	dir := t.TempDir()
-	unlock := lock(t, NewStore(dir))
-	if _, err := NewStore(dir).Lock(); !errors.Is(err, ErrLocked) {
+	unlock := lock(t, newStore(dir))
+	if _, err := newStore(dir).Lock(); !errors.Is(err, ErrLocked) {
 		t.Errorf("got %v, want %v", err, ErrLocked)
 	}
 	if err := unlock(); err != nil {
 		t.Fatal(err)
 	}
-	if err := lock(t, NewStore(dir))(); err != nil {
+	if err := lock(t, newStore(dir))(); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -96,11 +99,11 @@ func TestReadRefusesBadState(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			store := NewStore(t.TempDir())
+			store := newStore(t.TempDir())
 			if err := lock(t, store)(); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(filepath.Join(store.dir, fileName), []byte(tt.text), 0o600); err != nil {
+			if err := os.WriteFile(filepath.Join(store.dir, clearName), []byte(tt.text), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := store.Read(); err == nil || !strings.Contains(err.Error(), tt.want) {

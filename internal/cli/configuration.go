@@ -5,12 +5,16 @@ package cli
 
 import (
 	"errors"
+	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/hashicorp/hcl/v2"
 
 	"github.com/opentofa/opentofa/internal/config"
+	"github.com/opentofa/opentofa/internal/state"
 )
 
 // source is the configuration a command works on.
@@ -73,6 +77,28 @@ func addSource(flags *flagSet, from *source) {
 
 // addSSHConfig adds the option of the commands that reach the hosts.
 func addSSHConfig(flags *flagSet) *string { return flags.String("ssh-config") }
+
+// store returns the store of the state of a configuration, and the file of its
+// key.
+func store(dir string) (*state.Store, string, error) {
+	key := os.Getenv("TOFA_KEY_FILE")
+	if key == "" {
+		home, err := os.UserConfigDir()
+		if err != nil {
+			return nil, "", err
+		}
+		key = filepath.Join(home, "tofa", "key.txt")
+	}
+	return state.NewStore(dir, key), key, nil
+}
+
+// warnNewKey tells that the key of the states was created: losing it loses
+// them.
+func warnNewKey(stderr io.Writer, saved *state.Store, key string) {
+	if saved.KeyCreated {
+		_, _ = fmt.Fprintf(stderr, "The state is encrypted with a new key, %s.\nKeep a copy of it: without it, the state cannot be read.\n", key)
+	}
+}
 
 // report writes the diagnostics with the source they point to, and returns
 // the exit code.

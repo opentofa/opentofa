@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/opentofa/opentofa/internal/plan"
-	"github.com/opentofa/opentofa/internal/state"
 )
 
 // apply makes the machines match the configuration.
@@ -35,14 +34,18 @@ func change(command string, planned planner, args []string, stdin io.Reader, std
 	from.sshConfig = *sshConfig
 
 	// Nobody else changes the state between the plan and its end.
-	store := state.NewStore(from.dir)
-	unlock, err := store.Lock()
+	saved, key, err := store(from.dir)
 	if err != nil {
 		return failure(stderr, err)
 	}
+	unlock, err := saved.Lock()
+	if err != nil {
+		return failure(stderr, err)
+	}
+	defer func() { warnNewKey(stderr, saved, key) }()
 	defer func() { _ = unlock() }()
 
-	changes, code := makePlan(planned, from, store, stdout, stderr)
+	changes, code := makePlan(planned, from, saved, stdout, stderr)
 	if code != ExitOK {
 		return code
 	}

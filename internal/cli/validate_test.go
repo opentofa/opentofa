@@ -11,6 +11,20 @@ import (
 	"testing"
 )
 
+// TestMain keeps the tests away from the key of the user.
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "tofa-cli-*")
+	if err != nil {
+		panic(err)
+	}
+	if err := os.Setenv("TOFA_KEY_FILE", filepath.Join(dir, "key.txt")); err != nil {
+		panic(err)
+	}
+	code := m.Run()
+	_ = os.RemoveAll(dir)
+	os.Exit(code)
+}
+
 // configure writes a configuration in a directory and returns its path.
 func configure(t *testing.T, text string) string {
 	t.Helper()

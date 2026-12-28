@@ -30,7 +30,11 @@ func removeState(args []string, stdout, stderr io.Writer) int {
 	if code, ok := parseArguments(flags, args, 1, 1, "state rm needs the address of a resource, such as file.motd, or a host, such as host.web1", stdout, stderr); !ok {
 		return code
 	}
-	forgotten, err := forgetIn(state.NewStore("."), flags.Arg(0))
+	saved, _, err := store(".")
+	if err != nil {
+		return failure(stderr, err)
+	}
+	forgotten, err := forgetIn(saved, flags.Arg(0))
 	if err != nil {
 		return failure(stderr, err)
 	}

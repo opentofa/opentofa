@@ -51,7 +51,7 @@ func (l *lab) connect(host transport.Host) (transport.Machine, error) {
 func newLab(t *testing.T) *lab {
 	t.Helper()
 	dir := t.TempDir()
-	return &lab{T: t, configuration: dir, files: t.TempDir(), store: state.NewStore(dir), remotes: map[string]string{}}
+	return &lab{T: t, configuration: dir, files: t.TempDir(), store: state.NewStore(dir, filepath.Join(dir, "key.txt")), remotes: map[string]string{}}
 }
 
 func (l *lab) path(name string) string { return filepath.Join(l.files, name) }
