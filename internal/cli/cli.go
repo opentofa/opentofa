@@ -20,6 +20,10 @@ const (
 )
 
 const usage = `Usage: tofa [options]
+       tofa validate [PATH]
+
+Commands:
+  validate   check the configuration of PATH, the working directory by default
 
 Options:
   -help     show this help
@@ -32,18 +36,20 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	flags := newFlags("tofa")
 	showVersion := flags.Bool("version", false)
 
-	err := flags.parse(args)
+	err := flags.parseGlobal(args)
 	switch {
 	case errors.Is(err, errHelp):
 		return printTo(stdout, usage)
 	case err != nil:
 		return usageError(stderr, err.Error())
+	case !*showVersion && flags.Arg(0) == "validate":
+		return validate(flags.Args()[1:], stdout, stderr)
 	case flags.NArg() > 0:
 		return usageError(stderr, fmt.Sprintf("unexpected argument %q", flags.Arg(0)))
 	case *showVersion:
 		return printTo(stdout, "tofa "+version.Version+"\n")
 	default:
-		return usageError(stderr, "an option is required")
+		return usageError(stderr, "a command or an option is required")
 	}
 }
 
