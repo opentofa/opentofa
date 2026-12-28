@@ -159,7 +159,7 @@ func (p place) do(request agent.Request) (*resource.Object, error) {
 	request.Type = p.typeName
 	request.Privileged = p.privileged
 	object, err := p.machine.Do(request)
-	if err != nil && !p.privileged && strings.Contains(err.Error(), "permission denied") {
+	if err != nil && !p.privileged && (strings.Contains(err.Error(), "permission denied") || strings.Contains(err.Error(), "operation not permitted")) {
 		return nil, fmt.Errorf("%w (privileged = true manages it as root)", err)
 	}
 	return object, err
