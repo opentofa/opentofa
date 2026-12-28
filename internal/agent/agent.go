@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 
 	"github.com/opentofa/opentofa/internal/resource"
 	"github.com/opentofa/opentofa/internal/version"
@@ -23,6 +24,8 @@ const (
 	Read   Operation = "read"
 	Write  Operation = "write"
 	Delete Operation = "delete"
+	// Prune removes what came with deleted objects and that nothing needs.
+	Prune Operation = "prune"
 	// Run does an action, whose arguments are the attributes of the object.
 	Run Operation = "run"
 )
@@ -35,13 +38,17 @@ type Request struct {
 	Key string `json:"key,omitempty"`
 	// Object is the object to write.
 	Object *resource.Object `json:"object,omitempty"`
+	// Brought holds the names of what came with the object to read, or of what
+	// to prune.
+	Brought []string `json:"brought,omitempty"`
 	// Privileged asks for the operation to be done as root.
 	Privileged bool `json:"privileged,omitempty"`
 }
 
 // Response is the result of a request.
 type Response struct {
-	// Object is the object that was read, nil when it is absent.
+	// Object is the object that was read, nil when it is absent. After a write
+	// or a prune, it only tells what came with the object or what is left.
 	Object *resource.Object `json:"object,omitempty"`
 	Error  string           `json:"error,omitempty"`
 }
@@ -61,18 +68,51 @@ func Execute(root string, request Request) (*resource.Object, error) {
 	if !ok {
 		return nil, fmt.Errorf("unknown resource type %q", request.Type)
 	}
+	bringer, brings := kind.(resource.Bringer)
 	switch request.Operation {
 	case Read:
+		if brings {
+			return bringer.ReadWith(root, request.Key, request.Brought)
+		}
 		return kind.Read(root, request.Key)
 	case Write:
 		if request.Object == nil {
 			return nil, errors.New("nothing to write")
 		}
+		if brings {
+			return writeAndCompare(root, bringer, request.Object)
+		}
 		return nil, kind.Write(root, request.Object)
 	case Delete:
 		return nil, kind.Delete(root, request.Key)
+	case Prune:
+		if !brings {
+			return nil, fmt.Errorf("nothing comes with a %s", request.Type)
+		}
+		left, err := bringer.Prune(root, request.Brought)
+		return &resource.Object{Brought: left}, err
 	}
 	return nil, fmt.Errorf("unknown operation %q", request.Operation)
+}
+
+// writeAndCompare writes an object and returns what came with it.
+func writeAndCompare(root string, kind resource.Bringer, object *resource.Object) (*resource.Object, error) {
+	before, err := kind.Installed(root)
+	if err != nil {
+		return nil, err
+	}
+	if err := kind.Write(root, object); err != nil {
+		return nil, err
+	}
+	brought, err := kind.Installed(root)
+	if err != nil {
+		return nil, err
+	}
+	maps.DeleteFunc(brought, func(name, _ string) bool {
+		_, there := before[name]
+		return there || name == object.Attributes[kind.Key()]
+	})
+	return &resource.Object{Brought: brought}, nil
 }
 
 func run(root string, request Request) error {
