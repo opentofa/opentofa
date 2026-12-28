@@ -4,6 +4,8 @@
 package config
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/zclconf/go-cty/cty"
@@ -71,6 +73,46 @@ func TestDecodeVariableErrors(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			_, diags := load(t, map[string]string{"main.hcl": tt.text})
 			wantError(t, diags, tt.want, tt.line)
+		})
+	}
+}
+
+func TestInputs(t *testing.T) {
+	const text = `
+variable "name" { default = "old" }
+variable "port" { type = number }
+variable "site" { type = object({ name = string, tls = optional(bool, true) }) }
+locals { all = [var.name, var.port, var.site.tls] }
+`
+	tests := []struct {
+		name   string
+		inputs map[string]string
+		want   string
+	}{
+		{"valid", map[string]string{"name": "42", "port": "80", "site": `{ name = "www" }`}, ""},
+		{"unknown variable", map[string]string{"nam": "x"}, "var.nam, which is not declared"},
+		{"wrong type", map[string]string{"port": `"ssh"`}, "a number is required"},
+		{"not an expression", map[string]string{"port": "8 0"}, "Extra characters"},
+		{"reference", map[string]string{"port": "local.port"}, "Variables not allowed"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "main.hcl"), []byte(text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			config, diags := Load(dir, tt.inputs)
+			if tt.want != "" {
+				wantError(t, diags, tt.want, 0)
+				return
+			}
+			if diags.HasErrors() {
+				t.Fatal(diags)
+			}
+			want := cty.TupleVal([]cty.Value{cty.StringVal("42"), cty.NumberIntVal(80), cty.True})
+			if got := config.Locals["all"].Value; !got.RawEquals(want) {
+				t.Errorf("got %#v, want %#v", got, want)
+			}
 		})
 	}
 }
