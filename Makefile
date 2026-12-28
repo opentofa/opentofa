@@ -37,7 +37,7 @@ lint: ## Analyse the sources with golangci-lint and check that go.mod is tidy.
 snapshot: ## Build the release archives of every platform into dist/.
 	$(GORELEASER) release --snapshot --clean
 
-lab-up: ## Create or start the libvirt lab and wait for its machines.
+lab-up: prepare ## Create or start the libvirt lab and wait for its machines.
 	lab/lab.sh up
 
 lab-down: ## Stop the machines of the lab and keep their disks.
@@ -46,5 +46,5 @@ lab-down: ## Stop the machines of the lab and keep their disks.
 lab-status: ## Show the machines of the lab, their address and SSH access.
 	lab/lab.sh status
 
-lab-destroy: ## Delete the machines of the lab, their disks and network.
+lab-destroy: prepare ## Delete the machines of the lab, their disks and network.
 	lab/lab.sh destroy
