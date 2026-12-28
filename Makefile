@@ -6,7 +6,7 @@ GO ?= go
 GOLANGCI_LINT = $(GO) tool -modfile=tools/golangci-lint/go.mod golangci-lint
 GORELEASER = $(GO) tool -modfile=tools/goreleaser/go.mod goreleaser
 
-.PHONY: help build test format format-check lint snapshot
+.PHONY: help build test format format-check lint snapshot lab-up lab-down lab-status lab-destroy
 .DEFAULT_GOAL := help
 
 help: ## Show the targets.
@@ -30,3 +30,15 @@ lint: ## Analyse the sources with golangci-lint and check that go.mod is tidy.
 
 snapshot: ## Build the release archives of every platform into dist/.
 	$(GORELEASER) release --snapshot --clean
+
+lab-up: ## Create or start the libvirt lab and wait for its machines.
+	lab/lab.sh up
+
+lab-down: ## Stop the machines of the lab and keep their disks.
+	lab/lab.sh down
+
+lab-status: ## Show the machines of the lab, their address and SSH access.
+	lab/lab.sh status
+
+lab-destroy: ## Delete the machines of the lab, their disks and network.
+	lab/lab.sh destroy
