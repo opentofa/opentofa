@@ -54,6 +54,10 @@ func Load(dir string) (*Config, hcl.Diagnostics) {
 	for _, path := range paths {
 		diags = append(diags, config.decode(config.Files[path].Body)...)
 	}
+	if diags.HasErrors() {
+		return config, diags
+	}
+	diags = append(diags, config.resolve()...)
 	return config, diags
 }
 

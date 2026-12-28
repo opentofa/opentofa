@@ -8,13 +8,16 @@ import (
 
 	"github.com/hashicorp/hcl/v2"
 	"github.com/hashicorp/hcl/v2/hclsyntax"
+	"github.com/zclconf/go-cty/cty"
 )
 
 // Host is a machine the resources are applied to.
 type Host struct {
 	Name       string
 	Attributes hcl.Attributes
-	Range      hcl.Range
+	// Value is an object with every argument, null when it is not set.
+	Value cty.Value
+	Range hcl.Range
 }
 
 // Address is the name of the host in a reference.
@@ -31,7 +34,9 @@ type Resource struct {
 	DependsOn hcl.Expression
 	// Attributes are the arguments specific to the type of the resource.
 	Attributes hcl.Attributes
-	Range      hcl.Range
+	// Value is an object with the attributes.
+	Value cty.Value
+	Range hcl.Range
 }
 
 // Address is the name of the resource in a reference.

@@ -1,0 +1,277 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Chris <goabonga@pm.me>
+
+package config
+
+import (
+	"errors"
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/hashicorp/hcl/v2"
+	"github.com/zclconf/go-cty/cty"
+
+	"github.com/opentofa/opentofa/internal/graph"
+)
+
+// node is a declaration that references can name.
+type node struct {
+	declared hcl.Range
+	// expressions are evaluated to get the value of the declaration.
+	expressions []hcl.Expression
+	// links name other declarations without using their value.
+	links []hcl.Traversal
+	// evaluate computes the value once every reference has one.
+	evaluate func(values) (cty.Value, hcl.Diagnostics)
+}
+
+// resolve checks the references between the declarations and computes their
+// values, each one after those it refers to.
+func (c *Config) resolve() hcl.Diagnostics {
+	nodes, diags := c.nodes()
+	dependencies := graph.New()
+	for _, address := range slices.Sorted(maps.Keys(nodes)) {
+		references := slices.Clone(nodes[address].links)
+		for _, expr := range nodes[address].expressions {
+			references = append(references, expr.Variables()...)
+		}
+		dependencies.Add(address)
+		for _, reference := range references {
+			target, ok := target(reference)
+			if !ok {
+				diags = append(diags, invalidReference(reference.SourceRange()))
+				continue
+			}
+			if _, ok := nodes[target]; !ok {
+				diags = append(diags, &hcl.Diagnostic{
+					Severity: hcl.DiagError,
+					Summary:  "Unknown reference",
+					Detail:   target + " is not declared.",
+					Subject:  reference.SourceRange().Ptr(),
+				})
+				continue
+			}
+			dependencies.Add(address, target)
+		}
+	}
+	if diags.HasErrors() {
+		return diags
+	}
+
+	order, err := dependencies.Order()
+	if err != nil {
+		var cycle *graph.CycleError
+		if !errors.As(err, &cycle) {
+			panic(err) // Order returns no other error.
+		}
+		return append(diags, &hcl.Diagnostic{
+			Severity: hcl.DiagError,
+			Summary:  "Dependency cycle",
+			Detail:   strings.Join(append(cycle.Nodes, cycle.Nodes[0]), " -> ") + ".",
+			Subject:  nodes[cycle.Nodes[0]].declared.Ptr(),
+		})
+	}
+	known := values{}
+	for _, address := range order {
+		value, valueDiags := nodes[address].evaluate(known)
+		diags = append(diags, valueDiags...)
+		known[address] = value
+	}
+	return diags
+}
+
+func (c *Config) nodes() (map[string]node, hcl.Diagnostics) {
+	var diags hcl.Diagnostics
+	nodes := map[string]node{}
+	for _, variable := range c.Variables {
+		nodes[variable.Address()] = node{declared: variable.Range, evaluate: variable.evaluate}
+	}
+	for _, local := range c.Locals {
+		nodes[local.Address()] = node{
+			declared:    local.Range,
+			expressions: []hcl.Expression{local.Expr},
+			evaluate:    local.evaluate,
+		}
+	}
+	for _, host := range c.Hosts {
+		nodes[host.Address()] = node{
+			declared:    host.Range,
+			expressions: expressions(host.Attributes),
+			evaluate:    host.evaluate,
+		}
+	}
+	for _, address := range slices.Sorted(maps.Keys(c.Resources)) {
+		resource := c.Resources[address]
+		links, linkDiags := resource.links()
+		diags = append(diags, linkDiags...)
+		nodes[resource.Address()] = node{
+			declared:    resource.Range,
+			expressions: expressions(resource.Attributes),
+			links:       links,
+			evaluate:    resource.evaluate,
+		}
+	}
+	return nodes, diags
+}
+
+func (v *Variable) evaluate(values) (cty.Value, hcl.Diagnostics) {
+	if v.Default == cty.NilVal {
+		return cty.UnknownVal(v.Type), nil
+	}
+	return v.Default, nil
+}
+
+func (l *Local) evaluate(known values) (cty.Value, hcl.Diagnostics) {
+	var diags hcl.Diagnostics
+	l.Value, diags = known.of(l.Expr)
+	return l.Value, diags
+}
+
+func (h *Host) evaluate(known values) (cty.Value, hcl.Diagnostics) {
+	var diags hcl.Diagnostics
+	attributes := map[string]cty.Value{
+		"address": cty.NullVal(cty.String),
+		"user":    cty.NullVal(cty.String),
+		"port":    cty.NullVal(cty.Number),
+	}
+	for _, name := range slices.Sorted(maps.Keys(h.Attributes)) {
+		expr := h.Attributes[name].Expr
+		value, valueDiags := known.of(expr)
+		if !valueDiags.HasErrors() {
+			value, valueDiags = convertTo(value, attributes[name].Type(), expr)
+		}
+		if !valueDiags.HasErrors() {
+			valueDiags = checkHost(name, value, expr)
+		}
+		diags = append(diags, valueDiags...)
+		attributes[name] = value
+	}
+	h.Value = cty.ObjectVal(attributes)
+	return h.Value, diags
+}
+
+// checkHost checks the value of an argument of a host, already of its type.
+func checkHost(name string, value cty.Value, expr hcl.Expression) hcl.Diagnostics {
+	if !value.IsKnown() {
+		return nil
+	}
+	var problem string
+	switch {
+	case name == "address" && (value.IsNull() || value.AsString() == ""):
+		problem = "The address of a host cannot be empty."
+	case name == "port" && !value.IsNull():
+		port := value.AsBigFloat()
+		if number, _ := port.Int64(); !port.IsInt() || number < 1 || number > 65535 {
+			problem = "A port is a whole number from 1 to 65535."
+		}
+	}
+	if problem == "" {
+		return nil
+	}
+	return hcl.Diagnostics{{
+		Severity: hcl.DiagError,
+		Summary:  "Invalid value",
+		Detail:   problem,
+		Subject:  expr.Range().Ptr(),
+	}}
+}
+
+func (r *Resource) evaluate(known values) (cty.Value, hcl.Diagnostics) {
+	var diags hcl.Diagnostics
+	attributes := map[string]cty.Value{}
+	for _, name := range slices.Sorted(maps.Keys(r.Attributes)) {
+		value, valueDiags := known.of(r.Attributes[name].Expr)
+		diags = append(diags, valueDiags...)
+		attributes[name] = value
+	}
+	r.Value = cty.ObjectVal(attributes)
+	return r.Value, diags
+}
+
+// links returns the host of the resource and the resources of depends_on.
+func (r *Resource) links() ([]hcl.Traversal, hcl.Diagnostics) {
+	host, hostDiags := hcl.AbsTraversalForExpr(r.Host)
+	if hostDiags.HasErrors() || len(host) != 2 || host.RootName() != "host" {
+		return nil, hcl.Diagnostics{{
+			Severity: hcl.DiagError,
+			Summary:  "Invalid host",
+			Detail:   "The host of a resource is a reference to a host, such as host.web1.",
+			Subject:  r.Host.Range().Ptr(),
+		}}
+	}
+	links := []hcl.Traversal{host}
+	if r.DependsOn == nil {
+		return links, nil
+	}
+	items, diags := hcl.ExprList(r.DependsOn)
+	for _, item := range items {
+		resource, itemDiags := hcl.AbsTraversalForExpr(item)
+		if itemDiags.HasErrors() || len(resource) != 2 || reserved[resource.RootName()] {
+			diags = append(diags, &hcl.Diagnostic{
+				Severity: hcl.DiagError,
+				Summary:  "Invalid dependency",
+				Detail:   "depends_on is a list of references to resources, such as file.motd.",
+				Subject:  item.Range().Ptr(),
+			})
+			continue
+		}
+		links = append(links, resource)
+	}
+	return links, diags
+}
+
+// values holds the values of the declarations by address.
+type values map[string]cty.Value
+
+// of evaluates an expression whose references all have a value. The result
+// is unknown when the evaluation fails, so that a mistake is reported once.
+func (v values) of(expr hcl.Expression) (cty.Value, hcl.Diagnostics) {
+	roots := map[string]map[string]cty.Value{}
+	for _, reference := range expr.Variables() {
+		address, _ := target(reference)
+		root, name, _ := strings.Cut(address, ".")
+		if roots[root] == nil {
+			roots[root] = map[string]cty.Value{}
+		}
+		roots[root][name] = v[address]
+	}
+	context := &hcl.EvalContext{Variables: map[string]cty.Value{}}
+	for root, names := range roots {
+		context.Variables[root] = cty.ObjectVal(names)
+	}
+	value, diags := expr.Value(context)
+	if diags.HasErrors() {
+		return cty.DynamicVal, diags
+	}
+	return value, diags
+}
+
+// target returns the address of the declaration a reference names.
+func target(reference hcl.Traversal) (string, bool) {
+	if len(reference) < 2 {
+		return "", false
+	}
+	name, ok := reference[1].(hcl.TraverseAttr)
+	if !ok {
+		return "", false
+	}
+	return reference.RootName() + "." + name.Name, true
+}
+
+func invalidReference(subject hcl.Range) *hcl.Diagnostic {
+	return &hcl.Diagnostic{
+		Severity: hcl.DiagError,
+		Summary:  "Invalid reference",
+		Detail:   "A reference is var.NAME, local.NAME, host.NAME or, for a resource, TYPE.NAME.",
+		Subject:  &subject,
+	}
+}
+
+func expressions(attributes hcl.Attributes) []hcl.Expression {
+	list := make([]hcl.Expression, 0, len(attributes))
+	for _, name := range slices.Sorted(maps.Keys(attributes)) {
+		list = append(list, attributes[name].Expr)
+	}
+	return list
+}

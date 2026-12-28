@@ -29,6 +29,7 @@ func (v *Variable) Address() string { return "var." + v.Name }
 type Local struct {
 	Name  string
 	Expr  hcl.Expression
+	Value cty.Value
 	Range hcl.Range
 }
 
