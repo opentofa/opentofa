@@ -23,6 +23,8 @@ const (
 	Read   Operation = "read"
 	Write  Operation = "write"
 	Delete Operation = "delete"
+	// Run does an action, whose arguments are the attributes of the object.
+	Run Operation = "run"
 )
 
 // Request asks for an operation on a resource.
@@ -52,6 +54,9 @@ type hello struct {
 // Execute runs a request under a root directory, with the rights of the
 // current process.
 func Execute(root string, request Request) (*resource.Object, error) {
+	if request.Operation == Run {
+		return nil, run(root, request)
+	}
 	kind, ok := resource.Lookup(request.Type)
 	if !ok {
 		return nil, fmt.Errorf("unknown resource type %q", request.Type)
@@ -68,6 +73,19 @@ func Execute(root string, request Request) (*resource.Object, error) {
 		return nil, kind.Delete(root, request.Key)
 	}
 	return nil, fmt.Errorf("unknown operation %q", request.Operation)
+}
+
+func run(root string, request Request) error {
+	action, ok := resource.LookupAction(request.Type)
+	switch {
+	case !ok:
+		return fmt.Errorf("unknown action type %q", request.Type)
+	case request.Object == nil:
+		return errors.New("the action has no arguments")
+	case root != "/":
+		return errors.New("an action only runs on a running system")
+	}
+	return action.Run(request.Object.Attributes)
 }
 
 // Server answers requests.
