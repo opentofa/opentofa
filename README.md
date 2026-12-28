@@ -143,8 +143,13 @@ resource "file" "part" {
 | `path` | absolute path; its directory must exist |
 | `content` | content of the file |
 | `mode` | permissions in octal, `"0644"` by default |
+| `owner`, `group` | names of the user and of the group it belongs to |
+| `validate` | command that accepts or refuses the new file, with `%s` in place of its path |
 
-An existing file keeps its owner and its group. A symbolic link or a directory
+With `validate = "sshd -t -f %s"`, the new content is written next to the file
+and only replaces it when the command succeeds.
+
+Without `owner` or `group`, an existing file keeps its own. A symbolic link or a directory
 at that path is an error.
 
 ### Packages
