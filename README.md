@@ -172,8 +172,8 @@ described in `lab/` with [OpenTofu](https://opentofu.org/).
 ```bash
 make lab-up        # create or start the machines, wait for SSH
 make lab-status    # state, address and SSH access of the machines
-make lab-plan      # show what lab/config changes on each machine
-make lab-apply     # apply lab/config on each machine, without asking
+make lab-plan      # show what lab/config changes on the machines
+make lab-apply     # apply lab/config on the machines, without asking
 make lab-down      # stop the machines, keep their disks
 make lab-destroy   # delete the machines, their disks and the network
 ```
@@ -190,19 +190,16 @@ downloads the pinned Debian image and checks its SHA-512 sum.
 | `node2` | `10.36.10.12` |
 
 `lab/config/` is a tofa configuration to try the command on real
-machines. `lab-plan` and `lab-apply` copy it with the built command to
-`~/tofa` on each machine and run it there with `sudo`, as its host is
-the local machine. The state stays on the machine. To see a drift, change a
-file by hand, then run `make lab-plan` again.
+machines. `lab-plan` and `lab-apply` run the built command on it, and reach the
+machines over SSH. The state is in `lab/config/.tofa/`. To see a drift,
+change a file by hand, then run `make lab-plan` again.
 
-OpenTofu keeps its state, and the lab its SSH keys, in
+OpenTofu keeps its state, and the lab its SSH keys and configuration, in
 `~/.local/state/tofa-lab`. The `lab` user can use `sudo` without a
 password:
 
 ```bash
-ssh -i ~/.local/state/tofa-lab/id_ed25519 \
-  -o UserKnownHostsFile=~/.local/state/tofa-lab/known_hosts \
-  lab@10.36.10.11
+ssh -F ~/.local/state/tofa-lab/ssh_config node1
 ```
 
 The number of machines, their size, the network range and the DNS resolvers
