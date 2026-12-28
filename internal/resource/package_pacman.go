@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Chris <goabonga@pm.me>
+
+package resource
+
+import (
+	"errors"
+	"fmt"
+	"os/exec"
+	"strings"
+)
+
+// pacman manages the packages of Arch Linux and its derivatives.
+type pacman struct{}
+
+func (pacman) self() string { return "pacman" }
+
+func (pacman) version(root, name string) (string, error) {
+	list, err := output(root, "pacman", "--query", name)
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && strings.Contains(err.Error(), "was not found") {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	// pacman also answers with the package that provides the name.
+	if versions := versionsOf(list, name); len(versions) > 0 {
+		return versions[0], nil
+	}
+	return "", nil
+}
+
+func (pacman) files(root, name string) ([]string, error) {
+	list, err := output(root, "pacman", "--query", "--list", "--quiet", name)
+	if err != nil {
+		return nil, err
+	}
+	var paths []string
+	for line := range strings.Lines(list) {
+		// The directories end with a slash.
+		if path := strings.TrimSuffix(line, "\n"); !strings.HasSuffix(path, "/") {
+			paths = append(paths, path)
+		}
+	}
+	return paths, nil
+}
+
+// install does not update the lists of packages: without an upgrade of the
+// whole machine, that can break it.
+func (pacman) install(root, name, version string) error {
+	options := []string{"--sync", "--noconfirm", name}
+	list, err := output(root, "pacman", append([]string{"--print", "--print-format", "%n %v"}, options...)...)
+	if err != nil {
+		return outdated(err)
+	}
+	// pacman would also take a group or what another package provides.
+	versions := versionsOf(list, name)
+	if len(versions) == 0 {
+		return fmt.Errorf("pacman has no package named %s", name)
+	}
+	if version != "" && versions[0] != version {
+		return fmt.Errorf("pacman only has the version %s of %s", versions[0], name)
+	}
+	// It refuses by itself to remove a package that is in conflict.
+	if _, err = output(root, "pacman", append([]string{"--quiet", "--noprogressbar"}, options...)...); err != nil {
+		return outdated(err)
+	}
+	return nil
+}
+
+func outdated(err error) error {
+	for _, text := range []string{"target not found", "does not exist", "failed to retrieve", "failed retrieving"} {
+		if strings.Contains(err.Error(), text) {
+			return fmt.Errorf("%w\nThe lists of packages may be too old: upgrade the machine with pacman -Syu, which tofa never does", err)
+		}
+	}
+	return err
+}
+
+// remove fails when another package needs this one.
+func (pacman) remove(root, name string) error {
+	_, err := output(root, "pacman", "--remove", "--noconfirm", "--noprogressbar", name)
+	return err
+}

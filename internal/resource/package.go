@@ -72,7 +72,7 @@ type packageManager interface {
 	remove(root, name string) error
 }
 
-var packageManagers = []packageManager{apt{}, dnf{}}
+var packageManagers = []packageManager{apt{}, dnf{}, pacman{}}
 
 // managerOf returns the package manager of a machine.
 func managerOf(root string) (packageManager, error) {
@@ -88,7 +88,7 @@ func managerOf(root string) (packageManager, error) {
 			return manager, nil
 		}
 	}
-	return nil, errors.New("this machine has neither dpkg nor rpm: its packages cannot be managed")
+	return nil, errors.New("this machine has neither dpkg, rpm nor pacman: its packages cannot be managed")
 }
 
 // Read returns the package with a name, nil when it is not installed.
