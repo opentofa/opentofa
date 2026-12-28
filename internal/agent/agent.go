@@ -38,6 +38,8 @@ type Request struct {
 	Key string `json:"key,omitempty"`
 	// Object is the object to write.
 	Object *resource.Object `json:"object,omitempty"`
+	// Options are those of the object to delete.
+	Options map[string]string `json:"options,omitempty"`
 	// Brought holds the names of what came with the object to read, or of what
 	// to prune.
 	Brought []string `json:"brought,omitempty"`
@@ -84,6 +86,9 @@ func Execute(root string, request Request) (*resource.Object, error) {
 		}
 		return nil, kind.Write(root, request.Object)
 	case Delete:
+		if custom, ok := kind.(resource.Custom); ok {
+			return nil, custom.DeleteWith(root, request.Options)
+		}
 		return nil, kind.Delete(root, request.Key)
 	case Prune:
 		if !brings {
