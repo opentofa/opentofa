@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Chris <goabonga@pm.me>
+
+package resource
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func file(path, content, mode string) *Object {
+	return File{}.Object(map[string]string{"path": path, "content": content, "mode": mode})
+}
+
+func TestFileLifecycle(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "motd")
+	read := func() *Object {
+		t.Helper()
+		object, err := File{}.Read(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return object
+	}
+
+	if got := read(); got != nil {
+		t.Fatalf("got %v, want no file", got)
+	}
+	for _, want := range []*Object{file(path, "hello\n", ""), file(path, "bye\n", "0600"), file(path, "", "0444")} {
+		if err := (File{}).Write(want); err != nil {
+			t.Fatal(err)
+		}
+		if got := read(); !got.Equal(want) {
+			t.Errorf("got %v, want %v", got, want)
+		}
+	}
+	if entries, err := os.ReadDir(filepath.Dir(path)); err != nil || len(entries) != 1 {
+		t.Errorf("got %v (%v), want no temporary file", entries, err)
+	}
+	for range 2 {
+		if err := (File{}).Delete(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := read(); got != nil {
+		t.Errorf("got %v, want no file", got)
+	}
+}
+
+func TestFileReadsSpecialBits(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tool")
+	if err := os.WriteFile(path, nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0o755|os.ModeSetuid); err != nil {
+		t.Fatal(err)
+	}
+	object, err := File{}.Read(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := object.Attributes["mode"]; got != "4755" {
+		t.Errorf("mode: got %s, want 4755", got)
+	}
+}
+
+func TestFileRefusesOtherKinds(t *testing.T) {
+	dir := t.TempDir()
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink("/etc/passwd", link); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{dir, link} {
+		if _, err := (File{}).Read(path); err == nil {
+			t.Errorf("%s: got no error", path)
+		}
+	}
+}
+
+func TestFileWriteInMissingDirectory(t *testing.T) {
+	if err := (File{}).Write(file(filepath.Join(t.TempDir(), "missing", "motd"), "", "")); err == nil {
+		t.Error("got no error")
+	}
+}
