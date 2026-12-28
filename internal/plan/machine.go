@@ -6,6 +6,8 @@ package plan
 import (
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 
@@ -111,8 +113,10 @@ type place struct {
 	files map[string]bool
 }
 
-func (p place) read(key string) (*resource.Object, error) {
-	object, err := p.do(agent.Request{Operation: agent.Read, Key: key})
+// read returns an object, with those of the ones it brought that are still
+// there.
+func (p place) read(key string, brought map[string]string) (*resource.Object, error) {
+	object, err := p.do(agent.Request{Operation: agent.Read, Key: key, Brought: slices.Sorted(maps.Keys(brought))})
 	if object != nil {
 		object.Content = p.own(object.Content)
 	}
@@ -128,14 +132,27 @@ func (p place) own(content []byte) []byte {
 	return resource.WithoutFiles(content, p.files)
 }
 
-func (p place) write(object *resource.Object) error {
-	_, err := p.do(agent.Request{Operation: agent.Write, Object: object})
-	return err
+// write creates or changes an object, and returns what came with it.
+func (p place) write(object *resource.Object) (brought map[string]string, err error) {
+	result, err := p.do(agent.Request{Operation: agent.Write, Object: object})
+	if result == nil {
+		return nil, err
+	}
+	return result.Brought, err
 }
 
 func (p place) remove(key string) error {
 	_, err := p.do(agent.Request{Operation: agent.Delete, Key: key})
 	return err
+}
+
+// prune removes what nothing needs any more, and returns what is left.
+func (p place) prune(names []string) (left map[string]string, err error) {
+	result, err := p.do(agent.Request{Operation: agent.Prune, Brought: names})
+	if result == nil {
+		return nil, err
+	}
+	return result.Brought, err
 }
 
 func (p place) do(request agent.Request) (*resource.Object, error) {

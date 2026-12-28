@@ -72,6 +72,8 @@ type Change struct {
 	Desired *resource.Object
 
 	kind resource.Type
+	// brought is what came with the recorded object.
+	brought map[string]string
 	// foreign tells that the object was there before tofa managed it.
 	foreign bool
 	// sensitive tells that the declared content must not be shown.
@@ -103,6 +105,8 @@ type Plan struct {
 	files map[string]map[string]bool
 	// outputs are the declared outputs, nil when the plan leaves them.
 	outputs map[string]*state.Output
+	// configuration tells how to reach the hosts of the state.
+	configuration *config.Config
 }
 
 // Close ends the connections to the machines.
@@ -135,7 +139,7 @@ func New(configuration *config.Config, store *state.Store, connect Connect) (_ *
 		return nil, append(diags, failure("Cannot read the state", err, nil))
 	}
 
-	plan := &Plan{state: recorded, store: store, machines: newMachines(connect), outputs: given}
+	plan := &Plan{state: recorded, store: store, machines: newMachines(connect), outputs: given, configuration: configuration}
 	plan.files = managedFiles(configuration, declared, recorded)
 	defer func() {
 		if diags.HasErrors() {
@@ -235,27 +239,34 @@ func (p *Plan) compare(configuration *config.Config, t target, claimed map[strin
 	if err != nil {
 		return nil, err
 	}
-	actual, err := at.read(key)
-	if err != nil {
-		return nil, err
-	}
 	change := &Change{
 		Address:   t.declared.Address(),
 		Host:      t.declared.HostName,
 		Recorded:  p.state.Resources[t.declared.Address()],
-		Actual:    actual,
 		Desired:   t.object,
 		kind:      t.kind,
 		at:        at,
 		sensitive: t.sensitive,
 		dependsOn: t.declared.Dependencies,
 	}
-	change.foreign = actual != nil
-	if former, recorded := p.formerOwner(configuration, t); recorded != nil {
-		change.foreign = recorded.Adopted
-		if _, declared := configuration.Resources[former]; !declared && change.Recorded == nil {
-			change.Former, change.Recorded = former, recorded
+	former, owner := p.formerOwner(configuration, t)
+	if owner != nil && change.Recorded == nil {
+		if _, declared := configuration.Resources[former]; !declared {
+			change.Former, change.Recorded = former, owner
 		}
+	}
+	if r := change.Recorded; r != nil && r.Attributes[t.kind.Key()] == key && lastHost(configuration, r).Endpoint() == t.host.Endpoint() {
+		change.brought = r.Brought
+	}
+	actual, err := at.read(key, change.brought)
+	if err != nil {
+		return nil, err
+	}
+	change.Actual = actual
+	if owner != nil {
+		change.foreign = owner.Adopted
+	} else {
+		change.foreign = actual != nil && !p.cameWithAnother(t.declared.Address(), t.declared.Type, t.host.Endpoint(), key)
 	}
 	equal := actual.Satisfies(t.object)
 	if change.Recorded == nil {
@@ -280,7 +291,7 @@ func (p *Plan) compare(configuration *config.Config, t target, claimed map[strin
 		if claimed[claim(last, t.declared.Type, oldKey)] || !t.kind.Removable(change.Recorded.Adopted) {
 			return change, nil
 		}
-		if change.Previous, err = change.before.read(oldKey); err != nil {
+		if change.Previous, err = change.before.read(oldKey, change.Recorded.Brought); err != nil {
 			return nil, err
 		}
 		return change, p.drift(change, change.Previous)
@@ -317,6 +328,17 @@ func (p *Plan) formerOwner(configuration *config.Config, t target) (string, *sta
 		}
 	}
 	return "", nil
+}
+
+// cameWithAnother tells whether an object came with one of the resources of
+// the state on the same machine.
+func (p *Plan) cameWithAnother(address, typeName, endpoint, key string) bool {
+	for other, recorded := range p.state.Resources {
+		if _, ok := recorded.Brought[key]; ok && other != address && recorded.Type == typeName && lastHost(p.configuration, recorded).Endpoint() == endpoint {
+			return true
+		}
+	}
+	return false
 }
 
 // removals returns the changes of the resources that are no longer
@@ -369,7 +391,12 @@ func (p *Plan) compareRemoved(configuration *config.Config, change *Change, clai
 	if claimed[claim(change.at.host.Endpoint(), change.Recorded.Type, key)] || !change.kind.Removable(change.Recorded.Adopted) {
 		return nil
 	}
-	if change.Actual, err = change.at.read(key); err != nil || change.Actual == nil {
+	// It is removed with the other one, once nothing needs it.
+	if p.cameWithAnother(change.Address, change.Recorded.Type, change.at.host.Endpoint(), key) {
+		return nil
+	}
+	change.brought = change.Recorded.Brought
+	if change.Actual, err = change.at.read(key, change.brought); err != nil || change.Actual == nil {
 		return err
 	}
 	change.Action = Delete
@@ -379,7 +406,7 @@ func (p *Plan) compareRemoved(configuration *config.Config, change *Change, clai
 // drift compares an object with what was last applied.
 func (p *Plan) drift(change *Change, actual *resource.Object) error {
 	applied := change.Recorded
-	change.Drifted = actual == nil || !maps.Equal(actual.Attributes, applied.Attributes) || actual.Digest() != digest(applied)
+	change.Drifted = actual == nil || !maps.Equal(actual.Attributes, applied.Attributes) || !maps.Equal(actual.Brought, applied.Brought) || actual.Digest() != digest(applied)
 	if digest(applied) == "" {
 		return nil
 	}
@@ -393,7 +420,7 @@ func (p *Plan) drift(change *Change, actual *resource.Object) error {
 	// The files managed on their own may not be the same ones as before.
 	change.Applied = change.last().own(content)
 	if actual != nil && bytes.Equal(change.Applied, actual.Content) {
-		change.Drifted = !maps.Equal(actual.Attributes, applied.Attributes)
+		change.Drifted = !maps.Equal(actual.Attributes, applied.Attributes) || !maps.Equal(actual.Brought, applied.Brought)
 	}
 	return nil
 }

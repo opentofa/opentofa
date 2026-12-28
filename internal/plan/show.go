@@ -77,6 +77,7 @@ func (c *Change) show(text *strings.Builder) {
 	case Replace:
 		if c.Previous != nil {
 			fmt.Fprintf(text, "  %s on %s will be deleted\n", printable(c.Previous.Attributes[c.kind.Key()]), c.Recorded.Host)
+			showBrought(text, c.Previous)
 		}
 		if c.Actual != nil && c.Desired.Content != nil {
 			text.WriteString("  the new one already exists: it will be overwritten\n")
@@ -84,6 +85,7 @@ func (c *Change) show(text *strings.Builder) {
 		c.showDifference(text, c.Actual, c.Desired)
 	case Delete:
 		fmt.Fprintf(text, "  %s will be deleted\n", printable(c.Actual.Attributes[c.kind.Key()]))
+		showBrought(text, c.Actual)
 	case Run:
 		if len(c.causes) > 0 {
 			fmt.Fprintf(text, "  after the change of %s\n", strings.Join(c.causes, ", "))
@@ -134,8 +136,19 @@ func (c *Change) showDrift(text *strings.Builder) {
 			fmt.Fprintf(text, "    %s: %s -> %s\n", name, printable(before), printable(found.Attributes[name]))
 		}
 	}
+	names := maps.Clone(c.Recorded.Brought)
+	maps.Copy(names, found.Brought)
+	for _, name := range slices.Sorted(maps.Keys(names)) {
+		before, after := c.Recorded.Brought[name], found.Brought[name]
+		if after == "" {
+			after = "(none)"
+		}
+		if before != after {
+			fmt.Fprintf(text, "    %s, that came with it: %s -> %s\n", printable(name), printable(before), printable(after))
+		}
+	}
 	// Another version of a package has other files: that is one change.
-	if digest(c.Recorded) == found.Digest() || bytes.Equal(c.Applied, found.Content) || c.Recorded.Attributes["version"] != found.Attributes["version"] {
+	if digest(c.Recorded) == found.Digest() || !maps.Equal(c.Recorded.Brought, found.Brought) || bytes.Equal(c.Applied, found.Content) || c.Recorded.Attributes["version"] != found.Attributes["version"] {
 		return
 	}
 	if c.hidden() {
@@ -146,6 +159,14 @@ func (c *Change) showDrift(text *strings.Builder) {
 	shown := c.Action == Update && c.Desired.Content != nil && c.Desired.Digest() == digest(c.Recorded)
 	if !shown && c.Applied != nil {
 		c.showContent(text, "applied", "found", c.Applied, found.Content)
+	}
+}
+
+// showBrought tells what may be deleted with an object.
+func showBrought(text *strings.Builder, object *resource.Object) {
+	if len(object.Brought) > 0 {
+		fmt.Fprintf(text, "  with what came with it, unless something else needs it: %s\n",
+			printable(strings.Join(slices.Sorted(maps.Keys(object.Brought)), ", ")))
 	}
 }
 

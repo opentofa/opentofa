@@ -113,11 +113,19 @@ func (p *Plan) apply(change *Change, expected bool, done func(*Change)) error {
 	if err != nil {
 		return err
 	}
+	// What came with it may have changed since the plan was made.
+	leftover := p.broughtBy(change)
 	p.mutex.Lock()
-	defer p.mutex.Unlock()
-	if err := p.save(change, found); err != nil {
+	err = p.save(change, found)
+	p.mutex.Unlock()
+	if err == nil && len(leftover) > 0 {
+		err = p.prune(change, leftover)
+	}
+	if err != nil {
 		return err
 	}
+	p.mutex.Lock()
+	defer p.mutex.Unlock()
 	if change.Action != None {
 		done(change)
 	}
@@ -148,6 +156,7 @@ func (p *Plan) save(change *Change, found *resource.Object) error {
 		Port:       change.at.host.Port,
 		Privileged: change.at.privileged,
 		Attributes: found.Attributes,
+		Brought:    found.Brought,
 		Sensitive:  change.sensitive,
 		Adopted:    change.adopted(),
 		DependsOn:  change.dependsOn,
@@ -183,7 +192,7 @@ func (c *Change) run(expected bool) (*resource.Object, error) {
 		}
 	}
 	key := c.Desired.Attributes[c.kind.Key()]
-	current, err := c.at.read(key)
+	current, err := c.at.read(key, c.brought)
 	if err != nil {
 		return nil, err
 	}
@@ -198,13 +207,18 @@ func (c *Change) run(expected bool) (*resource.Object, error) {
 	if current.Satisfies(c.Desired) {
 		return current, nil
 	}
-	if err := c.at.write(c.Desired); err != nil {
+	brought, err := c.at.write(c.Desired)
+	if err != nil {
 		return nil, err
 	}
+	if brought == nil {
+		brought = map[string]string{}
+	}
+	maps.Copy(brought, c.brought)
 	if c.Action == None {
 		c.Action = Update
 	}
-	if current, err = c.at.read(key); err != nil {
+	if current, err = c.at.read(key, brought); err != nil {
 		return nil, err
 	}
 	if !current.Satisfies(c.Desired) {
@@ -215,7 +229,7 @@ func (c *Change) run(expected bool) (*resource.Object, error) {
 
 func (c *Change) remove(from place, object *resource.Object, expected bool) error {
 	key := object.Attributes[c.kind.Key()]
-	current, err := from.read(key)
+	current, err := from.read(key, c.Recorded.Brought)
 	if err != nil {
 		return err
 	}
@@ -255,6 +269,6 @@ func (c *Change) adopted() bool {
 func same(a, b *state.Resource) bool {
 	return a.Type == b.Type && a.Host == b.Host && a.Connection == b.Connection &&
 		a.Address == b.Address && a.User == b.User && a.Port == b.Port && a.Privileged == b.Privileged &&
-		a.Sensitive == b.Sensitive && a.Adopted == b.Adopted && maps.Equal(a.Attributes, b.Attributes) && slices.Equal(a.DependsOn, b.DependsOn) &&
+		a.Sensitive == b.Sensitive && a.Adopted == b.Adopted && maps.Equal(a.Attributes, b.Attributes) && maps.Equal(a.Brought, b.Brought) && slices.Equal(a.DependsOn, b.DependsOn) &&
 		slices.Equal(a.Versions, b.Versions)
 }
