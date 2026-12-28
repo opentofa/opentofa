@@ -41,7 +41,7 @@ func actionTargets(configuration *config.Config) ([]target, hcl.Diagnostics) {
 			action:   declared,
 			host:     host,
 			object:   &resource.Object{Attributes: values},
-			known:    known && hostKnown && declared.Privileged.IsKnown(),
+			known:    known && hostKnown && declared.Privileged.IsKnown() && !declared.Undetermined,
 		})
 	}
 	return list, diags

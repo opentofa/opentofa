@@ -216,6 +216,7 @@ func (r *resolver) addBlock(address string, block *Resource, add func(resource R
 			return r.repeat(known, block.repetition, func(one instance, known scope) (cty.Value, hcl.Diagnostics) {
 				resource := *block
 				resource.Name += one.suffix
+				resource.Undetermined = one.suffix == unknownSuffix
 				hostName, diags := r.hostOf(known, host)
 				resource.HostName = hostName
 				var explicit []string

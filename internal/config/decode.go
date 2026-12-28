@@ -57,6 +57,9 @@ type Resource struct {
 	// Value is an object with the attributes.
 	Value cty.Value
 	Range hcl.Range
+	// Undetermined tells that count or for_each depends on a variable without
+	// value: the resource stands for instances that are not known.
+	Undetermined bool
 
 	privileged hcl.Expression
 	repetition repetition
