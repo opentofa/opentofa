@@ -22,6 +22,9 @@ type Object struct {
 	// Brought holds the versions, by name, of the packages that came with this
 	// one. Content then has their files too.
 	Brought map[string]string `json:",omitempty"`
+	// Options tell how to write or delete the object. They cannot be read on
+	// the machine, and are not compared.
+	Options map[string]string `json:",omitempty"`
 }
 
 // Digest is the SHA-256 sum of the content, empty when there is none.
@@ -80,6 +83,15 @@ type Type interface {
 	Removable(adopted bool) bool
 	// Delete removes the object, which may be absent.
 	Delete(root, key string) error
+}
+
+// Custom is a type whose removal depends on how the object was declared.
+type Custom interface {
+	Type
+	// CanDelete tells whether the options allow to delete the object.
+	CanDelete(options map[string]string) bool
+	// DeleteWith deletes the object as its options tell.
+	DeleteWith(root string, options map[string]string) error
 }
 
 // Bringer is a type whose objects bring others that are not declared.
