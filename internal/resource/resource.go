@@ -138,6 +138,15 @@ var types = map[string]Type{
 	"user":               User{},
 }
 
+// Restorable tells whether what is read of an object is enough to put it back.
+func Restorable(name string) bool {
+	switch name {
+	case "authorized_key", "cron", "file", "hostname", "nftables", "service", "symlink", "sysctl":
+		return true
+	}
+	return false
+}
+
 // Lookup returns a type of resource by name.
 func Lookup(name string) (Type, bool) {
 	t, ok := types[name]
