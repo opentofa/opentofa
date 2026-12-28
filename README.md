@@ -73,8 +73,12 @@ is, and the values of the other types as in HCL: `-var 'ports=[80, 443]'`.
 An expression can call these functions: `concat`, `contains`, `file` (the
 content of a text file, whose path starts from the directory of the
 configuration), `format`, `join`, `jsonencode`, `keys`, `length`, `lookup`,
-`lower`, `merge`, `range`, `replace`, `split`, `tolist`, `tomap`, `tonumber`,
+`lower`, `merge`, `range`, `replace`, `split`, `templatefile`, `tolist`, `tomap`, `tonumber`,
 `toset`, `tostring`, `trimspace`, `upper` and `values`.
+
+`templatefile("app.conf.tpl", { port = 8080 })` reads a text file and replaces
+its expressions, such as `${port}` or `%{ for name in names }`. They only see
+the given values.
 
 A reference makes a declaration depend on another one; `depends_on` lists
 the resources to depend on without using their values. The declarations can
