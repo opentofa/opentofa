@@ -32,7 +32,7 @@ Options:
 
 // Run executes the command line with the arguments that follow the name of
 // the program and returns its exit code.
-func Run(args []string, stdout, stderr io.Writer) int {
+func Run(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	flags := newFlags("tofa")
 	showVersion := flags.Bool("version", false)
 

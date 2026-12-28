@@ -41,7 +41,7 @@ func TestValidate(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
-			if code := Run(tt.args, &stdout, &stderr); code != tt.code {
+			if code := Run(tt.args, strings.NewReader(""), &stdout, &stderr); code != tt.code {
 				t.Errorf("exit code: got %d, want %d", code, tt.code)
 			}
 			if stdout.String() != tt.stdout {
@@ -60,7 +60,7 @@ func TestValidate(t *testing.T) {
 func TestValidateCurrentDirectory(t *testing.T) {
 	t.Chdir(configure(t, `host "web1" { address = "10.0.0.11" }`))
 	var stdout, stderr bytes.Buffer
-	if code := Run([]string{"validate"}, &stdout, &stderr); code != ExitOK {
+	if code := Run([]string{"validate"}, strings.NewReader(""), &stdout, &stderr); code != ExitOK {
 		t.Errorf("exit code: got %d, want %d: %s", code, ExitOK, stderr.String())
 	}
 }
