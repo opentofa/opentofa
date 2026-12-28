@@ -26,13 +26,55 @@ func fakeCommands(t *testing.T, scripts map[string]string) (dir string) {
 	return dir
 }
 
+// forgetLists makes the next installation update the lists of packages again.
+func forgetLists() {
+	updated.Lock()
+	defer updated.Unlock()
+	clear(updated.roots)
+}
+
+// lifecycle installs a package, changes its version and removes it.
+func lifecycle(t *testing.T, name, latest, older string) {
+	t.Helper()
+	steps := []struct {
+		change func() error
+		want   string
+	}{
+		{func() error { return nil }, ""},
+		{func() error { return Package{}.Write("/", declared(map[string]string{"name": name})) }, latest},
+		{func() error { return Package{}.Write("/", declared(map[string]string{"name": name, "version": older})) }, older},
+		{func() error { return Package{}.Delete("/", name) }, ""},
+	}
+	for i, step := range steps {
+		if older == "" && i == 2 { // Only one version is offered.
+			continue
+		}
+		if err := step.change(); err != nil {
+			t.Fatal(err)
+		}
+		got, err := Package{}.Read("/", name)
+		if err != nil || (got == nil) != (step.want == "") || got != nil && got.Attributes["version"] != step.want {
+			t.Fatalf("step %d: got %+v (%v), want the version %q", i, got, err, step.want)
+		}
+	}
+}
+
+// wantRefused checks the error of an installation that must not be done.
+func wantRefused(t *testing.T, dir string, err error, want string) {
+	t.Helper()
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("got %v, want %q", err, want)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "version")); err == nil {
+		t.Error("the package was installed")
+	}
+}
+
 // fakeApt knows one package, tool, whose version is in $FAKE/version once it
 // is installed, and whose files are in $FAKE/files.
 func fakeApt(t *testing.T) (dir string) {
 	t.Helper()
-	updated.Lock()
-	clear(updated.roots)
-	updated.Unlock()
+	forgetLists()
 	return fakeCommands(t, map[string]string{
 		"dpkg-query": `for name; do :; done
 [ "$name" != dpkg ] || { echo "installed 1"; exit; }
@@ -115,24 +157,19 @@ func TestPackageRefusesOtherChanges(t *testing.T) {
 			dir := fakeApt(t)
 			write(t, filepath.Join(dir, "simulation"), tt.simulation)
 			err := Package{}.Write("/", declared(map[string]string{"name": "tool"}))
-			if err == nil || !strings.Contains(err.Error(), tt.want) {
-				t.Errorf("got %v, want %q", err, tt.want)
-			}
-			if _, err := os.Stat(filepath.Join(dir, "version")); err == nil {
-				t.Error("the package was installed")
-			}
+			wantRefused(t, dir, err, tt.want)
 		})
 	}
 }
 
 func TestPackageArguments(t *testing.T) {
 	arguments := Package{}.Arguments()
-	for value, valid := range map[string]bool{"nginx": true, "g++": true, "libc6:amd64": true, "nginx-": false, "-y": false, "a b": false, "*": false} {
+	for value, valid := range map[string]bool{"nginx": true, "g++": true, "libc6:amd64": true, "ImageMagick": true, "mod_ssl": true, "_x": false, "nginx-": false, "-y": false, "a b": false, "*": false} {
 		if got := arguments["name"].Check(value) == ""; got != valid {
 			t.Errorf("name %q: got valid %t, want %t", value, got, valid)
 		}
 	}
-	for value, valid := range map[string]bool{"1:2.0-1+deb13u1~x": true, "-y": false, "1 2": false} {
+	for value, valid := range map[string]bool{"1:2.0-1+deb13u1~x": true, "2.0^git1-3.el10_1": true, "-y": false, "1 2": false} {
 		if got := arguments["version"].Check(value) == ""; got != valid {
 			t.Errorf("version %q: got valid %t, want %t", value, got, valid)
 		}
