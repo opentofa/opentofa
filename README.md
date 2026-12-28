@@ -284,6 +284,27 @@ when the account is made: a home is made by default, except for a system user.
 A user has no password. An account that is no longer declared is removed when
 tofa made it, and its home stays.
 
+### Package repositories
+
+`package_repository` adds a source of packages to apt or to dnf, with the key
+that signs them:
+
+```hcl
+resource "package_repository" "tool" {
+  host       = host.web
+  privileged = true
+  name       = "tool"
+  url        = "https://example.com/debian"
+  suites     = ["stable"]
+  components = ["main"]
+  key        = file("tool.asc")
+}
+```
+
+`suites` is required for apt, `components` is optional, and dnf has neither.
+The key is a PGP key in text form. Packages from the repository need
+`depends_on` to be installed after it. With pacman, it is refused.
+
 ### Services
 
 `service` manages a unit of systemd. It needs `privileged = true` to change
