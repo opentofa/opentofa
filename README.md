@@ -373,6 +373,25 @@ when it succeeds.
 
 The machine needs cron, which some distributions do not install.
 
+### Mounts
+
+`mount` mounts a file system, now and when the machine starts:
+
+```hcl
+resource "mount" "data" {
+  host       = host.web
+  privileged = true
+  path       = "/srv/data"
+  source     = "/dev/vdb1"
+  type       = "ext4"
+  options    = "noatime,nofail"
+}
+```
+
+The directory must exist. A change unmounts the file system and mounts it
+again. When it cannot be mounted, `/etc/fstab` is put back as it was. Nothing
+is formatted.
+
 ### Kernel parameters
 
 `sysctl` sets a parameter of the kernel, now and when the machine starts:
