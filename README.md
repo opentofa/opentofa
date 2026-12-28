@@ -61,6 +61,7 @@ resource "file" "motd" {
 | `host "NAME"` | `connection` (`"ssh"`, the default, or `"local"`), `address` (required unless local), `user`, `port` | `host.NAME` |
 | `resource "TYPE" "NAME"` | `host`, optionally `depends_on` and `privileged`, and the arguments of the type | `TYPE.NAME` |
 | `action "TYPE" "NAME"` | `host`, optionally `triggered_by` and `privileged`, and the arguments of the type | |
+| `output "NAME"` | `value`, optionally `description` and `sensitive` | |
 
 `-var` gives a variable a value that replaces its default, for `validate`,
 `plan`, `apply` and `destroy`; it can be repeated.
@@ -225,6 +226,33 @@ machine. An action that fails, or that a failure prevents, stays to do for the
 next `apply`. `tofa run action.TYPE.NAME` does one on demand, once
 confirmed.
 
+## Outputs
+
+An output is a value that the configuration gives once it is applied:
+
+```hcl
+output "url" {
+  description = "Address of the site."
+  value       = "http://${host.web1.address}/"
+}
+
+output "database" {
+  value     = "postgres://app:${var.password}@${host.web1.address}/app"
+  sensitive = true
+}
+```
+
+`apply` saves the outputs in the state when all went well, then shows them.
+`tofa output` shows them again.
+
+An output that uses a sensitive value needs `sensitive = true`: `plan`,
+`apply`, `output` and `show` then hide its value. These two commands show it:
+
+```bash
+tofa output -raw database    # only the value, without quotes
+tofa output -json            # all the outputs, for another program
+```
+
 ## Hosts
 
 A host is reached with the `ssh` command of the computer that runs
@@ -290,7 +318,7 @@ A state that an older version saved in clear is encrypted by the next `apply`.
 ### Secrets
 
 A variable with `sensitive = true` is never shown, nor is what is computed from
-it:
+it, unless an output is asked by its name or as JSON:
 
 ```hcl
 variable "password" {
@@ -308,8 +336,8 @@ resource "file" "database" {
 ```
 
 Give its value in the environment, as an option can be seen by the other users
-of the computer: `TOFA_VAR_password`. Only the content of a file can use a
-sensitive value. The plan then tells that the content changes, without a
+of the computer: `TOFA_VAR_password`. Only the content of a file and a
+sensitive output can use a sensitive value. The plan then tells that the content changes, without a
 difference or a sum. The file on the machine is in clear: choose its `mode`.
 
 ## Development
