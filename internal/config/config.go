@@ -28,6 +28,9 @@ type Config struct {
 	Hosts map[string]*Host
 	// Resources holds the resources by address.
 	Resources map[string]*Resource
+	// Order holds the addresses of the resources, each one after those it
+	// depends on.
+	Order []string
 }
 
 // Load reads the configuration files of a directory, without its

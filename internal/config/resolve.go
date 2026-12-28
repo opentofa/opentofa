@@ -31,6 +31,7 @@ type node struct {
 func (c *Config) resolve() hcl.Diagnostics {
 	nodes, diags := c.nodes()
 	dependencies := graph.New()
+	targets := map[string][]string{}
 	for _, address := range slices.Sorted(maps.Keys(nodes)) {
 		references := slices.Clone(nodes[address].links)
 		for _, expr := range nodes[address].expressions {
@@ -53,6 +54,7 @@ func (c *Config) resolve() hcl.Diagnostics {
 				continue
 			}
 			dependencies.Add(address, target)
+			targets[address] = append(targets[address], target)
 		}
 	}
 	if diags.HasErrors() {
@@ -78,7 +80,31 @@ func (c *Config) resolve() hcl.Diagnostics {
 		diags = append(diags, valueDiags...)
 		known[address] = value
 	}
+	c.setDependencies(order, targets)
 	return diags
+}
+
+// setDependencies gives the resources, visited in order, the resources they
+// depend on. The other declarations pass on their own dependencies.
+func (c *Config) setDependencies(order []string, targets map[string][]string) {
+	inherited := map[string][]string{}
+	for _, address := range order {
+		var resources []string
+		for _, target := range targets[address] {
+			if _, ok := c.Resources[target]; ok {
+				resources = append(resources, target)
+			} else {
+				resources = append(resources, inherited[target]...)
+			}
+		}
+		slices.Sort(resources)
+		resources = slices.Compact(resources)
+		inherited[address] = resources
+		if resource, ok := c.Resources[address]; ok {
+			resource.Dependencies = resources
+			c.Order = append(c.Order, address)
+		}
+	}
 }
 
 func (c *Config) nodes() (map[string]node, hcl.Diagnostics) {
@@ -211,6 +237,9 @@ func (r *Resource) links() ([]hcl.Traversal, hcl.Diagnostics) {
 			Detail:   "The host of a resource is a reference to a host, such as host.web1.",
 			Subject:  r.Host.Range().Ptr(),
 		}}
+	}
+	if name, ok := host[1].(hcl.TraverseAttr); ok {
+		r.HostName = name.Name
 	}
 	links := []hcl.Traversal{host}
 	if r.DependsOn == nil {

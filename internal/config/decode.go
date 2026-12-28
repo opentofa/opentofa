@@ -38,6 +38,11 @@ type Resource struct {
 	// DependsOn is the list of the resources to handle before this one, nil
 	// when it is not set.
 	DependsOn hcl.Expression
+	// HostName and Dependencies are the name of the host and the addresses
+	// of the resources this one depends on, directly or through other
+	// declarations.
+	HostName     string
+	Dependencies []string
 	// Attributes are the arguments specific to the type of the resource.
 	Attributes hcl.Attributes
 	// Value is an object with the attributes.
