@@ -120,6 +120,7 @@ func declared(arguments map[string]string) *Object {
 var types = map[string]Type{
 	"directory": Directory{},
 	"file":      File{},
+	"group":     Group{},
 	"package":   Package{},
 	"service":   Service{},
 	"symlink":   Symlink{},
