@@ -124,6 +124,7 @@ var types = map[string]Type{
 	"package":   Package{},
 	"service":   Service{},
 	"symlink":   Symlink{},
+	"user":      User{},
 }
 
 // Lookup returns a type of resource by name.
