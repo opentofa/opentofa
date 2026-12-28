@@ -5,6 +5,7 @@ package config
 
 import (
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -16,148 +17,351 @@ import (
 	"github.com/opentofa/opentofa/internal/graph"
 )
 
-// node is a declaration that references can name.
+// node is a block, or a local value, that references can name.
 type node struct {
 	declared hcl.Range
+	// repetition gives a meaning to each and to count in the expressions.
+	repetition repetition
 	// expressions are evaluated to get the value of the declaration.
 	expressions []hcl.Expression
 	// links name other declarations without using their value.
-	links []hcl.Traversal
+	links []link
 	// evaluate computes the value once every reference has one.
 	evaluate func(scope) (cty.Value, hcl.Diagnostics)
+}
+
+// resolver computes the values of the declarations. The hosts, the resources
+// and the actions are blocks at first; it gives the configuration their
+// instances.
+type resolver struct {
+	*Config
+	nodes map[string]node
+	known scope
+	// instances holds the addresses of the instances of each block that is a
+	// resource, and the resources that each other declaration depends on.
+	instances map[string][]string
+	inherited map[string][]string
 }
 
 // resolve checks the references between the declarations and computes their
 // values, each one after those it refers to.
 func (c *Config) resolve() hcl.Diagnostics {
-	nodes, diags := c.nodes()
-	dependencies := graph.New()
-	targets := map[string][]string{}
-	for _, address := range slices.Sorted(maps.Keys(nodes)) {
-		references := slices.Clone(nodes[address].links)
-		for _, expr := range nodes[address].expressions {
-			references = append(references, expr.Variables()...)
-		}
-		dependencies.Add(address)
-		for _, reference := range references {
-			target, ok := target(reference)
-			if !ok {
-				diags = append(diags, invalidReference(reference.SourceRange()))
-				continue
-			}
-			if _, ok := nodes[target]; !ok {
-				diags = append(diags, &hcl.Diagnostic{
-					Severity: hcl.DiagError,
-					Summary:  "Unknown reference",
-					Detail:   target + " is not declared.",
-					Subject:  reference.SourceRange().Ptr(),
-				})
-				continue
-			}
-			dependencies.Add(address, target)
-			targets[address] = append(targets[address], target)
-		}
+	r := &resolver{
+		Config:    c,
+		nodes:     map[string]node{},
+		known:     scope{values: map[string]cty.Value{}, functions: functions(c.dir)},
+		instances: map[string][]string{},
+		inherited: map[string][]string{},
 	}
+	diags := r.addNodes()
+	order, orderDiags := r.order()
+	diags = append(diags, orderDiags...)
 	if diags.HasErrors() {
 		return diags
 	}
+	for _, address := range order {
+		value, valueDiags := r.nodes[address].evaluate(r.known)
+		diags = append(diags, valueDiags...)
+		r.known.values[address] = value
+	}
+	return diags
+}
 
+// order checks the references and returns the addresses of the nodes, each one
+// after those it refers to.
+func (r *resolver) order() ([]string, hcl.Diagnostics) {
+	var diags hcl.Diagnostics
+	dependencies := graph.New()
+	for _, address := range slices.Sorted(maps.Keys(r.nodes)) {
+		current := r.nodes[address]
+		// Inside the block, each and count have a meaning; not in the
+		// expressions that define them.
+		references := map[bool][]hcl.Traversal{}
+		for _, expr := range current.expressions {
+			references[true] = append(references[true], expr.Variables()...)
+		}
+		for _, l := range current.links {
+			references[true] = append(references[true], l.block)
+			if l.key != nil {
+				references[true] = append(references[true], l.key.Variables()...)
+			}
+		}
+		for _, expr := range current.repetition.expressions() {
+			references[false] = append(references[false], expr.Variables()...)
+		}
+		dependencies.Add(address)
+		for _, inside := range []bool{false, true} {
+			for _, reference := range references[inside] {
+				if name := reference.RootName(); name == "each" || name == "count" {
+					if !inside || !current.repetition.provides(name) {
+						diags = append(diags, &hcl.Diagnostic{
+							Severity: hcl.DiagError,
+							Summary:  "Invalid reference",
+							Detail:   map[string]string{"each": "each is only known inside a block that has for_each.", "count": "count is only known inside a block that has count."}[name],
+							Subject:  reference.SourceRange().Ptr(),
+						})
+					}
+					continue
+				}
+				target, ok := target(reference)
+				if !ok {
+					diags = append(diags, invalidReference(reference.SourceRange()))
+					continue
+				}
+				if _, ok := r.nodes[target]; !ok {
+					diags = append(diags, &hcl.Diagnostic{
+						Severity: hcl.DiagError,
+						Summary:  "Unknown reference",
+						Detail:   target + " is not declared.",
+						Subject:  reference.SourceRange().Ptr(),
+					})
+					continue
+				}
+				dependencies.Add(address, target)
+			}
+		}
+	}
+	if diags.HasErrors() {
+		return nil, diags
+	}
 	order, err := dependencies.Order()
 	if err != nil {
 		var cycle *graph.CycleError
 		if !errors.As(err, &cycle) {
 			panic(err) // Order returns no other error.
 		}
-		return append(diags, &hcl.Diagnostic{
+		return nil, append(diags, &hcl.Diagnostic{
 			Severity: hcl.DiagError,
 			Summary:  "Dependency cycle",
 			Detail:   strings.Join(append(cycle.Nodes, cycle.Nodes[0]), " -> ") + ".",
-			Subject:  nodes[cycle.Nodes[0]].declared.Ptr(),
+			Subject:  r.nodes[cycle.Nodes[0]].declared.Ptr(),
 		})
 	}
-	known := scope{values: map[string]cty.Value{}, functions: functions(c.dir)}
-	for _, address := range order {
-		value, valueDiags := nodes[address].evaluate(known)
-		diags = append(diags, valueDiags...)
-		known.values[address] = value
+	return order, nil
+}
+
+func (r *resolver) addNodes() hcl.Diagnostics {
+	var diags hcl.Diagnostics
+	for _, variable := range r.Variables {
+		r.nodes[variable.Address()] = node{declared: variable.Range, evaluate: variable.evaluate}
 	}
-	c.setDependencies(order, targets)
+	for _, local := range r.Locals {
+		address := local.Address()
+		r.nodes[address] = node{
+			declared:    local.Range,
+			expressions: []hcl.Expression{local.Expr},
+			evaluate: func(known scope) (cty.Value, hcl.Diagnostics) {
+				r.inherited[address] = r.dependencies(known, []hcl.Expression{local.Expr})
+				return local.evaluate(known)
+			},
+		}
+	}
+	hosts, resources, actions := r.Hosts, r.Resources, r.Actions
+	r.Hosts, r.Resources, r.Actions = map[string]*Host{}, map[string]*Resource{}, map[string]*Action{}
+	for _, block := range hosts {
+		used := expressions(block.Attributes)
+		r.nodes[block.Address()] = node{
+			declared:    block.Range,
+			repetition:  block.repetition,
+			expressions: used,
+			evaluate: func(known scope) (cty.Value, hcl.Diagnostics) {
+				return r.repeat(known, block.repetition, func(one instance, known scope) (cty.Value, hcl.Diagnostics) {
+					host := *block
+					host.Name += one.suffix
+					r.Hosts[host.Name] = &host
+					r.inherited[block.Address()] = union(r.inherited[block.Address()], r.dependencies(known, used))
+					return host.evaluate(known)
+				})
+			},
+		}
+	}
+	for _, address := range slices.Sorted(maps.Keys(resources)) {
+		block := resources[address]
+		diags = append(diags, r.addBlock(address, block, func(resource Resource, _ []string) *Resource {
+			added := &resource
+			r.Resources[added.Address()] = added
+			r.Order = append(r.Order, added.Address())
+			r.instances[address] = append(r.instances[address], added.Address())
+			return added
+		})...)
+	}
+	for _, address := range slices.Sorted(maps.Keys(actions)) {
+		diags = append(diags, r.addBlock(address, &actions[address].Resource, func(resource Resource, after []string) *Resource {
+			added := &Action{Resource: resource, Triggers: after}
+			r.Actions[added.Address()] = added
+			return &added.Resource
+		})...)
+	}
 	return diags
 }
 
-// setDependencies gives the resources, visited in order, the resources they
-// depend on. The other declarations pass on their own dependencies.
-func (c *Config) setDependencies(order []string, targets map[string][]string) {
-	inherited := map[string][]string{}
-	for _, address := range order {
-		var resources []string
-		for _, target := range targets[address] {
-			if _, ok := c.Resources[target]; ok {
-				resources = append(resources, target)
-			} else {
-				resources = append(resources, inherited[target]...)
-			}
-		}
-		slices.Sort(resources)
-		resources = slices.Compact(resources)
-		inherited[address] = resources
-		if resource, ok := c.Resources[address]; ok {
-			resource.Dependencies = resources
-			c.Order = append(c.Order, address)
-		}
-		if action, ok := c.Actions[address]; ok {
-			action.Dependencies = resources
-		}
+// addBlock adds the node of a resource or of an action. The function add adds
+// an instance to the configuration, given the resources it is declared after,
+// and returns it.
+func (r *resolver) addBlock(address string, block *Resource, add func(resource Resource, after []string) *Resource) hcl.Diagnostics {
+	host, after, diags := block.links()
+	if diags.HasErrors() {
+		return diags
 	}
+	used := expressions(block.Attributes)
+	if block.privileged != nil {
+		used = append(used, block.privileged)
+	}
+	r.nodes[address] = node{
+		declared:    block.Range,
+		repetition:  block.repetition,
+		expressions: used,
+		links:       append([]link{host}, after...),
+		evaluate: func(known scope) (cty.Value, hcl.Diagnostics) {
+			return r.repeat(known, block.repetition, func(one instance, known scope) (cty.Value, hcl.Diagnostics) {
+				resource := *block
+				resource.Name += one.suffix
+				hostName, diags := r.hostOf(known, host)
+				resource.HostName = hostName
+				var explicit []string
+				for _, l := range after {
+					addresses, linkDiags := r.linked(known, l)
+					diags = append(diags, linkDiags...)
+					explicit = union(explicit, addresses)
+				}
+				hostBlock, _ := target(host.block)
+				resource.Dependencies = union(explicit, r.dependencies(known, used), r.inherited[hostBlock])
+				added := add(resource, explicit)
+				value, valueDiags := added.evaluate(known)
+				return value, append(diags, valueDiags...)
+			})
+		},
+	}
+	return nil
 }
 
-func (c *Config) nodes() (map[string]node, hcl.Diagnostics) {
-	var diags hcl.Diagnostics
-	nodes := map[string]node{}
-	for _, variable := range c.Variables {
-		nodes[variable.Address()] = node{declared: variable.Range, evaluate: variable.evaluate}
+// repeat evaluates each instance of a block.
+func (r *resolver) repeat(known scope, times repetition, evaluate func(instance, scope) (cty.Value, hcl.Diagnostics)) (cty.Value, hcl.Diagnostics) {
+	instances, diags := times.instances(known)
+	if diags.HasErrors() {
+		return cty.DynamicVal, diags
 	}
-	for _, local := range c.Locals {
-		nodes[local.Address()] = node{
-			declared:    local.Range,
-			expressions: []hcl.Expression{local.Expr},
-			evaluate:    local.evaluate,
+	var list []cty.Value
+	for _, one := range instances {
+		value, valueDiags := evaluate(one, known.with(one.variables))
+		diags = append(diags, valueDiags...)
+		if valueDiags.HasErrors() {
+			// The other instances would have the same errors.
+			return cty.DynamicVal, diags
 		}
+		list = append(list, value)
 	}
-	for _, host := range c.Hosts {
-		nodes[host.Address()] = node{
-			declared:    host.Range,
-			expressions: expressions(host.Attributes),
-			evaluate:    host.evaluate,
-		}
-	}
-	for _, address := range slices.Sorted(maps.Keys(c.Resources)) {
-		resourceNode, nodeDiags := c.Resources[address].node()
-		diags = append(diags, nodeDiags...)
-		nodes[address] = resourceNode
-	}
-	for _, address := range slices.Sorted(maps.Keys(c.Actions)) {
-		action := c.Actions[address]
-		actionNode, nodeDiags := action.node()
-		diags = append(diags, nodeDiags...)
-		nodes[address] = actionNode
-		if len(actionNode.links) > 0 {
-			for _, link := range actionNode.links[1:] {
-				trigger, _ := target(link)
-				action.Triggers = append(action.Triggers, trigger)
-			}
-		}
-	}
-	return nodes, diags
+	return times.value(instances, list), diags
 }
 
-func (r *Resource) node() (node, hcl.Diagnostics) {
-	links, diags := r.links()
-	used := expressions(r.Attributes)
-	if r.privileged != nil {
-		used = append(used, r.privileged)
+// hostOf returns the name of the host that a link names, empty when it is not
+// known yet.
+func (r *resolver) hostOf(known scope, l link) (string, hcl.Diagnostics) {
+	block, _ := target(l.block)
+	suffix, diags := r.suffix(known, block, l)
+	if diags.HasErrors() || suffix == unknownSuffix {
+		return "", diags
 	}
-	return node{declared: r.Range, expressions: used, links: links, evaluate: r.evaluate}, diags
+	name := strings.TrimPrefix(block, "host.") + suffix
+	if _, ok := r.Hosts[name]; ok {
+		return name, nil
+	}
+	if _, ok := r.Hosts[strings.TrimPrefix(block, "host.")+unknownSuffix]; ok {
+		return "", nil
+	}
+	if l.key == nil {
+		return "", severalInstances(block, l.rng)
+	}
+	return "", noInstance(block+suffix, l.rng)
+}
+
+// linked returns the addresses of the resources that a link names.
+func (r *resolver) linked(known scope, l link) ([]string, hcl.Diagnostics) {
+	block, _ := target(l.block)
+	if l.key == nil {
+		return r.instances[block], nil
+	}
+	suffix, diags := r.suffix(known, block, l)
+	if diags.HasErrors() {
+		return nil, diags
+	}
+	if suffix == unknownSuffix || slices.Contains(r.instances[block], block+unknownSuffix) {
+		return r.instances[block], nil
+	}
+	if !slices.Contains(r.instances[block], block+suffix) {
+		return nil, noInstance(block+suffix, l.rng)
+	}
+	return []string{block + suffix}, nil
+}
+
+func (r *resolver) suffix(known scope, block string, l link) (string, hcl.Diagnostics) {
+	if l.key == nil {
+		return "", nil
+	}
+	key, diags := known.of(l.key)
+	if diags.HasErrors() {
+		return "", diags
+	}
+	times := r.nodes[block].repetition
+	if times.count == nil && times.forEach == nil {
+		return "", hcl.Diagnostics{{
+			Severity: hcl.DiagError,
+			Summary:  "Invalid reference",
+			Detail:   block + " is declared once: it has no key.",
+			Subject:  l.rng.Ptr(),
+		}}
+	}
+	return times.suffix(key, l.key)
+}
+
+// dependencies returns the resources that expressions use, directly or
+// through other declarations.
+func (r *resolver) dependencies(known scope, list []hcl.Expression) []string {
+	var found []string
+	for _, expr := range list {
+		for _, use := range uses(expr) {
+			all, isResource := r.instances[use.block]
+			if !isResource {
+				found = union(found, r.inherited[use.block])
+				continue
+			}
+			if use.key != nil {
+				if key, ok := known.keyOf(use.key); ok {
+					suffix, diags := r.nodes[use.block].repetition.suffix(key, use.key)
+					if !diags.HasErrors() && slices.Contains(all, use.block+suffix) {
+						all = []string{use.block + suffix}
+					}
+				}
+			}
+			found = union(found, all)
+		}
+	}
+	return found
+}
+
+// union returns the sorted elements of the lists, each one once.
+func union(lists ...[]string) []string {
+	all := slices.Concat(lists...)
+	slices.Sort(all)
+	return slices.Compact(all)
+}
+
+func severalInstances(block string, subject hcl.Range) hcl.Diagnostics {
+	return hcl.Diagnostics{{
+		Severity: hcl.DiagError,
+		Summary:  "Several instances",
+		Detail:   fmt.Sprintf("%[1]s is declared several times: choose one with its key, such as %[1]s[each.key].", block),
+		Subject:  &subject,
+	}}
+}
+
+func noInstance(address string, subject hcl.Range) hcl.Diagnostics {
+	return hcl.Diagnostics{{
+		Severity: hcl.DiagError,
+		Summary:  "Unknown reference",
+		Detail:   address + " is not declared.",
+		Subject:  &subject,
+	}}
 }
 
 func (v *Variable) evaluate(scope) (cty.Value, hcl.Diagnostics) {
@@ -281,28 +485,24 @@ func (r *Resource) evaluate(known scope) (cty.Value, hcl.Diagnostics) {
 	return r.Value, diags
 }
 
-// links returns the host of the resource and the resources of depends_on.
-func (r *Resource) links() ([]hcl.Traversal, hcl.Diagnostics) {
-	host, hostDiags := hcl.AbsTraversalForExpr(r.Host)
-	if hostDiags.HasErrors() || len(host) != 2 || host.RootName() != "host" {
-		return nil, hcl.Diagnostics{{
+// links returns the host of the block, and the resources it is declared after.
+func (r *Resource) links() (host link, after []link, diags hcl.Diagnostics) {
+	host, ok := linkOf(r.Host)
+	if !ok || host.block.RootName() != "host" {
+		return host, nil, hcl.Diagnostics{{
 			Severity: hcl.DiagError,
 			Summary:  "Invalid host",
 			Detail:   "The host of a resource is a reference to a host, such as host.web1.",
 			Subject:  r.Host.Range().Ptr(),
 		}}
 	}
-	if name, ok := host[1].(hcl.TraverseAttr); ok {
-		r.HostName = name.Name
-	}
-	links := []hcl.Traversal{host}
 	if r.DependsOn == nil {
-		return links, nil
+		return host, nil, nil
 	}
 	items, diags := hcl.ExprList(r.DependsOn)
 	for _, item := range items {
-		resource, itemDiags := hcl.AbsTraversalForExpr(item)
-		if itemDiags.HasErrors() || len(resource) != 2 || reserved[resource.RootName()] {
+		l, ok := linkOf(item)
+		if !ok || reserved[l.block.RootName()] {
 			diags = append(diags, &hcl.Diagnostic{
 				Severity: hcl.DiagError,
 				Summary:  "Invalid dependency",
@@ -311,16 +511,24 @@ func (r *Resource) links() ([]hcl.Traversal, hcl.Diagnostics) {
 			})
 			continue
 		}
-		links = append(links, resource)
+		after = append(after, l)
 	}
-	return links, diags
+	return host, after, diags
 }
 
 // scope is what an expression can use: the values of the declarations, by
 // address, and the functions.
 type scope struct {
+	// local holds each or count, inside the block that has them.
+	local     map[string]cty.Value
 	values    map[string]cty.Value
 	functions map[string]function.Function
+}
+
+// with returns the scope inside an instance of a block.
+func (s scope) with(local map[string]cty.Value) scope {
+	s.local = local
+	return s
 }
 
 // of evaluates an expression whose references all have a value. The result
@@ -328,6 +536,9 @@ type scope struct {
 func (s scope) of(expr hcl.Expression) (cty.Value, hcl.Diagnostics) {
 	roots := map[string]map[string]cty.Value{}
 	for _, reference := range expr.Variables() {
+		if _, ok := s.local[reference.RootName()]; ok {
+			continue
+		}
 		address, _ := target(reference)
 		root, name, _ := strings.Cut(address, ".")
 		if roots[root] == nil {
@@ -336,6 +547,7 @@ func (s scope) of(expr hcl.Expression) (cty.Value, hcl.Diagnostics) {
 		roots[root][name] = s.values[address]
 	}
 	context := &hcl.EvalContext{Variables: map[string]cty.Value{}, Functions: s.functions}
+	maps.Copy(context.Variables, s.local)
 	for root, names := range roots {
 		context.Variables[root] = cty.ObjectVal(names)
 	}

@@ -13,11 +13,15 @@ import (
 
 // Host is a machine the resources are applied to.
 type Host struct {
+	// Name is the name of the block, with the key of the instance when the
+	// block is declared several times.
 	Name       string
 	Attributes hcl.Attributes
 	// Value is an object with every argument, null when it is not set.
 	Value cty.Value
 	Range hcl.Range
+
+	repetition repetition
 }
 
 // The connections to a host.
@@ -32,6 +36,8 @@ func (h *Host) Address() string { return "host." + h.Name }
 // Resource is a thing to manage on a host.
 type Resource struct {
 	Type string
+	// Name is the name of the block, with the key of the instance when the
+	// block is declared several times.
 	Name string
 	// Host is the expression of the host the resource belongs to.
 	Host hcl.Expression
@@ -53,6 +59,7 @@ type Resource struct {
 	Range hcl.Range
 
 	privileged hcl.Expression
+	repetition repetition
 }
 
 // Address is the name of the resource in a reference.
@@ -106,7 +113,7 @@ var actionSchema = &hcl.BodySchema{
 
 // reserved are the first names of the references that are not resources: no
 // resource type can have them.
-var reserved = map[string]bool{"var": true, "local": true, "host": true, "action": true}
+var reserved = map[string]bool{"var": true, "local": true, "host": true, "action": true, "each": true, "count": true}
 
 // decode adds the blocks of a file to the configuration.
 func (c *Config) decode(body hcl.Body) hcl.Diagnostics {
@@ -133,8 +140,12 @@ func (c *Config) decode(body hcl.Body) hcl.Diagnostics {
 }
 
 func (c *Config) decodeHost(block *hcl.Block) hcl.Diagnostics {
-	content, diags := block.Body.Content(hostSchema)
-	host := &Host{Name: block.Labels[0], Attributes: content.Attributes, Range: block.DefRange}
+	repeated, remain, diags := block.Body.PartialContent(&hcl.BodySchema{Attributes: repetitionSchema})
+	content, contentDiags := remain.Content(hostSchema)
+	diags = append(diags, contentDiags...)
+	times, timesDiags := decodeRepetition(repeated)
+	diags = append(diags, timesDiags...)
+	host := &Host{Name: block.Labels[0], Attributes: content.Attributes, Range: block.DefRange, repetition: times}
 	if previous, ok := c.Hosts[host.Name]; ok {
 		return append(diags, duplicate(host.Address(), host.Range, previous.Range))
 	}
@@ -172,7 +183,11 @@ func (c *Config) decodeAction(block *hcl.Block) hcl.Diagnostics {
 // decodeBlock decodes what resources and actions have in common; after is the
 // name of the argument that lists the resources they come after.
 func decodeBlock(block *hcl.Block, schema *hcl.BodySchema, after string) (*Resource, hcl.Diagnostics) {
-	content, remain, diags := block.Body.PartialContent(schema)
+	repeated, remain, diags := block.Body.PartialContent(&hcl.BodySchema{Attributes: repetitionSchema})
+	times, timesDiags := decodeRepetition(repeated)
+	diags = append(diags, timesDiags...)
+	content, remain, contentDiags := remain.PartialContent(schema)
+	diags = append(diags, contentDiags...)
 	attributes, attributeDiags := remain.JustAttributes()
 	diags = append(diags, attributeDiags...)
 
@@ -182,6 +197,7 @@ func decodeBlock(block *hcl.Block, schema *hcl.BodySchema, after string) (*Resou
 		Attributes: attributes,
 		Privileged: cty.False,
 		Range:      block.DefRange,
+		repetition: times,
 	}
 	if attribute, ok := content.Attributes["host"]; ok {
 		resource.Host = attribute.Expr

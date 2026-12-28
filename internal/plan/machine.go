@@ -149,8 +149,11 @@ func (p place) do(request agent.Request) (*resource.Object, error) {
 }
 
 // reach tells how to reach a declared host. It is false when a value is not
-// known.
+// known, or when there is no host as its key is not.
 func reach(declared *config.Host) (transport.Host, bool) {
+	if declared == nil {
+		return transport.Host{}, false
+	}
 	connection := declared.Value.GetAttr("connection")
 	if !connection.IsKnown() || connection.Type() != cty.String {
 		return transport.Host{}, false
