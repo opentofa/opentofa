@@ -83,3 +83,26 @@ func TestFileWriteInMissingDirectory(t *testing.T) {
 		t.Error("got no error")
 	}
 }
+
+func TestFileUnderRoot(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "etc"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	want := file("/etc/motd", "hello\n", "")
+	if err := (File{}).Write(root, want); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "etc", "motd")); err != nil {
+		t.Error(err)
+	}
+	if got, err := (File{}).Read(root, "/etc/motd"); err != nil || !got.Equal(want) {
+		t.Errorf("got %v (%v), want %v", got, err, want)
+	}
+	if err := (File{}).Delete(root, "/etc/motd"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := (File{}).Read(root, "/etc/motd"); err != nil || got != nil {
+		t.Errorf("got %v (%v), want no file", got, err)
+	}
+}
