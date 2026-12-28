@@ -321,6 +321,22 @@ resource "check" "web" {
 The command must change nothing: `plan` runs it too, and has nothing to show
 when it succeeds.
 
+### Kernel parameters
+
+`sysctl` sets a parameter of the kernel, now and when the machine starts:
+
+```hcl
+resource "sysctl" "forward" {
+  host       = host.web
+  privileged = true
+  name       = "net.ipv4.ip_forward"
+  value      = 1
+}
+```
+
+`plan` compares the value that the kernel uses, not only the file. A parameter
+that is no longer declared keeps its value until the machine restarts.
+
 ### Order
 
 A resource is handled after those it refers to and those in its `depends_on`.
