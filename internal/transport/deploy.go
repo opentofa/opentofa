@@ -1,0 +1,89 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Chris <goabonga@pm.me>
+
+package transport
+
+import (
+	"bufio"
+	"embed"
+	"fmt"
+	"io"
+	"io/fs"
+	"os/exec"
+	"strings"
+
+	"github.com/opentofa/opentofa/internal/agent"
+)
+
+// agents holds the compressed agent of each platform, put there by make
+// agents.
+//
+//go:embed all:agents
+var embedded embed.FS
+
+// platformMark starts the line that gives the platform of a machine.
+const platformMark = "tofa-platform "
+
+// script receives the agent on its input, in a directory that only the user
+// can read, runs it, then deletes it, also when the connection is lost.
+const script = `d=$(mktemp -d) || exit 1; ` +
+	`clean() { rm -rf "$d"; }; trap clean EXIT; trap "exit 1" HUP INT TERM; ` +
+	`echo "` + platformMark + `$(uname -sm)"; ` +
+	`read -r size && [ -n "$size" ] || exit 1; ` +
+	`head -c "$size" | gzip -dc >"$d/tofa-agent" && ` +
+	`chmod 700 "$d/tofa-agent" && "$d/tofa-agent"`
+
+// deploy starts a command that runs the script, and sends it the agent of
+// its platform.
+func deploy(command *exec.Cmd, agents fs.FS) (*agent.Client, error) {
+	process, err := agent.Start(command)
+	if err != nil {
+		return nil, err
+	}
+	output := bufio.NewReader(process.Output)
+	process.Output = output
+	platform, err := readPlatform(output)
+	if err != nil {
+		return nil, process.Fail(fmt.Errorf("the machine did not answer: %w", err))
+	}
+	program, err := fs.ReadFile(agents, "agents/tofa-agent_"+platform+".gz")
+	if err != nil {
+		_ = process.Fail(err)
+		return nil, fmt.Errorf("this build of tofa has no agent for %s", platform)
+	}
+	if _, err = fmt.Fprintf(process.Input, "%d\n", len(program)); err == nil {
+		_, err = process.Input.Write(program)
+	}
+	if err != nil {
+		return nil, process.Fail(fmt.Errorf("cannot send the agent: %w", err))
+	}
+	return process.Client()
+}
+
+// readPlatform reads the platform of a machine, after what its shell may
+// write when it starts.
+func readPlatform(output *bufio.Reader) (string, error) {
+	for {
+		line, err := output.ReadString('\n')
+		if name, ok := strings.CutPrefix(strings.TrimSpace(line), platformMark); ok {
+			return platform(name), nil
+		}
+		if err == io.EOF {
+			return "", io.ErrUnexpectedEOF
+		} else if err != nil {
+			return "", err
+		}
+	}
+}
+
+// platform turns the output of uname -sm into the name Go gives to it.
+func platform(uname string) string {
+	system, machine, _ := strings.Cut(strings.ToLower(uname), " ")
+	switch machine {
+	case "x86_64":
+		machine = "amd64"
+	case "aarch64":
+		machine = "arm64"
+	}
+	return system + "_" + machine
+}

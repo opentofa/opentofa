@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Chris <goabonga@pm.me>
+
+// Package transport reaches the machines: it copies the agent there, talks
+// to it and leaves nothing behind.
+package transport
+
+import (
+	"net"
+	"os"
+	"os/exec"
+	"strconv"
+
+	"github.com/opentofa/opentofa/internal/agent"
+	"github.com/opentofa/opentofa/internal/resource"
+)
+
+// Host tells how to reach a machine.
+type Host struct {
+	// Local tells that it is the machine this process runs on.
+	Local   bool
+	Address string
+	// User and Port are left to the configuration of SSH when they are not
+	// set.
+	User string
+	Port int
+}
+
+// Endpoint identifies the machine: two hosts that have the same one are the
+// same machine.
+func (h Host) Endpoint() string {
+	if h.Local {
+		return "local"
+	}
+	return net.JoinHostPort(h.Address, strconv.Itoa(h.Port))
+}
+
+// Machine runs requests on a machine.
+type Machine interface {
+	Do(request agent.Request) (*resource.Object, error)
+	// Close removes the agent from the machine.
+	Close() error
+}
+
+// Connector connects to machines.
+type Connector struct {
+	// SSHConfig is the configuration file given to ssh, its default ones
+	// when it is empty.
+	SSHConfig string
+}
+
+// Connect returns the machine of a host.
+func (c Connector) Connect(host Host) (Machine, error) {
+	if !host.Local {
+		return deploy(exec.Command("ssh", c.arguments(host)...), embedded)
+	}
+	server := &agent.Server{Root: "/"}
+	if os.Geteuid() != 0 {
+		server.Elevate = func() (*agent.Client, error) {
+			return deploy(exec.Command("sh", "-c", script), embedded)
+		}
+	}
+	return server, nil
+}
+
+// arguments returns the arguments of ssh. It never asks anything, so that a
+// host whose key is not known is refused.
+func (c Connector) arguments(host Host) []string {
+	arguments := []string{
+		"-T", "-a", "-x",
+		"-o", "BatchMode=yes",
+		"-o", "LogLevel=ERROR",
+		"-o", "ConnectTimeout=15",
+		"-o", "ServerAliveInterval=15",
+		"-o", "ClearAllForwardings=yes",
+	}
+	if c.SSHConfig != "" {
+		arguments = append(arguments, "-F", c.SSHConfig)
+	}
+	if host.User != "" {
+		arguments = append(arguments, "-l", host.User)
+	}
+	if host.Port != 0 {
+		arguments = append(arguments, "-p", strconv.Itoa(host.Port))
+	}
+	// The login shell may not be a POSIX one. The script has no single quote.
+	return append(arguments, "--", host.Address, "exec sh -c '"+script+"'")
+}
