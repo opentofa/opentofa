@@ -8,6 +8,8 @@
 #   lab.sh up        create the missing machines, start them, wait for SSH
 #   lab.sh down      stop the machines, keep their disks
 #   lab.sh status    show the machines, their address and their SSH access
+#   lab.sh plan      show what the configuration of config/ changes on each machine
+#   lab.sh apply     make these changes, without asking
 #   lab.sh destroy   delete the machines, their disks and the network
 #
 # The state, the SSH keys and the known hosts are kept in LAB_DIR, outside the
@@ -62,11 +64,16 @@ machines() {
 
 state_of() { on_libvirt domstate "$1" 2>/dev/null | head -n 1 || true; }
 
-answers() {
+# Runs a command on the machine at an address.
+on_machine() {
+  local address=$1
+  shift
   ssh -F /dev/null -i "$LAB_DIR/id_ed25519" -o IdentitiesOnly=yes -o BatchMode=yes \
     -o ConnectTimeout=2 -o StrictHostKeyChecking=yes \
-    -o UserKnownHostsFile="$LAB_DIR/known_hosts" "lab@$1" true </dev/null 2>/dev/null
+    -o UserKnownHostsFile="$LAB_DIR/known_hosts" "lab@$address" "$@"
 }
+
+answers() { on_machine "$1" true </dev/null 2>/dev/null; }
 
 create_key() {
   [ -f "$LAB_DIR/$1" ] || ssh-keygen -q -t ed25519 -N "" -C tofa-lab -f "$LAB_DIR/$1"
@@ -143,6 +150,26 @@ status() {
   done < <(machines)
 }
 
+# Copies the command and the configuration to each machine and runs them
+# there. The state stays on the machine, in ~/tofa.
+run_tofa() {
+  require jq ssh tar virsh
+  local bin=$here/../bin name domain address
+  [ -x "$bin/tofa" ] || die "bin/tofa is missing: run make build"
+  [ -n "$(machines)" ] || die "the lab is not created: run make lab-up"
+  while read -r name domain address; do
+    [ "$(state_of "$domain")" = "running" ] || die "$name is not running: run make lab-up"
+    echo "=== $name ($address)"
+    tar -c -C "$bin" tofa -C "$here/config" . \
+      | on_machine "$address" "mkdir -p tofa && rm -f tofa/*.hcl && tar -x -C tofa"
+    on_machine "$address" sudo tofa/tofa -chdir=tofa "$@" </dev/null
+  done < <(machines)
+}
+
+plan() { run_tofa plan; }
+
+apply() { run_tofa apply -auto-approve; }
+
 destroy() {
   require jq tofu
   if [ -s "$STATE" ]; then
@@ -154,6 +181,6 @@ destroy() {
 }
 
 case "${1:-}" in
-  up | down | status | destroy) "$1" ;;
-  *) die "usage: lab.sh up|down|status|destroy" ;;
+  up | down | status | plan | apply | destroy) "$1" ;;
+  *) die "usage: lab.sh up|down|status|plan|apply|destroy" ;;
 esac

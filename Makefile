@@ -9,7 +9,7 @@ export PATH := $(BIN):$(PATH)
 GOLANGCI_LINT = $(GO) tool -modfile=tools/golangci-lint/go.mod golangci-lint
 GORELEASER = $(GO) tool -modfile=tools/goreleaser/go.mod goreleaser
 
-.PHONY: help prepare build test format format-check lint snapshot lab-up lab-down lab-status lab-destroy
+.PHONY: help prepare build test format format-check lint snapshot lab-up lab-down lab-status lab-plan lab-apply lab-destroy
 .DEFAULT_GOAL := help
 
 help: ## Show the targets.
@@ -45,6 +45,12 @@ lab-down: ## Stop the machines of the lab and keep their disks.
 
 lab-status: ## Show the machines of the lab, their address and SSH access.
 	lab/lab.sh status
+
+lab-plan: build ## Show what lab/config changes on each machine of the lab.
+	lab/lab.sh plan
+
+lab-apply: build ## Apply lab/config on each machine of the lab, without asking.
+	lab/lab.sh apply
 
 lab-destroy: prepare ## Delete the machines of the lab, their disks and network.
 	lab/lab.sh destroy
