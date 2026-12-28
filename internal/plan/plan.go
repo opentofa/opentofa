@@ -12,6 +12,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/hashicorp/hcl/v2"
 
@@ -19,7 +20,6 @@ import (
 	"github.com/opentofa/opentofa/internal/graph"
 	"github.com/opentofa/opentofa/internal/resource"
 	"github.com/opentofa/opentofa/internal/state"
-	"github.com/opentofa/opentofa/internal/transport"
 )
 
 // Action is what a change does.
@@ -73,9 +73,11 @@ type Change struct {
 type Plan struct {
 	Changes []*Change
 
+	// mutex protects the state while the changes are made.
+	mutex    sync.Mutex
 	state    *state.State
 	store    *state.Store
-	machines machines
+	machines *machines
 }
 
 // Close ends the connections to the machines.
@@ -104,7 +106,7 @@ func New(configuration *config.Config, store *state.Store, connect Connect) (_ *
 		return nil, append(diags, failure("Cannot read the state", err, nil))
 	}
 
-	plan := &Plan{state: recorded, store: store, machines: machines{connect: connect, open: map[string]transport.Machine{}}}
+	plan := &Plan{state: recorded, store: store, machines: newMachines(connect)}
 	defer func() {
 		if diags.HasErrors() {
 			_ = plan.Close()
@@ -118,13 +120,14 @@ func New(configuration *config.Config, store *state.Store, connect Connect) (_ *
 	for _, t := range declared {
 		claimed[claim(t.host.Endpoint(), t.declared.Type, t.object.Attributes[t.kind.Key()])] = true
 	}
-	for _, t := range declared {
-		change, err := plan.compare(configuration, t, claimed)
+	plan.Changes = make([]*Change, len(declared))
+	errs := make([]error, len(declared))
+	each(len(declared), func(i int) { plan.Changes[i], errs[i] = plan.compare(configuration, declared[i], claimed) })
+	for i, err := range errs {
 		if err != nil {
-			diags = append(diags, failure("Cannot read "+t.declared.Address(), err, t.declared.Range.Ptr()))
-			continue
+			t := declared[i].declared
+			diags = append(diags, failure("Cannot read "+t.Address(), err, t.Range.Ptr()))
 		}
-		plan.Changes = append(plan.Changes, change)
 	}
 	removed, err := plan.removals(configuration, claimed)
 	if err != nil {
@@ -153,15 +156,20 @@ func ready(t target) hcl.Diagnostics {
 // reachAll connects to the hosts of the declared resources, and reports each
 // one that cannot be reached once.
 func (p *Plan) reachAll(configuration *config.Config, declared []target) hcl.Diagnostics {
-	var diags hcl.Diagnostics
-	tried := map[string]bool{}
+	var hosts []target
+	seen := map[string]bool{}
 	for _, t := range declared {
-		if tried[t.host.Endpoint()] {
-			continue
+		if !seen[t.host.Endpoint()] {
+			seen[t.host.Endpoint()] = true
+			hosts = append(hosts, t)
 		}
-		tried[t.host.Endpoint()] = true
-		if _, err := p.machines.get(t.host); err != nil {
-			host := configuration.Hosts[t.declared.HostName]
+	}
+	errs := make([]error, len(hosts))
+	each(len(hosts), func(i int) { _, errs[i] = p.machines.get(hosts[i].host) })
+	var diags hcl.Diagnostics
+	for i, err := range errs {
+		if err != nil {
+			host := configuration.Hosts[hosts[i].declared.HostName]
 			diags = append(diags, failure("Unreachable host", err, host.Range.Ptr()))
 		}
 	}
@@ -255,30 +263,35 @@ func (p *Plan) removals(configuration *config.Config, claimed map[string]bool) (
 			return nil, fmt.Errorf("%s has the unknown type %q in the state", address, recorded.Type)
 		}
 		change := &Change{
-			Address:  address,
-			Host:     recorded.Host,
-			Action:   Forget,
-			Recorded: recorded,
-			kind:     kind,
-		}
-		if change.at, err = p.lastPlace(configuration, recorded); err != nil {
-			return nil, err
-		}
-		key := recorded.Attributes[kind.Key()]
-		if !claimed[claim(change.at.host.Endpoint(), recorded.Type, key)] {
-			if change.Actual, err = change.at.read(key); err != nil {
-				return nil, err
-			}
-			if change.Actual != nil {
-				change.Action = Delete
-				if err := p.drift(change, change.Actual); err != nil {
-					return nil, err
-				}
-			}
+			Address:   address,
+			Host:      recorded.Host,
+			Action:    Forget,
+			Recorded:  recorded,
+			kind:      kind,
+			dependsOn: recorded.DependsOn,
 		}
 		changes = append(changes, change)
 	}
-	return changes, nil
+	errs := make([]error, len(changes))
+	each(len(changes), func(i int) { errs[i] = p.compareRemoved(configuration, changes[i], claimed) })
+	return changes, errors.Join(errs...)
+}
+
+// compareRemoved completes the change of a resource that is no longer
+// declared.
+func (p *Plan) compareRemoved(configuration *config.Config, change *Change, claimed map[string]bool) (err error) {
+	if change.at, err = p.lastPlace(configuration, change.Recorded); err != nil {
+		return err
+	}
+	key := change.Recorded.Attributes[change.kind.Key()]
+	if claimed[claim(change.at.host.Endpoint(), change.Recorded.Type, key)] {
+		return nil
+	}
+	if change.Actual, err = change.at.read(key); err != nil || change.Actual == nil {
+		return err
+	}
+	change.Action = Delete
+	return p.drift(change, change.Actual)
 }
 
 // drift compares an object with what was last applied.

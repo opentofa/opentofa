@@ -135,7 +135,7 @@ func TestReachUnknownValue(t *testing.T) {
 }
 
 func TestCloseClosesEveryMachine(t *testing.T) {
-	m := machines{connect: transport.Connector{}.Connect, open: map[string]transport.Machine{}}
+	m := newMachines(transport.Connector{}.Connect)
 	if _, err := m.get(transport.Host{Local: true}); err != nil {
 		t.Fatal(err)
 	}

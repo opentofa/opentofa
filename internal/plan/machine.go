@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 
 	"github.com/zclconf/go-cty/cty"
 
@@ -20,37 +21,90 @@ import (
 // Connect returns the machine of a host.
 type Connect func(transport.Host) (transport.Machine, error)
 
-// machines holds a connection to each machine that was needed.
+// maxParallel is the number of machines that are connected to, or changed, at
+// the same time.
+const maxParallel = 10
+
+// machines holds a connection to each machine that was needed. Several
+// goroutines can use it.
 type machines struct {
 	connect Connect
-	open    map[string]transport.Machine
+	slots   chan struct{}
+
+	mutex sync.Mutex
+	open  map[string]*connection
 }
 
-func (m *machines) get(host transport.Host) (transport.Machine, error) {
-	if machine, ok := m.open[host.Endpoint()]; ok {
-		return machine, nil
-	}
-	machine, err := m.connect(host)
-	if err != nil {
-		return nil, fmt.Errorf("cannot reach %s: %w", host.Address, err)
-	}
-	m.open[host.Endpoint()] = machine
-	return machine, nil
+func newMachines(connect Connect) *machines {
+	return &machines{connect: connect, slots: make(chan struct{}, maxParallel), open: map[string]*connection{}}
 }
 
+// connection is a machine that answers one request at a time.
+type connection struct {
+	once    sync.Once
+	mutex   sync.Mutex
+	machine transport.Machine
+	err     error
+}
+
+func (c *connection) Do(request agent.Request) (*resource.Object, error) {
+	c.mutex.Lock()
+	defer c.mutex.Unlock()
+	return c.machine.Do(request)
+}
+
+// get returns the connection to a machine. It connects the first time only,
+// also when that fails.
+func (m *machines) get(host transport.Host) (*connection, error) {
+	m.mutex.Lock()
+	c, ok := m.open[host.Endpoint()]
+	if !ok {
+		c = &connection{}
+		m.open[host.Endpoint()] = c
+	}
+	m.mutex.Unlock()
+
+	c.once.Do(func() {
+		m.slots <- struct{}{}
+		defer func() { <-m.slots }()
+		if c.machine, c.err = m.connect(host); c.err != nil {
+			c.err = fmt.Errorf("cannot reach %s: %w", host.Address, c.err)
+		}
+	})
+	if c.err != nil {
+		return nil, c.err
+	}
+	return c, nil
+}
+
+// close ends the connections. Nothing else uses them any more.
 func (m *machines) close() error {
-	var errs []error
-	for _, machine := range m.open {
-		errs = append(errs, machine.Close())
+	var open []*connection
+	for _, c := range m.open {
+		if c.err == nil {
+			open = append(open, c)
+		}
 	}
 	clear(m.open)
+	errs := make([]error, len(open))
+	each(len(open), func(i int) { errs[i] = open[i].machine.Close() })
 	return errors.Join(errs...)
+}
+
+// each calls a function with every number below n, all at the same time, and
+// waits for the end of the calls.
+func each(n int, call func(i int)) {
+	var group sync.WaitGroup
+	for i := range n {
+		group.Go(func() { call(i) })
+	}
+	group.Wait()
 }
 
 // place is where the objects of a type are read and written.
 type place struct {
 	host       transport.Host
-	machine    transport.Machine
+	machine    *connection
 	typeName   string
 	privileged bool
 }
