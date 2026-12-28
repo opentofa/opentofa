@@ -19,7 +19,7 @@ const defaultMode = "0644"
 var validMode = regexp.MustCompile(`^0[0-7]{3}$`)
 
 // File is a regular file with a content and permissions. An existing file
-// keeps its owner and its group.
+// keeps its owner and its group when they are not declared.
 type File struct{}
 
 // checkPath checks the path of what a resource manages.
@@ -42,11 +42,11 @@ func (File) Key() string { return "path" }
 
 // Arguments returns the arguments of a file.
 func (File) Arguments() map[string]Argument {
-	return map[string]Argument{
-		"path":    {Required: true, Check: checkPath},
-		"content": {Required: true, Secret: true},
-		"mode":    {Check: checkMode},
-	}
+	arguments := ownership()
+	arguments["path"] = Argument{Required: true, Check: checkPath}
+	arguments["content"] = Argument{Required: true, Secret: true}
+	arguments["mode"] = Argument{Check: checkMode}
+	return arguments
 }
 
 // Object returns the file that the arguments describe.
@@ -56,7 +56,7 @@ func (File) Object(arguments map[string]string) *Object {
 		mode = defaultMode
 	}
 	return &Object{
-		Attributes: map[string]string{"path": arguments["path"], "mode": mode},
+		Attributes: copySet(arguments, map[string]string{"path": arguments["path"], "mode": mode}, "owner", "group"),
 		Content:    []byte(arguments["content"]),
 	}
 }
@@ -78,7 +78,8 @@ func (File) Read(root, path string) (*Object, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Object{Attributes: map[string]string{"path": path, "mode": octal(info.Mode())}, Content: content}, nil
+	attributes, err := withOwner(root, info, map[string]string{"path": path, "mode": octal(info.Mode())})
+	return &Object{Attributes: attributes, Content: content}, err
 }
 
 // Write replaces the file at once: a reader sees the old content or the new
@@ -103,6 +104,9 @@ func (File) Write(root string, object *Object) (err error) {
 		return err
 	}
 	if err = keepOwner(path, temporary); err != nil {
+		return err
+	}
+	if err = chown(root, object.Attributes, temporary.Chown); err != nil {
 		return err
 	}
 	if err = temporary.Chmod(fs.FileMode(mode)); err != nil {
