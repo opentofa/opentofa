@@ -1,0 +1,141 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Chris <goabonga@pm.me>
+
+package agent
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os/exec"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/opentofa/opentofa/internal/resource"
+	"github.com/opentofa/opentofa/internal/version"
+)
+
+// closeTimeout is how long an agent has to stop once its input is closed.
+const closeTimeout = 10 * time.Second
+
+// Client sends requests to an agent that another process holds.
+type Client struct {
+	command   *exec.Cmd
+	input     io.WriteCloser
+	requests  *json.Encoder
+	responses *json.Decoder
+	errors    *tail
+}
+
+// Process is a started command whose input and output reach an agent.
+type Process struct {
+	Command *exec.Cmd
+	Input   io.WriteCloser
+	Output  io.Reader
+	errors  *tail
+}
+
+// Start starts a command and connects to its input and its output.
+func Start(command *exec.Cmd) (*Process, error) {
+	process := &Process{Command: command, errors: &tail{}}
+	command.Stderr = process.errors
+	command.WaitDelay = closeTimeout
+	var err error
+	if process.Input, err = command.StdinPipe(); err != nil {
+		return nil, err
+	}
+	if process.Output, err = command.StdoutPipe(); err != nil {
+		return nil, err
+	}
+	if err := command.Start(); err != nil {
+		return nil, err
+	}
+	return process, nil
+}
+
+// Fail stops the process and returns the error with what the process wrote
+// about it.
+func (p *Process) Fail(err error) error {
+	_ = p.Input.Close()
+	timer := time.AfterFunc(closeTimeout, func() { _ = p.Command.Process.Kill() })
+	defer timer.Stop()
+	_, _ = io.Copy(io.Discard, p.Output)
+	_ = p.Command.Wait()
+	if text := p.errors.String(); text != "" {
+		return errors.New(text)
+	}
+	return err
+}
+
+// Client waits for the first message of the agent and returns its client.
+func (p *Process) Client() (*Client, error) {
+	client := &Client{
+		command:   p.Command,
+		input:     p.Input,
+		requests:  json.NewEncoder(p.Input),
+		responses: json.NewDecoder(p.Output),
+		errors:    p.errors,
+	}
+	var first hello
+	if err := client.responses.Decode(&first); err != nil {
+		return nil, p.Fail(fmt.Errorf("the agent did not start: %w", err))
+	}
+	if first.Version != version.Version {
+		return nil, p.Fail(fmt.Errorf("the agent has the version %s instead of %s", first.Version, version.Version))
+	}
+	return client, nil
+}
+
+// Do sends a request and waits for its result.
+func (c *Client) Do(request Request) (*resource.Object, error) {
+	var response Response
+	err := c.requests.Encode(request)
+	if err == nil {
+		err = c.responses.Decode(&response)
+	}
+	if err != nil {
+		if text := c.errors.String(); text != "" {
+			return nil, fmt.Errorf("the agent stopped: %s", text)
+		}
+		return nil, fmt.Errorf("the agent stopped: %w", err)
+	}
+	if response.Error != "" {
+		return nil, errors.New(response.Error)
+	}
+	return response.Object, nil
+}
+
+// Close stops the agent and waits for its end.
+func (c *Client) Close() error {
+	_ = c.input.Close()
+	timer := time.AfterFunc(closeTimeout, func() { _ = c.command.Process.Kill() })
+	defer timer.Stop()
+	return c.command.Wait()
+}
+
+// tail keeps the end of what a process writes about its errors.
+type tail struct {
+	mutex sync.Mutex
+	text  []byte
+}
+
+const tailSize = 4096
+
+func (t *tail) Write(text []byte) (int, error) {
+	t.mutex.Lock()
+	defer t.mutex.Unlock()
+	t.text = append(t.text, text...)
+	if len(t.text) > tailSize {
+		t.text = bytes.Clone(t.text[len(t.text)-tailSize:])
+	}
+	return len(text), nil
+}
+
+func (t *tail) String() string {
+	t.mutex.Lock()
+	defer t.mutex.Unlock()
+	return strings.TrimSpace(string(t.text))
+}
