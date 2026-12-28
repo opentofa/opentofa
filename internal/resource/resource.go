@@ -122,6 +122,7 @@ var types = map[string]Type{
 	"authorized_key":     AuthorizedKey{},
 	"check":              Check{},
 	"command":            Shell{},
+	"cron":               Cron{},
 	"directory":          Directory{},
 	"download":           Download{},
 	"file":               File{},
