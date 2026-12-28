@@ -374,7 +374,7 @@ golangci-lint is pinned in `tools/golangci-lint/go.mod` and built by
 
 ## Lab
 
-The lab runs two Debian 13 machines on their own libvirt network. It is
+The lab runs machines of several distributions on their own libvirt network. It is
 described in `lab/` with [OpenTofu](https://opentofu.org/).
 
 ```bash
@@ -390,12 +390,14 @@ It requires `virsh`, `jq`, `curl` and OpenSSH, and an account allowed to use
 `qemu:///system` with KVM and UEFI firmware (OVMF). OpenTofu is installed by
 `make prepare`, which `lab-up` and `lab-destroy` run first: the pinned version
 goes into `.bin/`, once its SHA-256 sum is checked. The first start also
-downloads the pinned Debian image and checks its SHA-512 sum.
+downloads the pinned images, about 3 GB, and checks their sums.
 
-| Machine | Address |
-| --- | --- |
-| `node1` | `10.36.10.11` |
-| `node2` | `10.36.10.12` |
+| Machine | Address | Distribution |
+| --- | --- | --- |
+| `node1` | `10.36.10.11` | Debian 13 |
+| `node2` | `10.36.10.12` | Debian 13 |
+| `centos` | `10.36.10.13` | CentOS Stream 10 |
+| `arch` | `10.36.10.14` | Arch Linux |
 
 `lab/config/` is a tofa configuration to try the command on real
 machines. `lab-plan` and `lab-apply` run the built command on it, and reach the
@@ -410,7 +412,7 @@ password:
 ssh -F ~/.local/state/tofa-lab/ssh_config node1
 ```
 
-The number of machines, their size, the network range and the DNS resolvers
+The number of machines, their distribution and size, the network range and the DNS resolvers
 are variables of `lab/variables.tf`; override them in
 `lab/terraform.tfvars`, which git ignores.
 
