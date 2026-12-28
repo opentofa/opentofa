@@ -5,8 +5,10 @@ package main
 
 import (
 	"errors"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/opentofa/opentofa/internal/version"
@@ -32,6 +34,22 @@ func TestCommand(t *testing.T) {
 		}
 		if want := "tofa " + version.Version + "\n"; string(out) != want {
 			t.Errorf("stdout: got %q, want %q", out, want)
+		}
+	})
+
+	t.Run("validate", func(t *testing.T) {
+		dir := t.TempDir()
+		text := "resource \"file\" \"motd\" {\n  host = host.web1\n}\n"
+		if err := os.WriteFile(filepath.Join(dir, "main.hcl"), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		out, err := exec.Command(bin, "validate", dir).CombinedOutput()
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || exit.ExitCode() != 1 {
+			t.Fatalf("got %v, want the exit code 1", err)
+		}
+		if !strings.Contains(string(out), "main.hcl line 2") {
+			t.Errorf("got %q, want the position of the error", out)
 		}
 	})
 
