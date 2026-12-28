@@ -71,6 +71,8 @@ type Resource struct {
 	// Adopted tells that the object was there before it was managed.
 	Adopted    bool              `json:"adopted,omitempty"`
 	Attributes map[string]string `json:"attributes"`
+	// Options tell how to delete the object.
+	Options map[string]string `json:"options,omitempty"`
 	// Brought holds the versions, by name, of what came with the object.
 	Brought   map[string]string `json:"brought,omitempty"`
 	DependsOn []string          `json:"depends_on,omitempty"`
