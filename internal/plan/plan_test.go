@@ -51,7 +51,7 @@ func (l *lab) plan(resources ...string) (*Plan, hcl.Diagnostics) {
 	l.Helper()
 	text := "host \"me\" { connection = \"local\" }\n" + strings.Join(resources, "")
 	l.check(os.WriteFile(filepath.Join(l.configuration, "main.hcl"), []byte(text), 0o600))
-	configuration, diags := config.Load(l.configuration)
+	configuration, diags := config.Load(l.configuration, nil)
 	if diags.HasErrors() {
 		l.Fatal(diags)
 	}

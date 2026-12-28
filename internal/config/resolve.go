@@ -142,6 +142,9 @@ func (c *Config) nodes() (map[string]node, hcl.Diagnostics) {
 }
 
 func (v *Variable) evaluate(values) (cty.Value, hcl.Diagnostics) {
+	if v.Input != cty.NilVal {
+		return v.Input, nil
+	}
 	if v.Default == cty.NilVal {
 		return cty.UnknownVal(v.Type), nil
 	}

@@ -23,7 +23,7 @@ func showPlan(args []string, stdout, stderr io.Writer) int {
 // makePlan computes and shows the plan of a directory. The plan is nil when
 // the exit code is not ExitOK.
 func makePlan(dir string, store *state.Store, stdout, stderr io.Writer) (*plan.Plan, int) {
-	configuration, diags := config.Load(dir)
+	configuration, diags := config.Load(dir, nil)
 	if diags.HasErrors() {
 		return nil, report(stderr, configuration, diags)
 	}

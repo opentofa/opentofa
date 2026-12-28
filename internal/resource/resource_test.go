@@ -23,7 +23,7 @@ func decode(t *testing.T, kind, body string) (*Object, bool, hcl.Diagnostics) {
 	if err := os.WriteFile(filepath.Join(dir, "main.hcl"), []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	configuration, diags := config.Load(dir)
+	configuration, diags := config.Load(dir, nil)
 	if diags.HasErrors() {
 		t.Fatal(diags)
 	}

@@ -35,8 +35,9 @@ type Config struct {
 
 // Load reads the configuration files of a directory, without its
 // subdirectories. The configuration is never nil: its files give the source
-// of the diagnostics.
-func Load(dir string) (*Config, hcl.Diagnostics) {
+// of the diagnostics. The inputs give the variables, by name, a value that
+// replaces their default.
+func Load(dir string, inputs map[string]string) (*Config, hcl.Diagnostics) {
 	parser := hclparse.NewParser()
 	config := &Config{
 		Variables: map[string]*Variable{},
@@ -57,6 +58,10 @@ func Load(dir string) (*Config, hcl.Diagnostics) {
 	for _, path := range paths {
 		diags = append(diags, config.decode(config.Files[path].Body)...)
 	}
+	if diags.HasErrors() {
+		return config, diags
+	}
+	diags = append(diags, config.setInputs(inputs)...)
 	if diags.HasErrors() {
 		return config, diags
 	}

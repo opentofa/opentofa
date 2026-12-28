@@ -4,8 +4,12 @@
 package config
 
 import (
+	"maps"
+	"slices"
+
 	"github.com/hashicorp/hcl/v2"
 	"github.com/hashicorp/hcl/v2/ext/typeexpr"
+	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"github.com/zclconf/go-cty/cty"
 	"github.com/zclconf/go-cty/cty/convert"
 )
@@ -19,7 +23,11 @@ type Variable struct {
 	// Default is the value of a variable that is not set, cty.NilVal when it
 	// must be set.
 	Default cty.Value
-	Range   hcl.Range
+	// Input is the value given to the variable, cty.NilVal when it has none.
+	Input cty.Value
+	Range hcl.Range
+
+	optional *typeexpr.Defaults
 }
 
 // Address is the name of the variable in a reference.
@@ -50,25 +58,22 @@ func (c *Config) decodeVariable(block *hcl.Block) hcl.Diagnostics {
 		Name:    block.Labels[0],
 		Type:    cty.DynamicPseudoType,
 		Default: cty.NilVal,
+		Input:   cty.NilVal,
 		Range:   block.DefRange,
 	}
 
-	var defaults *typeexpr.Defaults
 	if attribute, ok := content.Attributes["type"]; ok {
 		constraint, typeDefaults, typeDiags := typeexpr.TypeConstraintWithDefaults(attribute.Expr)
 		diags = append(diags, typeDiags...)
 		if !typeDiags.HasErrors() {
-			variable.Type, defaults = constraint, typeDefaults
+			variable.Type, variable.optional = constraint, typeDefaults
 		}
 	}
 	if attribute, ok := content.Attributes["default"]; ok {
 		value, valueDiags := attribute.Expr.Value(nil)
 		diags = append(diags, valueDiags...)
 		if !valueDiags.HasErrors() {
-			if defaults != nil && !value.IsNull() {
-				value = defaults.Apply(value)
-			}
-			value, valueDiags = convertTo(value, variable.Type, attribute.Expr)
+			value, valueDiags = variable.convert(value, attribute.Expr)
 			diags = append(diags, valueDiags...)
 		}
 		variable.Default = value
@@ -90,6 +95,49 @@ func (c *Config) decodeVariable(block *hcl.Block) hcl.Diagnostics {
 	}
 	c.Variables[variable.Name] = variable
 	return diags
+}
+
+// setInputs gives the variables their inputs. The text is the value itself
+// for a string or a variable without type, and an HCL expression for the
+// other types.
+func (c *Config) setInputs(inputs map[string]string) hcl.Diagnostics {
+	var diags hcl.Diagnostics
+	for _, name := range slices.Sorted(maps.Keys(inputs)) {
+		variable, ok := c.Variables[name]
+		if !ok {
+			diags = append(diags, &hcl.Diagnostic{
+				Severity: hcl.DiagError,
+				Summary:  "Unknown variable",
+				Detail:   "A value is given to var." + name + ", which is not declared.",
+			})
+			continue
+		}
+		if variable.Type == cty.String || variable.Type == cty.DynamicPseudoType {
+			variable.Input = cty.StringVal(inputs[name])
+			continue
+		}
+		source := "value of var." + name
+		text := []byte(inputs[name])
+		c.Files[source] = &hcl.File{Bytes: text}
+		expr, inputDiags := hclsyntax.ParseExpression(text, source, hcl.InitialPos)
+		if !inputDiags.HasErrors() {
+			var value cty.Value
+			if value, inputDiags = expr.Value(nil); !inputDiags.HasErrors() {
+				variable.Input, inputDiags = variable.convert(value, expr)
+			}
+		}
+		diags = append(diags, inputDiags...)
+	}
+	return diags
+}
+
+// convert converts a value to the type of the variable, with the defaults of
+// its optional attributes.
+func (v *Variable) convert(value cty.Value, expr hcl.Expression) (cty.Value, hcl.Diagnostics) {
+	if v.optional != nil && !value.IsNull() {
+		value = v.optional.Apply(value)
+	}
+	return convertTo(value, v.Type, expr)
 }
 
 func (c *Config) decodeLocals(block *hcl.Block) hcl.Diagnostics {

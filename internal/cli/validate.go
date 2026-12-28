@@ -21,7 +21,7 @@ func validate(args []string, stdout, stderr io.Writer) int {
 	if flags.NArg() == 1 {
 		dir = flags.Arg(0)
 	}
-	configuration, diags := config.Load(dir)
+	configuration, diags := config.Load(dir, nil)
 	if !diags.HasErrors() {
 		diags = append(diags, plan.Check(configuration)...)
 	}
