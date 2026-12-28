@@ -149,21 +149,33 @@ at that path is an error.
 
 ### Packages
 
-`package` manages a package of Debian or its derivatives, with `apt-get`. It
-needs `privileged = true` to change something.
+`package` manages a package of the distribution, with its own package manager.
+It needs `privileged = true` to change something.
+
+| Distributions | Package manager | `version` |
+| --- | --- | --- |
+| Debian, Ubuntu and derivatives | `apt-get` | any one of the repositories |
+| Red Hat Enterprise Linux, CentOS Stream, Fedora and derivatives | `dnf` | any one of the repositories, with its release: `2.1.0-8.el10` |
+| Arch Linux and derivatives | `pacman` | only the current one |
 
 | Argument | Meaning |
 | --- | --- |
 | `name` | name of the package |
 | `version` | exact version; any version when it is not set |
 
-- A change that would remove another package is refused.
+- A change that would remove another package is refused, and so is the name of
+  a group or of what another package provides.
+- On Arch Linux, tofa never updates the lists of packages, as installing
+  from new lists without upgrading the machine can break it. When they are too
+  old, the installation fails: run `pacman -Syu`.
 - A package that was already installed when it was first applied is never
-  removed. The dependencies of a removed package stay, and so do its
-  configuration files.
+  removed. The dependencies of a removed package stay. Its configuration files
+  stay on Debian; elsewhere, those that were changed are kept under another
+  name.
 - The plan shows the files of the package that changed since the last `apply`,
   with their SHA-256 sums, or its new version. Nothing is repaired: `apply`
-  only records them. The files managed by a `file` resource are left out.
+  only records them. The files managed by a `file` resource are left out, and
+  those of the dependencies are not watched.
 
 ### Services
 
