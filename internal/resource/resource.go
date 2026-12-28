@@ -127,6 +127,7 @@ var types = map[string]Type{
 	"download":           Download{},
 	"file":               File{},
 	"group":              Group{},
+	"hostname":           Hostname{},
 	"mount":              Mount{},
 	"nftables":           Nftables{},
 	"package":            Package{},
