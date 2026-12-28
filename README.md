@@ -59,8 +59,8 @@ resource "file" "motd" {
 | `variable "NAME"` | `type`, `default`, `description`, `sensitive`, all optional | `var.NAME` |
 | `locals` | any named values | `local.NAME` |
 | `host "NAME"` | `connection` (`"ssh"`, the default, or `"local"`), `address` (required unless local), `user`, `port` | `host.NAME` |
-| `resource "TYPE" "NAME"` | `host`, optionally `depends_on` and `privileged`, and the arguments of the type | `TYPE.NAME` |
-| `action "TYPE" "NAME"` | `host`, optionally `triggered_by` and `privileged`, and the arguments of the type | |
+| `resource "TYPE" "NAME"` | `host`, optionally `depends_on`, `privileged` and `rollback`, and the arguments of the type | `TYPE.NAME` |
+| `action "TYPE" "NAME"` | `host`, optionally `triggered_by`, `privileged` and `rollback`, and the arguments of the type | |
 | `output "NAME"` | `value`, optionally `description` and `sensitive` | |
 
 `-var` gives a variable a value that replaces its default, for `validate`,
@@ -442,8 +442,7 @@ when the machine starts, before the network. When the loaded table is not the
 one that was applied, `plan` shows it as `nft` writes it. A set that the rules
 fill themselves is seen as such a change.
 
-Nothing checks that the machine can still be reached: keep the port of SSH
-open.
+With `rollback`, rules that close the port of SSH are undone.
 
 ### Order
 
@@ -491,6 +490,45 @@ The plan shows the actions to do. They come after all the changes of their
 machine. An action that fails, or that a failure prevents, stays to do for the
 next `apply`. `tofa run action.TYPE.NAME` does one on demand, once
 confirmed.
+
+## Rollback
+
+A change of the firewall or of SSH can cut the access to a machine. With
+`rollback`, the machine undoes it by itself:
+
+```hcl
+resource "file" "sshd" {
+  host       = host.web
+  privileged = true
+  path       = "/etc/ssh/sshd_config.d/10-port.conf"
+  content    = "Port 2222\n"
+  validate   = "sshd -t -f %s"
+}
+
+action "command" "sshd" {
+  host         = host.web
+  privileged   = true
+  triggered_by = [file.sshd]
+  command      = "systemctl restart sshd"
+  rollback     = 30
+}
+```
+
+Before the change, tofa leaves a process on the machine. After it, it
+opens a new SSH connection to confirm the change. When none succeeds in
+`rollback` seconds, from 10 to 600, or when the change fails, the process puts
+the former state back.
+
+- On a resource, it covers the change of this resource: use it for what takes
+  effect at once, such as `nftables`. The types are `authorized_key`, `cron`,
+  `file`, `hostname`, `nftables`, `service`, `symlink` and `sysctl`.
+- On an action, it covers the changes of the same `apply` that triggered it.
+  They are undone, then the action is done again. An action done later, or with
+  `tofa run`, has nothing to undo.
+
+It needs `privileged = true` and a machine reached over SSH. The removal of a
+resource that is no longer declared is not undone, and neither is a change when
+the machine restarts in the meantime.
 
 ## Outputs
 
