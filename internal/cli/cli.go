@@ -28,6 +28,7 @@ Commands, on the configuration of the working directory:
   plan       show the changes to make, without making them
   apply      show the changes, ask for a confirmation and make them
   destroy    remove all that is managed, once confirmed
+  run        given an ACTION, do it once confirmed
   show       with -json, show what is managed
   state rm   given the ADDRESS of a resource or of a host, stop managing it
              without reaching the machine
@@ -36,6 +37,7 @@ Command options:
   -var NAME=VALUE   give a value to a variable; can be repeated
   -ssh-config=FILE  for ssh, the configuration file to use
   -auto-approve     with apply and destroy, make the changes without asking
+  -wave=N           change N machines, then the next ones if all went well
   -json             with show, as JSON, without the sensitive values
 
 Options:
@@ -70,6 +72,8 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return apply(flags.Args()[1:], stdin, stdout, stderr)
 	case !*showVersion && flags.Arg(0) == "destroy":
 		return destroy(flags.Args()[1:], stdin, stdout, stderr)
+	case !*showVersion && flags.Arg(0) == "run":
+		return runAction(flags.Args()[1:], stdin, stdout, stderr)
 	case !*showVersion && flags.Arg(0) == "show":
 		return show(flags.Args()[1:], stdout, stderr)
 	case !*showVersion && flags.Arg(0) == "state":

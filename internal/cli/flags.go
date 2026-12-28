@@ -82,6 +82,23 @@ func (f *flagSet) StringVar(value *string, name string) {
 	f.Func(name, func(text string) error { *value = text; return nil })
 }
 
+func (f *flagSet) Int(name string, value int) *int {
+	set := &value
+	f.IntVar(set, name)
+	return set
+}
+
+func (f *flagSet) IntVar(value *int, name string) {
+	f.Func(name, func(text string) error {
+		number, err := strconv.Atoi(text)
+		if err != nil {
+			return errors.New("it is a whole number")
+		}
+		*value = number
+		return nil
+	})
+}
+
 // Args returns the arguments that are not options.
 func (f *flagSet) Args() []string { return f.arguments }
 

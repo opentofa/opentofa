@@ -22,14 +22,31 @@ func destroy(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	return change("destroy", plan.Destroy, args, stdin, stdout, stderr)
 }
 
+// runAction does one action.
+func runAction(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	return change("run", nil, args, stdin, stdout, stderr)
+}
+
 // change shows the changes to make, asks for a confirmation and makes them.
 func change(command string, planned planner, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	flags := newFlags(command)
 	confirmed := flags.Bool("auto-approve", false)
 	sshConfig := addSSHConfig(flags)
-	from, code, ok := parseSource(flags, args, stdout, stderr)
-	if !ok {
+	wave := flags.Int("wave", 0)
+	needed, missing := 0, ""
+	if command == "run" {
+		needed, missing = 1, "run needs an action, such as action.command.backup"
+	}
+	var from source
+	addSource(flags, &from)
+	if code, ok := parseArguments(flags, args, needed, needed, missing, stdout, stderr); !ok {
 		return code
+	}
+	if command == "run" {
+		planned = plan.RunAction(flags.Arg(0))
+	}
+	if *wave < 0 {
+		return usageError(stderr, "a wave has at least one machine")
 	}
 	from.sshConfig = *sshConfig
 
@@ -50,6 +67,16 @@ func change(command string, planned planner, args []string, stdin io.Reader, std
 		return code
 	}
 	defer func() { _ = changes.Close() }()
+	changes.WaveSize = *wave
+	if *wave > 0 && !changes.Empty() {
+		var names []string
+		for _, hosts := range changes.Waves(*wave) {
+			names = append(names, strings.Join(hosts, ", "))
+		}
+		if code := printTo(stdout, "Waves: "+strings.Join(names, " | ")+".\n"); code != ExitOK {
+			return code
+		}
+	}
 	if !changes.Empty() && !*confirmed && !confirm(stdin, stdout) {
 		_ = printTo(stdout, "Nothing was changed.\n")
 		return ExitError
