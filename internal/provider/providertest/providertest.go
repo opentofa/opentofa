@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/hashicorp/go-plugin"
 	"github.com/zclconf/go-cty/cty"
@@ -259,6 +260,11 @@ func (s *server) ApplyResourceChange(_ context.Context, r *tfplugin5.ApplyResour
 		response.Diagnostics = problem("Refused", "This name is refused.", "name")
 		return response, nil
 	}
+	if name == "slow" {
+		if err := wait(s.dir); err != nil {
+			return nil, err
+		}
+	}
 	if !values["id"].IsKnown() {
 		values["id"] = cty.StringVal("id of " + name)
 	}
@@ -283,6 +289,21 @@ func (s *server) ApplyResourceChange(_ context.Context, r *tfplugin5.ApplyResour
 	}
 	response.NewState, err = write(made)
 	return response, err
+}
+
+// wait tells that the creation of the object slow has started, and waits for a
+// test to let it go on.
+func wait(dir string) error {
+	if err := os.WriteFile(filepath.Join(dir, "started"), nil, 0o600); err != nil {
+		return err
+	}
+	for range 1000 {
+		if _, err := os.Stat(filepath.Join(dir, "go")); err == nil {
+			return nil
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	return errors.New("no test let the object be made")
 }
 
 func rules(list cty.Value, change func(map[string]cty.Value)) cty.Value {

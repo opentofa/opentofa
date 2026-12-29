@@ -14,8 +14,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/opentofa/opentofa/internal/provider/providertest"
 	"github.com/opentofa/opentofa/internal/version"
 )
+
+func TestMain(m *testing.M) { providertest.Main(m) }
 
 // build compiles the command and returns the path of the binary.
 func build(t *testing.T) string {
@@ -132,5 +135,50 @@ func TestInterruptionStopsTheProviders(t *testing.T) {
 	if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
 		_ = syscall.Kill(pid, syscall.SIGKILL)
 		t.Errorf("got %v, want the provider to be stopped", err)
+	}
+}
+
+// TestInterruptionKeepsTheObjectBeingMade interrupts the command while a
+// provider makes an object, which must then be in the state.
+func TestInterruptionKeepsTheObjectBeingMade(t *testing.T) {
+	dir, objects := t.TempDir(), t.TempDir()
+	t.Setenv("TOFA_KEY_FILE", filepath.Join(dir, "key.txt"))
+	bin := build(t)
+	providertest.Link(t, dir)
+	text := "providers {\n  test = { source = \"./terraform-provider-test\" }\n}\nprovider \"test\" { dir = \"" + objects + "\" }\n" +
+		"resource \"test_thing\" \"slow\" { name = \"slow\" }\nresource \"test_thing\" \"next\" { name = test_thing.slow.id }\n"
+	if err := os.WriteFile(filepath.Join(dir, "main.hcl"), []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var stderr strings.Builder
+	command := exec.Command(bin, "-chdir="+dir, "apply", "-auto-approve")
+	command.Stderr = &stderr
+	if err := command.Start(); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(filepath.Join(objects, "started")); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			_ = command.Process.Kill()
+			t.Fatal("the change was not started")
+		}
+	}
+	if err := command.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if err := os.WriteFile(filepath.Join(objects, "go"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := command.Wait()
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 1 || !strings.Contains(stderr.String(), "interrupted: changes not made: 1") {
+		t.Errorf("got %v and %q", err, stderr.String())
+	}
+	out, err := exec.Command(bin, "-chdir="+dir, "show", "-json").Output()
+	if err != nil || !strings.Contains(string(out), `"id of slow"`) || strings.Contains(string(out), "test_thing.next") {
+		t.Errorf("got %v and the state %s", err, out)
 	}
 }
