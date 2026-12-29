@@ -79,6 +79,23 @@ unit "c" { source = "../unit" }
 	}
 }
 
+func TestStackInClear(t *testing.T) {
+	const unit = "unit \"c\" { source = \"../unit\" }\n"
+	for text, want := range map[string]bool{"": false, "state \"local\" {}\n": false, "state \"local\" { encrypted = false }\n": true} {
+		stack, diags := ReadStack(stackOf(t, text+unit))
+		if diags.HasErrors() || stack.Clear != want || stack.Backend != nil {
+			t.Errorf("%q: got %+v and %v, want it in clear: %v", text, stack, diags, want)
+		}
+	}
+	dir := stackOf(t, unit)
+	if err := os.WriteFile(filepath.Join(filepath.Dir(dir), "unit", "state.hcl"), []byte("state \"local\" {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, diags := ReadStack(dir); !strings.Contains(diags.Error(), "has a state block") {
+		t.Errorf("got %v, want a refusal of the block of the unit", diags)
+	}
+}
+
 func TestStackMistakes(t *testing.T) {
 	const c = "unit \"c\" { source = \"../unit\" }\n"
 	tests := []struct{ name, text, want string }{

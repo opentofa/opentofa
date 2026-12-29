@@ -137,3 +137,46 @@ func TestStateBlock(t *testing.T) {
 	_, diags = Load(dir, nil, nil)
 	wantError(t, diags, "State in a module", 2)
 }
+
+func TestEncrypted(t *testing.T) {
+	const bucket = "  bucket = \"states\"\n  path = \"web\"\n  region = \"r\"\n"
+	tests := []struct {
+		name, text string
+		clear      bool
+		// want is the error, at a line.
+		want string
+		line int
+	}{
+		{"local", "state \"local\" {\n  encrypted = false\n}\n", true, "", 0},
+		{"local by default", "state \"local\" {}\n", false, "", 0},
+		{"local encrypted", "state \"local\" {\n  encrypted = true\n}\n", false, "", 0},
+		{"bucket", "state \"s3\" {\n" + bucket + "  encrypted = false\n}\n", true, "", 0},
+		{"bucket by default", "state \"s3\" {\n" + bucket + "}\n", false, "", 0},
+		{"variable", "variable \"a\" { default = false }\nstate \"local\" {\n  encrypted = var.a\n}\n", false, "Variables not allowed", 3},
+		{"text", "state \"local\" {\n  encrypted = \"false\"\n}\n", false, "This is true, the default, or false", 2},
+		{"null", "state \"s3\" {\n  encrypted = null\n" + bucket + "}\n", false, "This is true, the default, or false", 2},
+		{"unknown", "state \"local\" {\n  path = \"a\"\n}\n", false, `named "path" is not expected`, 2},
+		{"twice", "state \"local\" {}\nstate \"s3\" {\n" + bucket + "}\n", false, "already declared", 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "main.hcl"), []byte(tt.text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			got, _, diags := ReadBackend(dir)
+			_, all := Load(dir, nil, nil)
+			if tt.want != "" {
+				wantError(t, diags, tt.want, tt.line)
+				wantError(t, all, tt.want, tt.line)
+				return
+			}
+			if diags.HasErrors() || all.HasErrors() {
+				t.Fatal(diags, all)
+			}
+			if got.Clear != tt.clear || !got.Declared {
+				t.Errorf("got %+v, want it in clear: %v", got, tt.clear)
+			}
+		})
+	}
+}

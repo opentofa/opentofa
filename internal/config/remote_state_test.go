@@ -94,6 +94,7 @@ func TestRemoteStateErrors(t *testing.T) {
 		{"variable", "variable \"v\" {}\nremote_state \"a\" { source = var.v }\n", "Variables not allowed"},
 		{"twice", network + network, "remote_state.network is already declared"},
 		{"undeclared", "output \"a\" { value = remote_state.none.a }\n", "remote_state.none is not declared"},
+		{"this computer", "remote_state \"a\" {\n  state \"local\" { encrypted = false }\n}\n", "given by its source"},
 		{"bad bucket", "remote_state \"a\" {\n  state \"consul\" {}\n}\n", "The kinds are"},
 	}
 	for _, tt := range tests {
