@@ -11,6 +11,7 @@ opentofa is the project, `tofa` its command.
 ## Usage
 
 ```bash
+tofa init                   # install the published providers of a configuration
 tofa validate               # check the configuration of a directory
 tofa test                   # run the tests of a configuration or a module
 tofa docs                   # show the documentation of a module, in Markdown
@@ -568,7 +569,7 @@ that speak the version 5 of their protocol:
 
 ```hcl
 providers {
-  random = { source = "./terraform-provider-random" }
+  random = { source = "hashicorp/random", version = "~> 3.7" }
 }
 
 resource "random_password" "db" {
@@ -582,9 +583,14 @@ resource "file" "password" {
 }
 ```
 
-- `source` is the path of the program of the provider, from the directory of the
-  file. It starts with `./` or `../`. Only run a provider that you trust: it is
-  a program that runs on this computer, as you.
+- `source` is the address of a published provider, installed by
+  [`tofa init`](#installation-of-the-providers), or the path of a program, from the
+  directory of the file, which starts with `./` or `../`. Only run a provider
+  that you trust: it is a program that runs on this computer, as you.
+- `version` tells which versions of a published provider fit: `3.7.2`, or
+  constraints such as `~> 3.7` (3.7 or later, before 4) and `>= 3.5, != 3.6.0`.
+  Without it, all of them do. A version such as `4.0.0-beta1` is only chosen
+  when a constraint names one.
 - A type of resource belongs to the provider whose name it starts with. It has
   no `host`, and the arguments that the provider documents. `for_each`, `count`,
   `depends_on` and `dynamic` blocks work as elsewhere.
@@ -615,6 +621,53 @@ The objects are read again by each plan, which shows what changed outside of
 
 An interruption, such as Ctrl-C, lets the changes under way end, so that no
 object is lost. A second one stops at once.
+
+### Installation of the providers
+
+```console
+$ tofa init
+hashicorp/random 3.7.2: downloading
+hashicorp/random 3.7.2: installed, signed by E3E6E43D84CB852EADB0051D0C0AF313E5FD9F80
+The versions are in .tofa.lock.hcl: commit this file.
+```
+
+`tofa init` installs the published providers of a configuration and of the
+modules it calls, whose constraints are put together. The other commands never
+download anything. An address such as `hashicorp/random` is one of
+`registry.opentofu.org`; another registry comes first, as in
+`registry.example.com/org/name`. `tofa` gives it no credential.
+
+Before a provider is installed, `init` checks that:
+
+- the publisher signed the list of the sums, with a key that the registry gives
+  and that is not revoked. A key that has expired since is accepted for what it
+  signed before;
+- the archive has the sum of this list, for the version and the platform asked for;
+- it has nothing but files, all inside of its directory, and one program with the
+  name of the provider.
+
+The registry tells which keys are those of a publisher: it is trusted for that.
+When it has no key for a provider, `init` refuses it. To accept what the registry
+gives without any proof of who made it, name this provider:
+`tofa init -allow-unsigned=org/name`. The lock file remembers it, with
+`unsigned = true`, for this version only.
+
+`.tofa.lock.hcl` holds the version of each provider, the key that signed it and the
+hashes of its files. Commit it: the others get the same files, or an error. `init`
+keeps these versions; `tofa init -upgrade` chooses the newest ones that fit, and
+warns when the key is another one. On a system or a processor that the file does
+not know yet, `init` checks the archive with the hashes that are there and adds the
+one of its files. OpenTofu keeps its own file, `.terraform.lock.hcl`, which `tofa`
+neither reads nor changes.
+
+The providers are in a cache shared by all the configurations, `tofa/providers` in
+the cache directory of the user (`~/.cache` on Linux), or in the directory
+`TOFA_CACHE_DIR`. `tofa` compares the hash of the files with the lock file before it
+starts a provider, and refuses those that have changed. What is locked and in the
+cache needs no network, not even for `init`.
+
+Only the providers that speak the version 5 of the protocol can be used. `init`
+refuses the others, and names the newest version that fits, if there is one.
 
 ## Tests of a configuration
 
