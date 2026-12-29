@@ -57,7 +57,7 @@ resource "file" "motd" {
 
 | Block | Content | Reference |
 | --- | --- | --- |
-| `variable "NAME"` | `type`, `default`, `description`, `sensitive`, all optional | `var.NAME` |
+| `variable "NAME"` | `type`, `default`, `description`, `sensitive` and `validation` blocks, all optional | `var.NAME` |
 | `locals` | any named values | `local.NAME` |
 | `host "NAME"` | `connection` (`"ssh"`, the default, or `"local"`), `address` (required unless local), `user`, `port` | `host.NAME` |
 | `resource "TYPE" "NAME"` | `host`, optionally `depends_on`, `privileged` and `rollback`, and the arguments of the type | `TYPE.NAME` |
@@ -72,10 +72,26 @@ not given. The value of a string is written as
 is, and the values of the other types as in HCL: `-var 'ports=[80, 443]'`.
 `plan` and `apply` need a value for every variable that a resource uses.
 
-An expression can call these functions: `concat`, `contains`, `file` (the
+A `validation` block refuses a value, with a message:
+
+```hcl
+variable "port" {
+  type = number
+  validation {
+    condition     = var.port > 0 && var.port < 65536
+    error_message = "A port is a number from 1 to 65535."
+  }
+}
+```
+
+The condition only refers to the variable. `can(regex("^[a-z]+$", var.name))` is
+true when a text has a form, and `alltrue([for name in var.names : ...])` when
+all the elements of a list are right.
+
+An expression can call these functions: `alltrue`, `can`, `concat`, `contains`, `file` (the
 content of a text file, whose path starts from the directory of the
 configuration, or of the module that calls it), `format`, `join`, `jsonencode`, `keys`, `length`, `lookup`,
-`lower`, `merge`, `range`, `replace`, `split`, `strcontains`, `templatefile`, `tolist`, `tomap`, `tonumber`,
+`lower`, `merge`, `range`, `regex`, `replace`, `split`, `strcontains`, `templatefile`, `tolist`, `tomap`, `tonumber`,
 `toset`, `tostring`, `trimspace`, `upper` and `values`.
 
 `templatefile("app.conf.tpl", { port = 8080 })` reads a text file and replaces
