@@ -34,7 +34,7 @@ func (p *Plan) Apply(done func(*Change)) error {
 	n := len(p.Changes)
 	errs, stopped, finished := make([]error, n), make([]bool, n), make([]chan struct{}, n)
 	// touched holds the changes that may have changed what depends on them.
-	touched := make([]bool, n)
+	touched, expected := make([]bool, n), make([]bool, n)
 	triggered := func(i, before int) bool {
 		return p.Changes[i].operation != nil && p.Changes[i].causedBy(p.Changes[before])
 	}
@@ -55,7 +55,11 @@ func (p *Plan) Apply(done func(*Change)) error {
 			if triggered(i, before) {
 				p.Changes[i].Action = Run
 			}
-			touched[i] = touched[i] || touched[before] && p.Changes[before].changesMachine() && p.Changes[i].follows(p.Changes[before])
+			touched[i] = touched[i] || touched[before] && p.Changes[before].changesMachine() && p.Changes[i].follows(p.Changes[before]) && !p.Changes[i].followsNew(p.Changes[before])
+			if p.Changes[i].former == p.Changes[before].Address {
+				// Its object is the one that the new object was compared with.
+				touched[i] = touched[i] || expected[before]
+			}
 		}
 		if stopped[i] {
 			return
@@ -68,6 +72,7 @@ func (p *Plan) Apply(done func(*Change)) error {
 			return
 		}
 		change, start := p.Changes[i], time.Now()
+		expected[i] = touched[i]
 		host := change.Host
 		if change.object != nil {
 			host = change.object.hostName()
@@ -125,7 +130,7 @@ func (p *Plan) Apply(done func(*Change)) error {
 // follows tells whether a change that comes later in the plan depends on
 // another one. A removal comes before those of its dependencies.
 func (c *Change) follows(other *Change) bool {
-	return slices.Contains(c.dependsOn, other.Address) || slices.Contains(other.dependsOn, c.Address)
+	return slices.Contains(c.dependsOn, other.Address) || slices.Contains(other.dependsOn, c.Address) || c.followsNew(other)
 }
 
 // changesMachine tells whether a change may change what is on a machine. An object of
@@ -155,6 +160,9 @@ func (p *Plan) apply(change *Change, expected bool, done func(*Change)) error {
 	}
 	if change.operation != nil {
 		return p.keepAction(change, done)
+	}
+	if p.goneAlready(change) {
+		return nil
 	}
 	if change.object != nil {
 		return p.applyObject(change, done)
@@ -217,6 +225,7 @@ func (p *Plan) save(change *Change, found *resource.Object) error {
 	}
 	delete(p.state.Resources, change.Former)
 	p.state.Resources[change.Address] = resource
+	p.keepFormer(change)
 	return p.store.Write(p.state)
 }
 

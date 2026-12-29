@@ -446,14 +446,17 @@ func (p *Plan) applyObject(change *Change, done func(*Change)) error {
 		}
 		recorded.Unfinished, recorded.Spared = unfinished, change.rules.Spared
 		p.state.Objects[change.Address] = recorded
+		if o.action == Replace {
+			p.keepFormer(change)
+		}
 		if finished {
 			p.setPending(change)
 		}
 		return p.store.Write(p.state)
 	}
 	result := o.found
-	// The former object is not deleted: the state has it until there is another one.
-	spared := o.action == Replace && change.rules.Spared
+	// The former object is not deleted now: the state has it until there is another one.
+	spared := o.action == Replace && (change.rules.Spared || change.formerChange != nil)
 	switch {
 	case o.action == Forget:
 		result = none

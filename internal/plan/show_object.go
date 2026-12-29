@@ -68,6 +68,9 @@ func (c *Change) showObject(text *strings.Builder) {
 		if c.rules.Spared {
 			done = "left as it is, as destroy = false tells, and another one is made"
 		}
+		if c.formerChange != nil {
+			done = "replaced: " + c.showFirst()
+		}
 		if o.recorded.Unfinished {
 			fmt.Fprintf(text, "  its creation failed: it is %s\n", done)
 		} else {

@@ -136,6 +136,9 @@ func (p *Plan) settle(change *Change, expected bool) error {
 	change.at, change.before, change.inPlace = now.at, now.before, now.inPlace
 	change.target, change.keeps, change.keptFrom, change.keptDrift = now.target, now.keeps, now.keptFrom, now.keptDrift
 	change.matched, change.matchedDrift, change.sameContent = now.matched, now.matchedDrift, now.sameContent
+	if change.formerChange != nil {
+		return change.formerChange.take(change)
+	}
 	return nil
 }
 

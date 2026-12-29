@@ -19,7 +19,6 @@ import (
 
 	"github.com/opentofa/opentofa/internal/agent"
 	"github.com/opentofa/opentofa/internal/config"
-	"github.com/opentofa/opentofa/internal/graph"
 	"github.com/opentofa/opentofa/internal/logging"
 	"github.com/opentofa/opentofa/internal/resource"
 	"github.com/opentofa/opentofa/internal/state"
@@ -118,6 +117,12 @@ type Change struct {
 	// inPlace tells that it is made where the former one was.
 	replacedBy []string
 	inPlace    bool
+	// former is the address of the resource whose former object this change deletes.
+	// formerChange is this change, for the one that makes the new object first, and
+	// firstFor the resource whose create_before_destroy asks for it.
+	former       string
+	formerChange *Change
+	firstFor     string
 	// rules are those of the lifecycle of the resource.
 	rules config.Rules
 	// operation is set for an action. The causes are the changes that trigger
@@ -264,12 +269,15 @@ func New(configuration *config.Config, store *state.Store, connect Connect) (_ *
 		}
 	}
 	diags = append(diags, plan.replaceTriggered(configuration)...)
-	removed, err := plan.removals(configuration, claimed, renamed)
+	diags = append(diags, plan.protected(plan.Changes)...)
+	formers, formerDiags := plan.separateFormer(configuration)
+	diags = append(diags, formerDiags...)
+	removed, err := plan.removals(configuration, claimed, renamed, formers)
 	if err != nil {
 		diags = append(diags, failure("Cannot plan the removals", err, nil))
 	}
 	plan.Changes = append(plan.Changes, removed...)
-	diags = append(diags, plan.protected()...)
+	diags = append(diags, plan.protected(removed)...)
 	if diags.HasErrors() {
 		return nil, diags
 	}
@@ -282,6 +290,7 @@ func New(configuration *config.Config, store *state.Store, connect Connect) (_ *
 		return nil, diags
 	}
 	plan.advanceActions()
+	plan.delayFormers()
 	for _, change := range plan.unexplained() {
 		diags = append(diags, failure("Cannot read "+change.Address, change.unanswered, configuration.Resources[change.Address].Range.Ptr()))
 	}
@@ -493,21 +502,27 @@ func (p *Plan) cameWithAnother(address, typeName, endpoint, key string) bool {
 
 // removals returns the changes of the resources that are no longer
 // declared nor renamed, each one before those it depends on.
-func (p *Plan) removals(configuration *config.Config, claimed, renamed map[string]bool) ([]*Change, error) {
-	order := graph.New()
+func (p *Plan) removals(configuration *config.Config, claimed, renamed map[string]bool, formers map[string]*Change) ([]*Change, error) {
+	dependencies := map[string][]string{}
 	for address, dependsOn := range managed(p.state) {
 		if _, ok := configuration.Resources[address]; !ok {
-			order.Add(address, dependsOn...)
+			dependencies[address] = dependsOn
 		}
 	}
-	addresses, err := order.Order()
+	for address, former := range formers {
+		dependencies[address] = former.dependsOn
+	}
+	addresses, err := orderRemovals(dependencies)
 	if err != nil {
 		return nil, err
 	}
-	slices.Reverse(addresses)
 
 	var changes []*Change
 	for _, address := range addresses {
+		if formers[address] != nil {
+			changes = append(changes, formers[address])
+			continue
+		}
 		if _, declared := configuration.Resources[address]; !declared && p.state.Objects[address] != nil {
 			if p.engine == nil {
 				return nil, fmt.Errorf("%s belongs to a provider, and nothing runs the providers", address)
@@ -520,7 +535,7 @@ func (p *Plan) removals(configuration *config.Config, claimed, renamed map[strin
 			if rules.Spared {
 				o.action = Forget
 			}
-			changes = append(changes, &Change{Address: address, Action: o.action, dependsOn: o.recorded.DependsOn, rules: rules, object: o})
+			changes = append(changes, &Change{Address: address, Action: o.action, dependsOn: o.recorded.DependsOn, rules: rules, object: o, former: formerOf(address)})
 			continue
 		}
 		recorded := p.state.Resources[address]
@@ -539,12 +554,13 @@ func (p *Plan) removals(configuration *config.Config, claimed, renamed map[strin
 			kind:      kind,
 			dependsOn: recorded.DependsOn,
 			rules:     p.rulesOf(address, recorded.Spared),
+			former:    formerOf(address),
 		}
 		changes = append(changes, change)
 	}
 	errs := make([]error, len(changes))
 	each(len(changes), func(i int) {
-		if changes[i].object == nil {
+		if changes[i].object == nil && formers[changes[i].Address] == nil {
 			errs[i] = p.compareRemoved(configuration, changes[i], claimed)
 		}
 	})

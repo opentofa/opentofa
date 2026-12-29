@@ -19,6 +19,9 @@ type Rules struct {
 	PreventDestroy bool
 	// Spared tells that the object is left as it is instead of being deleted.
 	Spared bool
+	// CreateFirst tells to make the new object of a replacement before the former one is
+	// deleted.
+	CreateFirst bool
 }
 
 // BlockRules holds the rules of all the resources that the files declare, those of the

@@ -21,10 +21,11 @@ func (p *Plan) rulesOf(address string, spared bool) config.Rules {
 	return config.Rules{Spared: spared}
 }
 
-// protected refuses the changes that delete an object whose block has prevent_destroy.
-func (p *Plan) protected() hcl.Diagnostics {
+// protected refuses those of the changes that delete an object whose block has
+// prevent_destroy.
+func (p *Plan) protected(changes []*Change) hcl.Diagnostics {
 	var diags hcl.Diagnostics
-	for _, change := range p.Changes {
+	for _, change := range changes {
 		loss := change.loss()
 		if loss == "" {
 			continue

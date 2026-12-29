@@ -72,6 +72,7 @@ func targets(configuration *config.Config) ([]target, hcl.Diagnostics) {
 		t.sensitive = config.IsSensitive(declared.Value)
 		diags = append(diags, checkRollback(t)...)
 		diags = append(diags, checkTriggers(configuration, t)...)
+		diags = append(diags, checkCreateFirst(t)...)
 		list = append(list, t)
 		if t.object == nil || declared.Undetermined {
 			continue

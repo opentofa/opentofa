@@ -35,6 +35,7 @@ func (p *Plan) waves() []int {
 			order[change.at.machine] = len(order)
 		}
 	}
+	late := false
 	for i, change := range p.Changes {
 		if change.object != nil {
 			// It is on no machine: it comes once what it needs is there.
@@ -49,6 +50,14 @@ func (p *Plan) waves() []int {
 		list[i] = order[change.at.machine] / p.WaveSize
 		if change.Previous != nil {
 			list[i] = max(list[i], order[change.before.machine]/p.WaveSize)
+		}
+		if late = late || change.former != ""; late {
+			// It is deleted after the new one, which may be in a later wave.
+			for j, other := range p.Changes[:i] {
+				if change.follows(other) || change.sharesMachine(other) {
+					list[i] = max(list[i], list[j])
+				}
+			}
 		}
 	}
 	return list

@@ -102,6 +102,9 @@ func (c *Change) show(text *strings.Builder) {
 			fmt.Fprintf(text, "  %s on %s will be deleted\n", printable(c.Previous.Attributes[c.kind.Key()]), c.Recorded.Host)
 			showBrought(text, c.Previous)
 		}
+		if c.formerChange != nil {
+			fmt.Fprintf(text, "  %s\n", c.showFirst())
+		}
 		if c.rules.Spared {
 			fmt.Fprintf(text, "  %s on %s is left as it is, as destroy = false tells\n", printable(c.Recorded.Attributes[c.kind.Key()]), c.Recorded.Host)
 		}
@@ -110,6 +113,10 @@ func (c *Change) show(text *strings.Builder) {
 		}
 		c.showDifference(text, c.Actual, c.Desired)
 	case Delete:
+		if c.Actual == nil {
+			fmt.Fprintf(text, "  %s will be deleted if another object is made\n", printable(c.Recorded.Attributes[c.kind.Key()]))
+			break
+		}
 		done := "deleted"
 		if c.at.typeName == "service" {
 			done = "stopped and disabled"
