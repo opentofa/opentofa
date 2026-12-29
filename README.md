@@ -24,6 +24,7 @@ tofa show FILE                    # show a saved plan
 tofa apply FILE                   # make its changes, without asking
 tofa destroy                      # remove all that is managed, once confirmed
 tofa apply -wave=N                # change N machines, then the next ones
+tofa apply -parallelism=N         # do at most N operations at the same time
 tofa run ACTION                   # do an action, once confirmed
 tofa show -json                   # show what is managed, as JSON
 tofa state rm NAME                # stop managing a resource or a host
@@ -1571,6 +1572,15 @@ nothing. `apply` shows the same plan and asks before making the changes.
   other machines go on. What was done is kept.
 - With `-wave=N`, `apply` changes N machines, with their actions, and goes on
   with the next ones only when all went well.
+- With `-parallelism=N`, `plan`, `apply`, `destroy` and `run` do at most N
+  operations at the same time: connections to the machines and requests to them
+  during the plan, then changes, those of the objects of the
+  [providers](#providers) included. With 1, all is done one by one; what does not
+  depend on each other then comes in any order. In a wave of `-wave`, at most N
+  machines change together. Without it, the plan reads all the machines at the same
+  time, over connections opened ten at a time, and ten changes are made together.
+  The plan always reads the objects of the providers one by one, and the units of a
+  [stack](#stacks) always come one after the other.
 - `apply` refuses to touch a resource that changed since the plan was shown,
   and checks each one after its change.
 
