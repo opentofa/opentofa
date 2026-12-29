@@ -11,6 +11,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/opentofa/opentofa/internal/logging"
 )
 
 // endings are what is done before a signal ends the command.
@@ -78,6 +80,7 @@ func countEngine(added int) {
 
 // end ends the command as the signal does, once all is done.
 func end(received os.Signal) {
+	logging.Info("command interrupted", "signal", received.String())
 	signal.Reset(received)
 	endings.mutex.Lock()
 	list := slices.Collect(maps.Values(endings.list))

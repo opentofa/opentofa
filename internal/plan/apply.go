@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/opentofa/opentofa/internal/logging"
 	"github.com/opentofa/opentofa/internal/resource"
 	"github.com/opentofa/opentofa/internal/state"
 )
@@ -64,8 +65,17 @@ func (p *Plan) Apply(done func(*Change)) error {
 		}
 		slots <- struct{}{}
 		defer func() { <-slots }()
-		change := p.Changes[i]
-		if err := p.apply(change, touched[i] || change.unanswered != nil, done); err != nil {
+		change, start := p.Changes[i], time.Now()
+		host := change.Host
+		if change.object != nil {
+			host = change.object.hostName()
+		}
+		logging.Debug("applying a change", "address", change.Address, "action", string(change.Action), "host", host)
+		err := p.apply(change, touched[i] || change.unanswered != nil, done)
+		if change.Action != None || err != nil {
+			logging.Info("change applied", "address", change.Address, "action", string(change.Action), "host", host, "failed", err != nil, logging.Since(start))
+		}
+		if err != nil {
 			errs[i] = fmt.Errorf("%s: %w", change.Address, err)
 			stopped[i] = true
 		}

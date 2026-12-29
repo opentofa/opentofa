@@ -10,6 +10,7 @@ import (
 	"github.com/zclconf/go-cty/cty"
 
 	"github.com/opentofa/opentofa/internal/config"
+	"github.com/opentofa/opentofa/internal/logging"
 )
 
 // dataSource is what a provider read for a data source.
@@ -46,6 +47,7 @@ func (e *Engine) Data(source *config.Resource) (cty.Value, hcl.Diagnostics) {
 	if diags.HasErrors() || !configured || !declared.IsWhollyKnown() || e.changing(source.After) {
 		return unknown, diags
 	}
+	logging.Debug("reading a data source", "address", address, "provider", source.Provider.Name)
 	value := cty.DynamicVal
 	acting, readDiags := e.acting(source.Provider)
 	if !readDiags.HasErrors() {

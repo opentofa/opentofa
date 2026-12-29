@@ -10,7 +10,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -21,8 +23,10 @@ import (
 	"github.com/zclconf/go-cty/cty"
 	ctyjson "github.com/zclconf/go-cty/cty/json"
 	"github.com/zclconf/go-cty/cty/msgpack"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/status"
 
+	"github.com/opentofa/opentofa/internal/logging"
 	"github.com/opentofa/opentofa/internal/provider/tfplugin5"
 )
 
@@ -50,6 +54,8 @@ type Provider struct {
 	// Data holds the schema of each type of data source.
 	Data map[string]*Schema
 
+	// name is the one of its program, for the logs.
+	name   string
 	client *plugin.Client
 	rpc    wire
 	// remote is the program on a machine, nil on this computer.
@@ -60,31 +66,39 @@ type Provider struct {
 // is closed, or killed when the context ends.
 func Start(ctx context.Context, program string) (*Provider, error) {
 	messages := &tail{}
-	config := settings()
+	name := filepath.Base(program)
+	config := settings(name)
 	config.Cmd, config.Stderr = exec.CommandContext(ctx, program), messages
-	p, err := open(ctx, config, nil)
+	logging.Debug("starting a provider", "provider", name, "program", program)
+	p, err := open(ctx, name, config, nil)
 	if text := messages.String(); err != nil && text != "" {
 		return nil, fmt.Errorf("%w\nIt wrote:\n%s", err, text)
 	}
 	return p, err
 }
 
-// settings are how every program is spoken to.
-func settings() *plugin.ClientConfig {
-	return &plugin.ClientConfig{
+// settings are how every program is spoken to. The details tell in the logs which one
+// it is.
+func settings(name string, details ...any) *plugin.ClientConfig {
+	config := &plugin.ClientConfig{
 		HandshakeConfig:  Handshake,
 		VersionedPlugins: services,
 		AllowedProtocols: []plugin.Protocol{plugin.ProtocolGRPC},
 		AutoMTLS:         true,
 		Logger:           hclog.NewNullLogger(),
 	}
+	if logging.Enabled(slog.LevelDebug) {
+		config.GRPCDialOptions = []grpc.DialOption{grpc.WithChainUnaryInterceptor(logCalls(append([]any{"provider", name}, details...)))}
+	}
+	return config
 }
 
 // open starts a program and reads its schemas. The remote program is the one that
 // runs on a machine, nil on this computer.
-func open(ctx context.Context, config *plugin.ClientConfig, remote Remote) (_ *Provider, err error) {
+func open(ctx context.Context, name string, config *plugin.ClientConfig, remote Remote) (_ *Provider, err error) {
+	start := time.Now()
 	client := plugin.NewClient(config)
-	p := &Provider{client: client, remote: remote}
+	p := &Provider{name: name, client: client, remote: remote}
 	defer func() {
 		if err != nil {
 			p.Close()
@@ -106,11 +120,21 @@ func open(ctx context.Context, config *plugin.ClientConfig, remote Remote) (_ *P
 	if diags.HasErrors() {
 		return nil, diags
 	}
+	logging.Info("provider started", "provider", name, "machine", p.machine(), "protocol", client.NegotiatedVersion(), "resources", len(p.Resources), "data", len(p.Data), logging.Since(start))
 	return p, nil
+}
+
+// machine names the machine that the program runs on, for the logs.
+func (p *Provider) machine() string {
+	if p.remote == nil {
+		return "local"
+	}
+	return p.remote.Machine()
 }
 
 // Close stops the program.
 func (p *Provider) Close() {
+	logging.Debug("stopping a provider", "provider", p.name, "machine", p.machine())
 	if p.remote != nil {
 		// The machine may never answer.
 		defer time.AfterFunc(closeDelay, p.remote.Stop).Stop()

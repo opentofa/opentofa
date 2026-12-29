@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/opentofa/opentofa/internal/agent"
+	"github.com/opentofa/opentofa/internal/logging"
 )
 
 // Directory is the name of the directory of the state, next to the
@@ -191,19 +192,31 @@ func NewStore(configuration, keyFile string) *Store {
 // Lock keeps other commands from changing the state until the returned function
 // is called.
 func (s *Store) Lock() (unlock func() error, err error) {
-	unlock, err = s.files.lock()
-	if err == nil && s.locked != nil {
+	start, place := time.Now(), s.files.path(lockName)
+	release, err := s.files.lock()
+	if err != nil {
+		logging.Debug("state not locked", "lock", place, logging.Failure(err), logging.Since(start))
+		return nil, err
+	}
+	unlock = func() error {
+		err := release()
+		logging.Info("state unlocked", "lock", place, logging.Failure(err))
+		return err
+	}
+	logging.Info("state locked", "lock", place, logging.Since(start))
+	if s.locked != nil {
 		if err := s.locked(); err != nil {
 			return nil, errors.Join(err, unlock())
 		}
 	}
-	return unlock, err
+	return unlock, nil
 }
 
 // Read returns the state, empty when nothing was applied yet. Both forms are read,
 // first the one that the store writes: an interrupted conversion leaves the same
 // state in both.
 func (s *Store) Read() (*State, error) {
+	start := time.Now()
 	name, former := stateName(s.inClear), false
 	text, err := s.readState(name)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -215,6 +228,7 @@ func (s *Store) Read() (*State, error) {
 		if err := s.files.gone(); err != nil {
 			return nil, err
 		}
+		logging.Info("no state yet", "place", s.files.path(stateName(s.inClear)), logging.Since(start))
 		return &State{Format: format, Resources: map[string]*Resource{}, Objects: map[string]*Object{}}, nil
 	}
 	if err != nil {
@@ -232,6 +246,7 @@ func (s *Store) Read() (*State, error) {
 	if former {
 		s.former, s.converted = text, false
 	}
+	logging.Info("state read", "place", s.files.path(name), "serial", state.Serial, "resources", len(state.Resources), "objects", len(state.Objects), logging.Since(start))
 	return state, nil
 }
 
@@ -284,7 +299,10 @@ func (s *Store) write(state *State) error {
 	if err != nil {
 		return err
 	}
-	return s.files.write(stateName(s.inClear), text)
+	start, name := time.Now(), stateName(s.inClear)
+	err = s.files.write(name, text)
+	logging.Info("state written", "place", s.files.path(name), "serial", state.Serial, "bytes", len(text), logging.Failure(err), logging.Since(start))
+	return err
 }
 
 func (s *Store) encode(state *State) ([]byte, error) {

@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/opentofa/opentofa/internal/agent"
+	"github.com/opentofa/opentofa/internal/logging"
 )
 
 // agents holds the compressed agent of each platform, put there by make
@@ -61,6 +62,7 @@ func sendAgent(process *agent.Process, agents fs.FS) (string, error) {
 		_ = process.Fail(err)
 		return "", fmt.Errorf("this build of tofa has no agent for %s", platform)
 	}
+	logging.Trace("sending the agent", "platform", platform, "bytes", len(program))
 	if _, err = fmt.Fprintf(process.Input, "%d\n", len(program)); err == nil {
 		_, err = process.Input.Write(program)
 	}

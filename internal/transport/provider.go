@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/opentofa/opentofa/internal/agent"
+	"github.com/opentofa/opentofa/internal/logging"
 )
 
 const (
@@ -63,6 +64,8 @@ func (c Connector) Send(ctx context.Context, host Host, privileged bool, program
 	if !host.Local {
 		command = exec.CommandContext(ctx, "ssh", append(c.options(host), remoteCommand(host, text)...)...)
 	}
+	start := time.Now()
+	logging.Debug("connecting to a machine for a provider", "machine", host.Name(), "privileged", privileged)
 	p := &Provider{host: host}
 	// An interruption typed in the terminal would otherwise stop ssh before the
 	// change under way ends.
@@ -107,8 +110,12 @@ func (c Connector) Send(ctx context.Context, host Host, privileged bool, program
 		p.Stop()
 		return nil, ctx.Err()
 	}
+	logging.Info("provider sent", "machine", host.Name(), "program", path, "platform", platform, logging.Since(start))
 	return p, nil
 }
+
+// Machine names the machine, for the logs.
+func (p *Provider) Machine() string { return p.host.Name() }
 
 func (p *Provider) name() string { return cmp.Or(p.host.Address, "this computer") }
 
@@ -171,6 +178,7 @@ func (p *Provider) end() {
 		what += ": " + text
 	}
 	p.failure = errors.New(what)
+	logging.Debug("connection of a provider ended", "machine", p.host.Name(), "code", p.process.Command.ProcessState.ExitCode())
 }
 
 func (p *Provider) kill() { _ = syscall.Kill(-p.process.Command.Process.Pid, syscall.SIGKILL) }

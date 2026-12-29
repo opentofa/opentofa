@@ -161,6 +161,6 @@ func (m *machines) again(at place, request agent.Request) error {
 		return err
 	}
 	request.Privileged = at.privileged
-	_, err = machine.Do(request)
+	_, err = send(host.Name(), machine, request)
 	return errors.Join(err, machine.Close())
 }

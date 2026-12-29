@@ -13,6 +13,7 @@ import (
 	ctyjson "github.com/zclconf/go-cty/cty/json"
 
 	"github.com/opentofa/opentofa/internal/config"
+	"github.com/opentofa/opentofa/internal/logging"
 	"github.com/opentofa/opentofa/internal/provider"
 	"github.com/opentofa/opentofa/internal/state"
 )
@@ -156,6 +157,7 @@ func (e *Engine) Value(resource *config.Resource) (cty.Value, hcl.Diagnostics) {
 	if diags.HasErrors() {
 		return cty.DynamicVal, diags
 	}
+	logging.Debug("comparing an object", "address", address, "provider", resource.Provider.Name)
 	compared, compareDiags := e.compare(schema, address, resource, declared, former, configured)
 	if diags = append(diags, e.explain(resource.Provider.Name, compareDiags)...); diags.HasErrors() {
 		return cty.DynamicVal, diags

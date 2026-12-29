@@ -20,6 +20,8 @@ import (
 	"syscall"
 	"time"
 	"unicode"
+
+	"github.com/opentofa/opentofa/internal/logging"
 )
 
 // limits is how much a repository can have.
@@ -101,6 +103,8 @@ func (g *git) run(ctx context.Context, arguments ...string) ([]byte, error) {
 	var problems tail
 	output := &bounded{left: g.limit.refs, full: func() { cancel(errors.New("the repository has too many tags and branches")) }}
 	command.Stdout, command.Stderr = output, &problems
+	start := time.Now()
+	logging.Debug("running git", "arguments", withoutPassword(strings.Join(arguments, " ")))
 	done := make(chan struct{})
 	watched := make(chan struct{})
 	go func() {
@@ -110,7 +114,9 @@ func (g *git) run(ctx context.Context, arguments ...string) ([]byte, error) {
 	err := command.Run()
 	close(done)
 	<-watched
-	return output.kept.Bytes(), explain(ctx, err, &problems)
+	err = explain(ctx, err, &problems)
+	logging.Debug("git ended", "bytes", output.kept.Len(), logging.Failure(err), logging.Since(start))
+	return output.kept.Bytes(), err
 }
 
 // watch stops git when it writes too much.
@@ -194,8 +200,10 @@ func (t *tail) String() string {
 		}
 		return -1
 	}, string(t.kept))
-	return credentials.ReplaceAllString(strings.TrimSpace(text), "://")
+	return withoutPassword(strings.TrimSpace(text))
 }
+
+func withoutPassword(text string) string { return credentials.ReplaceAllString(text, "://") }
 
 // The places of the refs.
 const (

@@ -11,8 +11,11 @@ import (
 	"os"
 	"os/exec"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/opentofa/opentofa/internal/agent"
+	"github.com/opentofa/opentofa/internal/logging"
 	"github.com/opentofa/opentofa/internal/resource"
 )
 
@@ -38,6 +41,10 @@ func (h Host) Endpoint() string {
 	}
 	return net.JoinHostPort(h.Address, strconv.Itoa(h.Port))
 }
+
+// Name returns the endpoint as the logs show it: without a port, the configuration of
+// SSH gives it.
+func (h Host) Name() string { return strings.TrimSuffix(h.Endpoint(), ":0") }
 
 // Machine runs requests on a machine.
 type Machine interface {
@@ -65,11 +72,20 @@ func (c Connector) agents() fs.FS {
 // Connect returns the machine of a host.
 func (c Connector) Connect(host Host) (Machine, error) {
 	if !host.Local {
-		return deploy(exec.Command("ssh", c.arguments(host)...), c.agents())
+		start := time.Now()
+		logging.Debug("connecting to a machine", "machine", host.Name(), "command", c.shown(host))
+		client, err := deploy(exec.Command("ssh", c.arguments(host)...), c.agents())
+		if err != nil {
+			logging.Debug("connection failed", "machine", host.Name(), logging.Failure(err), logging.Since(start))
+			return nil, err
+		}
+		logging.Info("machine reached", "machine", host.Name(), logging.Since(start))
+		return client, nil
 	}
 	server := &agent.Server{Root: "/"}
 	if os.Geteuid() != 0 {
 		server.Elevate = func() (*agent.Client, error) {
+			logging.Debug("starting an agent", "machine", host.Name())
 			return deploy(exec.Command("sh", "-c", script), c.agents())
 		}
 	}
@@ -79,6 +95,12 @@ func (c Connector) Connect(host Host) (Machine, error) {
 // arguments returns the arguments of ssh that run the script on a host.
 func (c Connector) arguments(host Host) []string {
 	return append(c.options(host), remoteCommand(host, script)...)
+}
+
+// shown returns the command that reaches a host, for the logs. It leaves out the
+// script.
+func (c Connector) shown(host Host) string {
+	return strings.Join(append(append([]string{"ssh"}, c.options(host)...), "--", host.Address), " ")
 }
 
 // remoteCommand returns the last arguments of ssh. The login shell may not be a

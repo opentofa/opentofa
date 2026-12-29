@@ -22,6 +22,8 @@ import (
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/smithy-go"
+
+	"github.com/opentofa/opentofa/internal/logging"
 )
 
 // Bucket is the place of a state in a bucket that speaks S3.
@@ -180,8 +182,23 @@ func code(err error) string {
 	return ""
 }
 
+// logged logs a request once it is done. The name of a content in clear is its sum,
+// which would let anyone check a guess: it is left out.
+func (b *bucketFiles) logged(request, name string, start time.Time, err error) {
+	if directory, _, ok := strings.Cut(name, "/"); ok {
+		name = directory
+	}
+	// It starts with the whole name.
+	if cause := errors.Unwrap(err); cause != nil {
+		err = cause
+	}
+	logging.Debug("request to the bucket", "request", request, "place", b.path(name), logging.Failure(err), logging.Since(start))
+}
+
 // get returns an object and its version.
 func (b *bucketFiles) get(name string) (content []byte, tag string, err error) {
+	start := time.Now()
+	defer func() { b.logged("get", name, start, err) }()
 	ctx, cancel := context.WithTimeout(context.Background(), patience)
 	defer cancel()
 	object, err := b.client.GetObject(ctx, &s3.GetObjectInput{Bucket: &b.Bucket.Bucket, Key: b.key(name)})
@@ -199,7 +216,9 @@ func (b *bucketFiles) get(name string) (content []byte, tag string, err error) {
 }
 
 // version returns the version of an object, empty when there is none.
-func (b *bucketFiles) version(name string) (string, error) {
+func (b *bucketFiles) version(name string) (tag string, err error) {
+	start := time.Now()
+	defer func() { b.logged("head", name, start, err) }()
 	ctx, cancel := context.WithTimeout(context.Background(), patience)
 	defer cancel()
 	object, err := b.client.HeadObject(ctx, &s3.HeadObjectInput{Bucket: &b.Bucket.Bucket, Key: b.key(name)})
@@ -233,7 +252,9 @@ func replacing(tag string) condition {
 
 // send writes an object and returns its new version. The error is errChanged
 // when the condition is false.
-func (b *bucketFiles) send(ctx context.Context, name string, content []byte, only condition) (string, error) {
+func (b *bucketFiles) send(ctx context.Context, name string, content []byte, only condition) (tag string, err error) {
+	start := time.Now()
+	defer func() { b.logged("put", name, start, err) }()
 	input := &s3.PutObjectInput{Bucket: &b.Bucket.Bucket, Key: b.key(name), Body: bytes.NewReader(content)}
 	only(input)
 	written, err := b.client.PutObject(ctx, input)
@@ -303,7 +324,9 @@ func (b *bucketFiles) write(name string, content []byte) error {
 	return b.writeContent(name, content)
 }
 
-func (b *bucketFiles) remove(name string) error {
+func (b *bucketFiles) remove(name string) (err error) {
+	start := time.Now()
+	defer func() { b.logged("delete", name, start, err) }()
 	if isState(name) {
 		// It may be the one of another command once the lock is lost.
 		b.mutex.Lock()
@@ -321,10 +344,11 @@ func (b *bucketFiles) remove(name string) error {
 	return nil
 }
 
-func (b *bucketFiles) list(directory string) ([]string, error) {
+func (b *bucketFiles) list(directory string) (names []string, err error) {
+	start := time.Now()
+	defer func() { b.logged("list", directory, start, err) }()
 	ctx, cancel := context.WithTimeout(context.Background(), patience)
 	defer cancel()
-	var names []string
 	pages := s3.NewListObjectsV2Paginator(b.client, &s3.ListObjectsV2Input{Bucket: &b.Bucket.Bucket, Prefix: b.key(directory + "/")})
 	for pages.HasMorePages() {
 		page, err := pages.NextPage(ctx)

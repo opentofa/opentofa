@@ -14,6 +14,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/opentofa/opentofa/internal/logging"
 )
 
 // What a registry may send at most, and for how long.
@@ -203,6 +205,10 @@ func (c *Client) Archive(ctx context.Context, release *Release, to io.Writer) er
 
 // get writes what is at an address, and returns the last one it was sent to.
 func (c *Client) get(ctx context.Context, from *url.URL, to io.Writer, most int64, timeout time.Duration) (_ *url.URL, err error) {
+	start, code, written := time.Now(), 0, int64(0)
+	defer func() {
+		logging.Debug("download", "address", withoutQuery(from), "status", code, "bytes", written, logging.Failure(err), logging.Since(start))
+	}()
 	ctx, cancel := context.WithTimeoutCause(ctx, timeout, fmt.Errorf("it took more than %s", timeout))
 	defer cancel()
 	ctx, stop := context.WithCancelCause(ctx)
@@ -212,9 +218,7 @@ func (c *Client) get(ctx context.Context, from *url.URL, to io.Writer, most int6
 			if cause := context.Cause(ctx); cause != nil {
 				err = cause
 			}
-			// The query of an address may hold a temporary access.
-			shown := url.URL{Scheme: from.Scheme, Host: from.Host, Path: from.Path}
-			err = fmt.Errorf("%s: %w", shown.String(), withoutAddress(err))
+			err = fmt.Errorf("%s: %w", withoutQuery(from), withoutAddress(err))
 		}
 	}()
 	idle := time.AfterFunc(c.idle, func() { stop(fmt.Errorf("nothing came for %s", c.idle)) })
@@ -229,13 +233,17 @@ func (c *Client) get(ctx context.Context, from *url.URL, to io.Writer, most int6
 		return nil, err
 	}
 	defer func() { _ = response.Body.Close() }()
+	code = response.StatusCode
+	if at := withoutQuery(response.Request.URL); at != withoutQuery(from) {
+		logging.Debug("download sent elsewhere", "address", withoutQuery(from), "to", at)
+	}
 	switch {
 	case response.StatusCode == http.StatusNotFound:
 		return nil, errNotFound
 	case response.StatusCode != http.StatusOK:
 		return nil, fmt.Errorf("the server answered %d %s", response.StatusCode, http.StatusText(response.StatusCode))
 	}
-	written, err := io.Copy(to, &lively{from: io.LimitReader(response.Body, most+1), idle: idle, limit: c.idle})
+	written, err = io.Copy(to, &lively{from: io.LimitReader(response.Body, most+1), idle: idle, limit: c.idle})
 	if err == nil && written > most {
 		err = fmt.Errorf("the answer has more than %d MiB", most>>20)
 	}
@@ -244,6 +252,12 @@ func (c *Client) get(ctx context.Context, from *url.URL, to io.Writer, most int6
 		err = ctx.Err()
 	}
 	return response.Request.URL, err
+}
+
+// withoutQuery returns an address to show. Its query may hold a temporary access.
+func withoutQuery(address *url.URL) string {
+	shown := url.URL{Scheme: address.Scheme, Host: address.Host, Path: address.Path}
+	return shown.String()
 }
 
 // withoutAddress removes the address that an error of the client starts with.

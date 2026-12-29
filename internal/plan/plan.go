@@ -19,6 +19,7 @@ import (
 	"github.com/opentofa/opentofa/internal/agent"
 	"github.com/opentofa/opentofa/internal/config"
 	"github.com/opentofa/opentofa/internal/graph"
+	"github.com/opentofa/opentofa/internal/logging"
 	"github.com/opentofa/opentofa/internal/resource"
 	"github.com/opentofa/opentofa/internal/state"
 )
@@ -309,6 +310,7 @@ func (p *Plan) reachAll(configuration *config.Config, declared []target) hcl.Dia
 // not always all of what is declared: it is then compared again later.
 func (p *Plan) compare(configuration *config.Config, t target, claimed map[string]bool) (*Change, error) {
 	key := t.key
+	logging.Debug("comparing a resource", "address", t.declared.Address(), "host", t.declared.HostName)
 	at, err := p.place(t.host, t.declared.Type, t.declared.Privileged.True())
 	if err != nil {
 		return nil, err

@@ -40,26 +40,28 @@ type Remote interface {
 	// Wait waits for the end of the program, once launched, and Stop ends it.
 	Wait()
 	Stop()
+	// Machine names the machine, for the logs.
+	Machine() string
 }
 
 // StartOn runs a program that was sent to a machine, which it stops when it fails.
 // The declarations are read with the schemas of the same provider on this
 // computer: the machine cannot give other ones.
 func StartOn(ctx context.Context, remote Remote, here *Provider) (*Provider, error) {
-	config := settings()
+	config := settings(here.name, "machine", remote.Machine())
 	// The variables of this computer, which may hold secrets, are not those of the
 	// machine.
 	config.SkipHostEnv = true
 	config.RunnerFunc = func(_ hclog.Logger, command *exec.Cmd, _ string) (runner.Runner, error) {
 		return &remoteRunner{Remote: remote, environment: command.Env}, nil
 	}
-	config.GRPCDialOptions = []grpc.DialOption{
+	config.GRPCDialOptions = append(config.GRPCDialOptions,
 		grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) { return remote.Connection(), nil }),
 		// The only connection must not be closed when nothing uses it for a while.
 		grpc.WithIdleTimeout(0),
 		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(maxAnswer)),
-	}
-	p, err := open(ctx, config, remote)
+	)
+	p, err := open(ctx, here.name, config, remote)
 	if err == nil && !p.sameTypes(here) {
 		p.Close()
 		err = errors.New("the provider on the machine does not have the same types as the one of this computer: both must come from the same version")

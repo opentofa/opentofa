@@ -17,6 +17,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/opentofa/opentofa/internal/logging"
 )
 
 const (
@@ -119,8 +121,10 @@ func (t *Tunnel) accept() {
 			continue
 		}
 		t.group.Go(func() {
+			logging.Trace("connection to a tunnel", "machine", t.host.Name(), "target", t.target)
 			err := t.relay(local)
 			if t.context.Err() == nil && err != nil {
+				logging.Debug("connection to a tunnel failed", "machine", t.host.Name(), "target", t.target, logging.Failure(err))
 				t.report(err)
 			}
 			// What uses the tunnel only sees the end once its reason is known.
@@ -234,6 +238,8 @@ func (t *Tunnel) socket() string { return filepath.Join(t.directory, "api") }
 // other tunnels: the options of ssh leave them out, with those of its command
 // line. This one is thus asked once ssh runs, through its control socket.
 func (t *Tunnel) start() error {
+	begun := time.Now()
+	logging.Debug("opening a tunnel", "machine", t.host.Name(), "target", t.target)
 	var err error
 	if t.directory, err = os.MkdirTemp("", "tofa-tunnel-"); err != nil {
 		return err
@@ -277,6 +283,7 @@ func (t *Tunnel) start() error {
 	if out, err := exec.CommandContext(bounded, "ssh", "-F", "none", "-S", control, "-O", "forward", "-L", t.socket()+":"+t.target, "--", t.host.Address).CombinedOutput(); err != nil {
 		return fmt.Errorf("cannot open a tunnel through %s: %w: %s", t.host.Address, err, bytes.TrimSpace(out))
 	}
+	logging.Info("tunnel open", "machine", t.host.Name(), "target", t.target, logging.Since(begun))
 	return nil
 }
 

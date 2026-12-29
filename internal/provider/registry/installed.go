@@ -9,6 +9,8 @@ import (
 	"io/fs"
 	"path/filepath"
 	"runtime"
+
+	"github.com/opentofa/opentofa/internal/logging"
 )
 
 // ThisPlatform is the one of this computer.
@@ -93,6 +95,7 @@ func (i *Installed) ProgramFor(address Address, constraint Constraint, platform 
 	if err != nil {
 		return "", err
 	}
+	logging.Debug("provider checked", "provider", address.Short(), "version", lock.Version, "platform", platform.String(), "program", program)
 	i.checked[wanted] = program
 	return program, nil
 }

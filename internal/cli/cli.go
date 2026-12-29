@@ -83,9 +83,8 @@ Options:
   -version    show the version
 `
 
-// Run executes the command line with the arguments that follow the name of
-// the program and returns its exit code.
-func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+// execute runs the command line and returns its exit code.
+func execute(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	flags := newFlags("tofa")
 	showVersion := flags.Bool("version", false)
 	directory := flags.String("chdir")

@@ -8,6 +8,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/opentofa/opentofa/internal/logging"
 )
 
 // Graph holds nodes, identified by a name, and their dependencies.
@@ -72,6 +74,12 @@ func (g *Graph) Order() ([]string, error) {
 	for _, node := range slices.Sorted(maps.Keys(g.dependencies)) {
 		if err := visit(node); err != nil {
 			return nil, err
+		}
+	}
+	logging.Debug("graph ordered", "nodes", len(order))
+	if logging.Enabled(logging.LevelTrace) {
+		for i, node := range order {
+			logging.Trace("node of the graph", "rank", i+1, "node", node, "after", strings.Join(slices.Sorted(maps.Keys(g.dependencies[node])), " "))
 		}
 	}
 	return order, nil

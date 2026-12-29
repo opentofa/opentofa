@@ -16,6 +16,7 @@ import (
 
 	"github.com/opentofa/opentofa/internal/agent"
 	"github.com/opentofa/opentofa/internal/config"
+	"github.com/opentofa/opentofa/internal/logging"
 	"github.com/opentofa/opentofa/internal/resource"
 	"github.com/opentofa/opentofa/internal/state"
 	"github.com/opentofa/opentofa/internal/transport"
@@ -46,6 +47,8 @@ func newMachines(connect Connect) *machines {
 
 // connection is a machine that answers one request at a time.
 type connection struct {
+	// name is the one of the machine in the logs.
+	name    string
 	once    sync.Once
 	mutex   sync.Mutex
 	machine transport.Machine
@@ -55,7 +58,18 @@ type connection struct {
 func (c *connection) Do(request agent.Request) (*resource.Object, error) {
 	c.mutex.Lock()
 	defer c.mutex.Unlock()
-	return c.machine.Do(request)
+	return send(c.name, c.machine, request)
+}
+
+// send sends a request to a machine. Its logs have neither the object nor the message
+// of an error, which can hold what the machine has.
+func send(name string, machine transport.Machine, request agent.Request) (*resource.Object, error) {
+	start := time.Now()
+	about := []any{"machine", name, "operation", string(request.Operation), "type", request.Type, "key", request.Key, "privileged", request.Privileged}
+	logging.Trace("sending a request to an agent", about...)
+	object, err := machine.Do(request)
+	logging.Debug("agent answered", append(about, "found", object != nil, "failed", err != nil, logging.Since(start))...)
+	return object, err
 }
 
 // get returns the connection to a machine. It connects the first time only,
@@ -64,7 +78,7 @@ func (m *machines) get(host transport.Host) (*connection, error) {
 	m.mutex.Lock()
 	c, ok := m.open[host.Endpoint()]
 	if !ok {
-		c = &connection{}
+		c = &connection{name: host.Name()}
 		m.open[host.Endpoint()] = c
 	}
 	m.mutex.Unlock()
