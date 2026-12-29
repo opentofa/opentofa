@@ -4,6 +4,7 @@
 package provider
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -187,5 +188,46 @@ func TestIgnoredPartsKeepTheirValue(t *testing.T) {
 		if got := proposed(block, prior, kept); !got.RawEquals(prior) {
 			t.Errorf("%s: got %#v, want %#v", tt.name, got, prior)
 		}
+	}
+}
+
+func TestIgnoredMatches(t *testing.T) {
+	block := ignoring()
+	object := func(name cty.Value) cty.Value {
+		values := block.empty().AsValueMap()
+		values["name"] = name
+		return cty.ObjectVal(values)
+	}
+	none, unknown := cty.NullVal(cty.String), cty.UnknownVal(cty.String)
+	ignored := Ignored{Erase: map[string]func(string) string{"name": func(value string) string {
+		before, _, _ := strings.Cut(value, "#")
+		return before
+	}}}
+	if ignored.None() || !slices.Equal(ignored.Names(block), []string{"name"}) {
+		t.Errorf("got %q, want the name", ignored.Names(block))
+	}
+	for _, tt := range []struct {
+		name                  string
+		prior, declared, want cty.Value
+	}{
+		{"only what is ignored", text("a#1"), text("a#2"), text("a#1")},
+		{"the rest", text("a#1"), text("b#1"), text("b#1")},
+		{"the rest and what is ignored", text("a#1"), text("b#2"), text("b#2")},
+		{"nothing declared", text("#1"), none, none},
+		{"nothing before", none, text("#1"), text("#1")},
+		{"an unknown value", text("a#1"), unknown, unknown},
+	} {
+		if got := block.declared(object(tt.prior), object(tt.declared), ignored); !got.RawEquals(object(tt.want)) {
+			t.Errorf("%s: got %#v, want %#v", tt.name, got.GetAttr("name"), tt.want)
+		}
+	}
+	if got := block.declared(cty.NullVal(block.Type()), object(text("a#1")), ignored); !got.RawEquals(object(text("a#1"))) {
+		t.Errorf("creation: got %#v", got)
+	}
+	if got := ignored.Without(object(text("a#1"))); !got.RawEquals(object(text("a"))) {
+		t.Errorf("got %#v, want what is not ignored", got)
+	}
+	if null := cty.NullVal(block.Type()); !ignored.Without(null).RawEquals(null) {
+		t.Error("an absent object changed")
 	}
 }
