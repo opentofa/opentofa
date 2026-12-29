@@ -62,7 +62,7 @@ func change(command string, planned planner, args []string, stdin io.Reader, std
 	defer func() { warnNewKey(stderr, saved, key) }()
 	defer func() { _ = unlock() }()
 
-	changes, code := makePlan(planned, from, saved, stdout, stderr)
+	changes, code := makePlan(planned, command != "apply", from, saved, stdout, stderr)
 	if code != ExitOK {
 		return code
 	}

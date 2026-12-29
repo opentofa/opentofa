@@ -1,0 +1,153 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Chris <goabonga@pm.me>
+
+package plan
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+
+	"github.com/hashicorp/hcl/v2"
+
+	"github.com/opentofa/opentofa/internal/config"
+)
+
+// deferred is a resource, or an action, that depends on what the changes give:
+// it is compared for good once its values are known.
+type deferred struct {
+	target target
+	// placed tells that its object is already known and was read.
+	placed bool
+}
+
+// later tells whether a value that is not known yet will be, once the changes
+// are made. Otherwise a variable has no value.
+func later(configuration *config.Config) bool {
+	engine := engineOf(configuration)
+	return engine != nil && !engine.recall && len(configuration.Unset) == 0 && engine.waiting()
+}
+
+// ready checks that a resource or an action can be planned.
+func ready(configuration *config.Config, t target) hcl.Diagnostics {
+	switch {
+	case t.known:
+		return nil
+	case t.declared.Undetermined:
+		return hcl.Diagnostics{undetermined(configuration, t.address(), t.declared.Range)}
+	case later(configuration):
+		return nil
+	}
+	return hcl.Diagnostics{unknownValue(configuration, t.address(), t.declared.Range)}
+}
+
+func undetermined(configuration *config.Config, address string, subject hcl.Range) *hcl.Diagnostic {
+	if !later(configuration) {
+		return unknownValue(configuration, address, subject)
+	}
+	return &hcl.Diagnostic{
+		Severity: hcl.DiagError,
+		Summary:  "Unknown number of instances",
+		Detail:   address + " has a count or a for_each that is only known after the changes: the plan cannot tell what it would make.",
+		Subject:  &subject,
+	}
+}
+
+func unknownValue(configuration *config.Config, address string, subject hcl.Range) *hcl.Diagnostic {
+	detail := address + " depends on a variable that has no value. Give one with -var, or a default."
+	if engineOf(configuration) != nil && len(configuration.Unset) == 0 {
+		detail = address + " depends on a resource that does not exist yet: apply the configuration first."
+	}
+	return &hcl.Diagnostic{Severity: hcl.DiagError, Summary: "Unknown value", Detail: detail, Subject: &subject}
+}
+
+// postpone returns the change of a resource whose machine, or whose object on
+// it, is not known yet.
+func (p *Plan) postpone(configuration *config.Config, t target) (*Change, error) {
+	change := &Change{
+		Address:   t.declared.Address(),
+		Host:      t.declared.HostName,
+		Action:    Create,
+		Recorded:  p.state.Resources[t.declared.Address()],
+		kind:      t.kind,
+		sensitive: t.sensitive,
+		rollback:  rollbackOf(t),
+		dependsOn: t.declared.Dependencies,
+		deferred:  &deferred{target: t},
+	}
+	var err error
+	if t.reachable {
+		if change.at, err = p.place(t.host, t.declared.Type, t.declared.Privileged.IsKnown() && t.declared.Privileged.True()); err != nil {
+			return nil, err
+		}
+	}
+	if change.Recorded != nil {
+		change.Action = Update
+		change.before, err = p.lastPlace(configuration, change.Recorded)
+	}
+	return change, err
+}
+
+// settle compares a resource that was deferred, now that its values are known.
+// It refuses what the plan did not announce.
+func (p *Plan) settle(change *Change, expected bool) error {
+	current, err := p.evaluate()
+	if err != nil {
+		return err
+	}
+	declared, diags := targets(current)
+	t, err := settled(declared, diags, change.Address)
+	if err != nil {
+		return err
+	}
+	p.mutex.Lock()
+	now, err := p.compare(current, t, claims(declared))
+	p.mutex.Unlock()
+	if err != nil {
+		return err
+	}
+	switch {
+	case change.deferred.placed:
+		if !expected && !now.Actual.Equal(change.Actual) {
+			return changed(t.key)
+		}
+	case now.Recorded == nil && now.Action == Update:
+		return fmt.Errorf("%s already exists, which the plan could not tell: plan again", t.key)
+	}
+	// The other changes read the rest while they are made.
+	change.Action, change.Recorded, change.Former, change.Drifted, change.Applied = now.Action, now.Recorded, now.Former, now.Drifted, now.Applied
+	change.Actual, change.Previous, change.Desired, change.brought, change.foreign = now.Actual, now.Previous, now.Desired, now.brought, now.foreign
+	change.sensitive, change.rollback, change.createOnly, change.optionsChanged = now.sensitive, now.rollback, now.createOnly, now.optionsChanged
+	change.at, change.before = now.at, now.before
+	return nil
+}
+
+// settleAction gives its values to an action that was deferred.
+func (p *Plan) settleAction(change *Change) error {
+	current, err := p.evaluate()
+	if err != nil {
+		return err
+	}
+	declared, diags := actionTargets(current)
+	t, err := settled(declared, diags, change.Address)
+	if err != nil {
+		return err
+	}
+	at, err := p.place(t.host, t.declared.Type, t.declared.Privileged.True())
+	if err != nil {
+		return err
+	}
+	change.Desired, change.at, change.rollback = t.object, at, rollbackOf(t)
+	return nil
+}
+
+func settled(declared []target, diags hcl.Diagnostics, address string) (target, error) {
+	if diags.HasErrors() {
+		return target{}, withoutPosition(diags)
+	}
+	i := slices.IndexFunc(declared, func(t target) bool { return t.address() == address })
+	if i < 0 || !declared[i].known {
+		return target{}, errors.New("it depends on a value that is still unknown")
+	}
+	return declared[i], nil
+}

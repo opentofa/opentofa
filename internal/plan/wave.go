@@ -14,7 +14,7 @@ func (p *Plan) Waves(size int) [][]string {
 	var hosts []string
 	seen := map[*connection]bool{}
 	for _, change := range p.Changes {
-		if change.Action != None && !seen[change.at.machine] {
+		if change.at.machine != nil && change.Action != None && !seen[change.at.machine] {
 			seen[change.at.machine] = true
 			hosts = append(hosts, change.Host)
 		}
@@ -31,11 +31,20 @@ func (p *Plan) waves() []int {
 	}
 	order := map[*connection]int{}
 	for _, change := range p.Changes {
-		if _, ok := order[change.at.machine]; !ok && change.Action != None {
+		if _, ok := order[change.at.machine]; !ok && change.at.machine != nil && change.Action != None {
 			order[change.at.machine] = len(order)
 		}
 	}
 	for i, change := range p.Changes {
+		if change.object != nil {
+			// It is on no machine: it comes once what it needs is there.
+			for j, other := range p.Changes[:i] {
+				if change.follows(other) {
+					list[i] = max(list[i], list[j])
+				}
+			}
+			continue
+		}
 		// A machine without change is not in the map, and does not wait.
 		list[i] = order[change.at.machine] / p.WaveSize
 		if change.Previous != nil {
@@ -51,6 +60,11 @@ func (p *Plan) waves() []int {
 func (p *Plan) order() ([][]int, error) {
 	waves := p.waves()
 	previous := make([][]int, len(p.Changes))
+	for _, change := range p.Changes {
+		if p.WaveSize > 0 && change.object == nil && change.at.machine == nil {
+			return nil, fmt.Errorf("the host of %s is only known during the apply: it cannot be in a wave", change.Address)
+		}
+	}
 	for i, change := range p.Changes {
 		for j, other := range p.Changes {
 			related := j < i && (change.sharesMachine(other) || change.follows(other))

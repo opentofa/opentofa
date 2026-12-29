@@ -6,23 +6,25 @@ package plan
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"os/signal"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
-	"github.com/hashicorp/hcl/v2"
 	"github.com/zclconf/go-cty/cty"
 
 	"github.com/opentofa/opentofa/internal/config"
 	"github.com/opentofa/opentofa/internal/provider"
+	"github.com/opentofa/opentofa/internal/state"
 )
 
-// Engine runs the providers of a configuration, each one once. It checks the
-// objects they manage without reading or changing any.
+// Engine runs the providers of a configuration, each one once. It only checks
+// what is declared, unless it has a state to compare it with.
 type Engine struct {
 	context context.Context
 	// cancel kills the providers, even those that are starting.
@@ -37,6 +39,24 @@ type Engine struct {
 	mutex   sync.Mutex
 	running map[string]*provider.Provider
 	closed  bool
+
+	// saved is the state to compare with, nil to only check.
+	saved *state.State
+	// recall tells to give the objects as they were last, without planning them.
+	recall bool
+	// values protects what follows. The configurations and the sources are by
+	// name of provider, the objects by address.
+	values     sync.Mutex
+	configured map[string]cty.Value
+	sources    map[string]*config.Source
+	objects    map[string]*object
+	// made holds the objects that have their final value, whose number is the
+	// generation.
+	made       map[string]provider.Object
+	generation int
+	// applying tells that changes are being made: an interruption then lets
+	// those under way end.
+	applying, interrupted atomic.Bool
 }
 
 var errInterrupted = errors.New("the command is interrupted")
@@ -46,7 +66,8 @@ var errInterrupted = errors.New("the command is interrupted")
 // and would go on alone.
 func NewEngine(ctx context.Context) *Engine {
 	ctx, cancel := context.WithCancel(ctx)
-	e := &Engine{context: ctx, cancel: cancel, running: map[string]*provider.Provider{}, signals: make(chan os.Signal, 1), pipes: make(chan os.Signal, 1), handled: make(chan struct{})}
+	e := &Engine{context: ctx, cancel: cancel, running: map[string]*provider.Provider{}, signals: make(chan os.Signal, 1), pipes: make(chan os.Signal, 1), handled: make(chan struct{}),
+		configured: map[string]cty.Value{}, sources: map[string]*config.Source{}, objects: map[string]*object{}, made: map[string]provider.Object{}}
 	signal.Notify(e.pipes, syscall.SIGPIPE)
 	for _, one := range []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP} {
 		// A command in the background, or under nohup, goes on.
@@ -57,6 +78,12 @@ func NewEngine(ctx context.Context) *Engine {
 	go func() {
 		defer close(e.handled)
 		received, ok := <-e.signals
+		if ok && e.applying.Load() && e.busy() {
+			// An object that is being made would be lost.
+			e.interrupted.Store(true)
+			_, _ = fmt.Fprintln(os.Stderr, "Interrupted: waiting for the changes under way. Interrupt again to stop at once.")
+			received, ok = <-e.signals
+		}
 		if !ok {
 			return
 		}
@@ -80,6 +107,13 @@ func (e *Engine) Close() {
 	e.cancel()
 }
 
+// busy tells whether a provider runs.
+func (e *Engine) busy() bool {
+	e.mutex.Lock()
+	defer e.mutex.Unlock()
+	return len(e.running) > 0
+}
+
 func (e *Engine) stop() {
 	e.mutex.Lock()
 	defer e.mutex.Unlock()
@@ -87,6 +121,12 @@ func (e *Engine) stop() {
 	list := slices.Collect(maps.Values(e.running))
 	each(len(list), func(i int) { list[i].Close() })
 	clear(e.running)
+}
+
+// engineOf returns the engine of a configuration, nil when it has none.
+func engineOf(configuration *config.Config) *Engine {
+	engine, _ := configuration.Engine.(*Engine)
+	return engine
 }
 
 // Provider returns a provider, which it starts the first time.
@@ -111,19 +151,4 @@ func (e *Engine) Provider(source *config.Source) (*provider.Provider, error) {
 	}
 	e.running[source.Program] = running
 	return running, nil
-}
-
-// Configure does nothing: a provider without configuration checks a
-// declaration, without reaching what it manages.
-func (e *Engine) Configure(*config.Source, cty.Value) hcl.Diagnostics { return nil }
-
-// Value checks what is declared, and returns the object with its computed
-// values unknown.
-func (e *Engine) Value(resource *config.Resource) (cty.Value, hcl.Diagnostics) {
-	running, err := e.Provider(resource.Provider)
-	if err != nil {
-		return cty.DynamicVal, hcl.Diagnostics{failure("Cannot start a provider", err, resource.Range.Ptr())}
-	}
-	diags := running.Validate(e.context, resource.Type, resource.Declared)
-	return running.Resources[resource.Type].Unknown(resource.Declared), diags
 }

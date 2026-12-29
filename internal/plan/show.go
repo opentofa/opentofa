@@ -59,6 +59,10 @@ func (p *Plan) summary() string {
 }
 
 func (c *Change) show(text *strings.Builder) {
+	if c.object != nil {
+		c.showObject(text)
+		return
+	}
 	fmt.Fprintf(text, "%s on %s: %s\n", c.Address, c.Host, c.Action)
 	if c.Former != "" {
 		fmt.Fprintf(text, "  was %s\n", c.Former)
@@ -76,7 +80,7 @@ func (c *Change) show(text *strings.Builder) {
 	case Create:
 		c.showDifference(text, nil, c.Desired)
 	case Update:
-		if c.Recorded == nil && c.Desired.Content != nil {
+		if c.Recorded == nil && (c.deferred != nil || c.Desired.Content != nil) {
 			text.WriteString("  already exists: it will be overwritten\n")
 		}
 		c.showDifference(text, c.Actual, c.Desired)
@@ -85,7 +89,7 @@ func (c *Change) show(text *strings.Builder) {
 			fmt.Fprintf(text, "  %s on %s will be deleted\n", printable(c.Previous.Attributes[c.kind.Key()]), c.Recorded.Host)
 			showBrought(text, c.Previous)
 		}
-		if c.Actual != nil && c.Desired.Content != nil {
+		if c.Actual != nil && (c.deferred != nil || c.Desired.Content != nil) {
 			text.WriteString("  the new one already exists: it will be overwritten\n")
 		}
 		c.showDifference(text, c.Actual, c.Desired)
@@ -175,7 +179,7 @@ func (c *Change) showDrift(text *strings.Builder) {
 		return
 	}
 	fmt.Fprintf(text, "    sha256: %s%s -> %s\n", short(digest(c.Recorded)), at, short(found.Digest()))
-	shown := c.Action == Update && c.Desired.Content != nil && c.Desired.Digest() == digest(c.Recorded)
+	shown := c.Action == Update && c.Desired != nil && c.Desired.Content != nil && c.Desired.Digest() == digest(c.Recorded)
 	if !shown && c.Applied != nil {
 		c.showContent(text, "applied", "found", c.Applied, found.Content)
 	}
@@ -192,6 +196,10 @@ func showBrought(text *strings.Builder, object *resource.Object) {
 // showDifference shows how to go from an object, nil when it is absent, to
 // another one.
 func (c *Change) showDifference(text *strings.Builder, from, to *resource.Object) {
+	if to == nil {
+		c.showDeferred(text)
+		return
+	}
 	for _, name := range slices.Sorted(maps.Keys(to.Attributes)) {
 		value := to.Attributes[name]
 		switch {

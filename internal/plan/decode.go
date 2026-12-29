@@ -18,12 +18,12 @@ import (
 )
 
 // decode checks the arguments of a resource and returns the object they
-// describe. The object is nil when a value is wrong or not known yet: the
-// second result tells whether every value is known.
-func decode(declared *config.Resource) (*resource.Object, bool, hcl.Diagnostics) {
+// describe, with its key. The object is nil when a value is wrong or not known
+// yet; the key is empty when it is not known.
+func decode(declared *config.Resource) (*resource.Object, string, hcl.Diagnostics) {
 	t, ok := resource.Lookup(declared.Type)
 	if !ok {
-		return nil, true, hcl.Diagnostics{{
+		return nil, "", hcl.Diagnostics{{
 			Severity: hcl.DiagError,
 			Summary:  "Unknown resource type",
 			Detail:   fmt.Sprintf("There is no resource type %q. The types are: %s.", declared.Type, strings.Join(resource.Types(), ", ")),
@@ -32,10 +32,15 @@ func decode(declared *config.Resource) (*resource.Object, bool, hcl.Diagnostics)
 	}
 
 	values, known, diags := decodeArguments("A resource", declared, t.Arguments())
-	if diags.HasErrors() || !known {
-		return nil, known, diags
+	if diags.HasErrors() {
+		return nil, "", diags
 	}
-	return t.Object(values), true, diags
+	if !known {
+		// Most of the keys are an argument.
+		return nil, values[t.Key()], diags
+	}
+	object := t.Object(values)
+	return object, object.Attributes[t.Key()], diags
 }
 
 // decodeArguments checks the arguments of a resource or of an action, and

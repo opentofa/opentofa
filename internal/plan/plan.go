@@ -99,6 +99,10 @@ type Change struct {
 	operation *config.Action
 	causes    []string
 	pending   bool
+	// object is set for an object of a provider, which is on no machine.
+	object *object
+	// deferred is set when some values are only known during the apply.
+	deferred *deferred
 }
 
 // Plan is a list of changes, in the order they are applied.
@@ -117,12 +121,26 @@ type Plan struct {
 	files map[string]map[string]bool
 	// outputs are the declared outputs, nil when the plan leaves them.
 	outputs map[string]*state.Output
+	// later holds the names of the outputs that are known after the changes.
+	later map[string]bool
 	// configuration tells how to reach the hosts of the state.
 	configuration *config.Config
+	// engine runs the providers, nil when there is none.
+	engine *Engine
+	// evaluating protects the configuration as the changes made so far give it,
+	// whose generation is the one of the engine.
+	evaluating sync.Mutex
+	current    *config.Config
+	generation int
 }
 
-// Close ends the connections to the machines.
-func (p *Plan) Close() error { return p.machines.close() }
+// Close ends the connections to the machines, and the providers.
+func (p *Plan) Close() error {
+	if p.engine != nil {
+		p.engine.Close()
+	}
+	return p.machines.close()
+}
 
 // Empty tells whether the plan has nothing to do.
 func (p *Plan) Empty() bool {
@@ -130,17 +148,15 @@ func (p *Plan) Empty() bool {
 }
 
 // New compares the configuration, the state and the machines. It changes
-// nothing. The plan keeps the connections to the machines until it is closed.
+// nothing. The plan keeps the connections to the machines until it is closed, and
+// closes the engine of the configuration too.
 func New(configuration *config.Config, store *state.Store, connect Connect) (_ *Plan, diags hcl.Diagnostics) {
 	declared, diags := targets(configuration)
 	for _, address := range configuration.Order {
 		if one := configuration.Resources[address]; one.Provider != nil {
-			diags = append(diags, &hcl.Diagnostic{
-				Severity: hcl.DiagError,
-				Summary:  "Resource of a provider",
-				Detail:   address + " can be checked, but not planned: only the types that tofa has are.",
-				Subject:  one.Range.Ptr(),
-			})
+			if one.Undetermined {
+				diags = append(diags, undetermined(configuration, address, one.Range))
+			}
 		}
 	}
 	actions, actionDiags := actionTargets(configuration)
@@ -149,36 +165,39 @@ func New(configuration *config.Config, store *state.Store, connect Connect) (_ *
 		return nil, diags
 	}
 	for _, t := range slices.Concat(declared, actions) {
-		diags = append(diags, ready(t)...)
+		diags = append(diags, ready(configuration, t)...)
 	}
-	given, outputDiags := outputs(configuration)
+	given, waiting, outputDiags := outputs(configuration)
 	diags = append(diags, outputDiags...)
 	if diags.HasErrors() {
 		return nil, diags
 	}
-	recorded, err := store.Read()
+	recorded, err := savedState(configuration, store)
 	if err != nil {
 		return nil, append(diags, failure("Cannot read the state", err, nil))
 	}
 
-	plan := &Plan{state: recorded, store: store, machines: newMachines(connect), outputs: given, configuration: configuration}
+	plan := &Plan{state: recorded, store: store, machines: newMachines(connect), outputs: given, later: waiting, configuration: configuration, engine: engineOf(configuration)}
 	plan.files = managedFiles(configuration, declared, recorded)
 	defer func() {
 		if diags.HasErrors() {
-			_ = plan.Close()
+			_ = plan.machines.close()
 		}
 	}()
 	diags = append(diags, plan.reachAll(configuration, slices.Concat(declared, actions))...)
 	if diags.HasErrors() {
 		return nil, diags
 	}
-	claimed := map[string]bool{}
-	for _, t := range declared {
-		claimed[claim(t.host.Endpoint(), t.declared.Type, t.object.Attributes[t.kind.Key()])] = true
-	}
-	plan.Changes = make([]*Change, len(declared))
+	claimed := claims(declared)
+	compared := make([]*Change, len(declared))
 	errs := make([]error, len(declared))
-	each(len(declared), func(i int) { plan.Changes[i], errs[i] = plan.compare(configuration, declared[i], claimed) })
+	each(len(declared), func(i int) {
+		if t := declared[i]; t.reachable && t.key != "" && t.declared.Privileged.IsKnown() && t.declared.CreateOnly.IsKnown() {
+			compared[i], errs[i] = plan.compare(configuration, t, claimed)
+		} else {
+			compared[i], errs[i] = plan.postpone(configuration, t)
+		}
+	})
 	for i, err := range errs {
 		if err != nil {
 			t := declared[i].declared
@@ -186,9 +205,19 @@ func New(configuration *config.Config, store *state.Store, connect Connect) (_ *
 		}
 	}
 	renamed := map[string]bool{}
-	for _, change := range plan.Changes {
-		if change != nil && change.Former != "" {
+	changes := plan.objectChanges(configuration)
+	for _, change := range compared {
+		if change == nil {
+			continue
+		}
+		changes[change.Address] = change
+		if change.Former != "" {
 			renamed[change.Former] = true
+		}
+	}
+	for _, address := range configuration.Order {
+		if change := changes[address]; change != nil {
+			plan.Changes = append(plan.Changes, change)
 		}
 	}
 	removed, err := plan.removals(configuration, claimed, renamed)
@@ -214,21 +243,12 @@ func Destroy(configuration *config.Config, store *state.Store, connect Connect) 
 	return New(&empty, store, connect)
 }
 
-// ready checks that a resource can be planned.
-func ready(t target) hcl.Diagnostics {
-	if t.known {
-		return nil
+// savedState returns the state, which the engine already has if it compares.
+func savedState(configuration *config.Config, store *state.Store) (*state.State, error) {
+	if engine := engineOf(configuration); engine != nil && engine.saved != nil {
+		return engine.saved, nil
 	}
-	return hcl.Diagnostics{unknownValue(t.address(), t.declared.Range)}
-}
-
-func unknownValue(address string, subject hcl.Range) *hcl.Diagnostic {
-	return &hcl.Diagnostic{
-		Severity: hcl.DiagError,
-		Summary:  "Unknown value",
-		Detail:   address + " depends on a variable that has no value. Give one with -var, or a default.",
-		Subject:  &subject,
-	}
+	return store.Read()
 }
 
 // reachAll connects to the hosts of the declared resources, and reports each
@@ -237,7 +257,7 @@ func (p *Plan) reachAll(configuration *config.Config, declared []target) hcl.Dia
 	var hosts []target
 	seen := map[string]bool{}
 	for _, t := range declared {
-		if !seen[t.host.Endpoint()] {
+		if t.reachable && !seen[t.host.Endpoint()] {
 			seen[t.host.Endpoint()] = true
 			hosts = append(hosts, t)
 		}
@@ -254,9 +274,10 @@ func (p *Plan) reachAll(configuration *config.Config, declared []target) hcl.Dia
 	return diags
 }
 
-// compare returns the change of a declared resource.
+// compare returns the change of a declared resource. Its object is known, but
+// not always all of what is declared: it is then compared again later.
 func (p *Plan) compare(configuration *config.Config, t target, claimed map[string]bool) (*Change, error) {
-	key := t.object.Attributes[t.kind.Key()]
+	key := t.key
 	at, err := p.place(t.host, t.declared.Type, t.declared.Privileged.True())
 	if err != nil {
 		return nil, err
@@ -273,6 +294,9 @@ func (p *Plan) compare(configuration *config.Config, t target, claimed map[strin
 		dependsOn: t.declared.Dependencies,
 
 		createOnly: t.declared.CreateOnly.True(),
+	}
+	if t.object == nil {
+		change.deferred = &deferred{target: t, placed: true}
 	}
 	former, owner := p.formerOwner(configuration, t)
 	if owner != nil && change.Recorded == nil {
@@ -293,7 +317,7 @@ func (p *Plan) compare(configuration *config.Config, t target, claimed map[strin
 	} else {
 		change.foreign = actual != nil && !p.cameWithAnother(t.declared.Address(), t.declared.Type, t.host.Endpoint(), key)
 	}
-	equal := actual.Satisfies(t.object) || change.createOnly && actual != nil
+	equal := t.object != nil && actual.Satisfies(t.object) || change.createOnly && actual != nil
 	if change.Recorded == nil {
 		switch {
 		case actual == nil:
@@ -329,7 +353,7 @@ func (p *Plan) compare(configuration *config.Config, t target, claimed map[strin
 	default:
 		change.Action = Update
 	}
-	change.optionsChanged = !maps.Equal(change.Recorded.Options, t.object.Options)
+	change.optionsChanged = t.object != nil && !maps.Equal(change.Recorded.Options, t.object.Options)
 	if change.createOnly && actual != nil {
 		if change.optionsChanged {
 			change.Action = Refresh
@@ -357,7 +381,7 @@ func (p *Plan) formerOwner(configuration *config.Config, t target) (string, *sta
 	key := t.kind.Key()
 	for _, address := range slices.Sorted(maps.Keys(p.state.Resources)) {
 		recorded := p.state.Resources[address]
-		if address != t.declared.Address() && recorded.Type == t.declared.Type && recorded.Attributes[key] == t.object.Attributes[key] &&
+		if address != t.declared.Address() && recorded.Type == t.declared.Type && recorded.Attributes[key] == t.key &&
 			lastHost(configuration, recorded).Endpoint() == t.host.Endpoint() {
 			return address, recorded
 		}
@@ -380,9 +404,9 @@ func (p *Plan) cameWithAnother(address, typeName, endpoint, key string) bool {
 // declared nor renamed, each one before those it depends on.
 func (p *Plan) removals(configuration *config.Config, claimed, renamed map[string]bool) ([]*Change, error) {
 	order := graph.New()
-	for address, recorded := range p.state.Resources {
+	for address, dependsOn := range managed(p.state) {
 		if _, ok := configuration.Resources[address]; !ok {
-			order.Add(address, recorded.DependsOn...)
+			order.Add(address, dependsOn...)
 		}
 	}
 	addresses, err := order.Order()
@@ -393,6 +417,17 @@ func (p *Plan) removals(configuration *config.Config, claimed, renamed map[strin
 
 	var changes []*Change
 	for _, address := range addresses {
+		if _, declared := configuration.Resources[address]; !declared && p.state.Objects[address] != nil {
+			if p.engine == nil {
+				return nil, fmt.Errorf("%s belongs to a provider, and nothing runs the providers", address)
+			}
+			o, err := p.engine.removed(address)
+			if err != nil {
+				return nil, err
+			}
+			changes = append(changes, &Change{Address: address, Action: o.action, dependsOn: o.recorded.DependsOn, object: o})
+			continue
+		}
 		recorded := p.state.Resources[address]
 		if _, ok := configuration.Resources[address]; ok || recorded == nil || renamed[address] {
 			continue
@@ -412,7 +447,11 @@ func (p *Plan) removals(configuration *config.Config, claimed, renamed map[strin
 		changes = append(changes, change)
 	}
 	errs := make([]error, len(changes))
-	each(len(changes), func(i int) { errs[i] = p.compareRemoved(configuration, changes[i], claimed) })
+	each(len(changes), func(i int) {
+		if changes[i].object == nil {
+			errs[i] = p.compareRemoved(configuration, changes[i], claimed)
+		}
+	})
 	return changes, errors.Join(errs...)
 }
 

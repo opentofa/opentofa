@@ -25,14 +25,20 @@ import (
 // hiddenOutput is shown in place of the value of a sensitive output.
 const hiddenOutput = "(sensitive value)"
 
-// outputs returns the outputs of a configuration as the state keeps them.
-func outputs(configuration *config.Config) (map[string]*state.Output, hcl.Diagnostics) {
+// outputs returns the outputs of a configuration as the state keeps them, and
+// the names of those that are known after the changes.
+func outputs(configuration *config.Config) (map[string]*state.Output, map[string]bool, hcl.Diagnostics) {
+	waiting := map[string]bool{}
 	var diags hcl.Diagnostics
 	list := map[string]*state.Output{}
 	for _, name := range slices.Sorted(maps.Keys(configuration.Outputs)) {
 		declared := configuration.Outputs[name]
+		if !declared.Value.IsWhollyKnown() && later(configuration) {
+			waiting[name] = true
+			continue
+		}
 		if !declared.Value.IsWhollyKnown() {
-			diags = append(diags, unknownValue(declared.Address(), declared.Range))
+			diags = append(diags, unknownValue(configuration, declared.Address(), declared.Range))
 			continue
 		}
 		value, err := ctyjson.Marshal(declared.Value, declared.Value.Type())
@@ -45,7 +51,7 @@ func outputs(configuration *config.Config) (map[string]*state.Output, hcl.Diagno
 			diags = append(diags, failure("Cannot keep "+declared.Address(), err, declared.Range.Ptr()))
 		}
 	}
-	return list, diags
+	return list, waiting, diags
 }
 
 // changedOutputs returns the names of the outputs that the plan changes.
@@ -58,6 +64,9 @@ func (p *Plan) changedOutputs() []string {
 		names = map[string]*state.Output{}
 	}
 	maps.Copy(names, p.outputs)
+	for name := range p.later {
+		names[name] = nil
+	}
 	return slices.DeleteFunc(slices.Sorted(maps.Keys(names)), func(name string) bool {
 		before, after := p.state.Outputs[name], p.outputs[name]
 		return before != nil && after != nil && before.Sensitive == after.Sensitive &&
@@ -80,6 +89,8 @@ func (p *Plan) showOutputs(text *strings.Builder) error {
 		for i, output := range []*state.Output{before, after} {
 			var err error
 			switch {
+			case i == 1 && p.later[name]:
+				shown[i] = laterValue
 			case output == nil:
 				shown[i] = "(none)"
 			case hide:

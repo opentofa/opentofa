@@ -38,6 +38,10 @@ func (p *Plan) Apply(done func(*Change)) error {
 	for i := range finished {
 		finished[i] = make(chan struct{})
 	}
+	if p.engine != nil {
+		p.engine.applying.Store(true)
+		defer p.engine.applying.Store(false)
+	}
 	slots := make(chan struct{}, maxParallel)
 	each(n, func(i int) {
 		defer close(finished[i])
@@ -47,9 +51,14 @@ func (p *Plan) Apply(done func(*Change)) error {
 			if triggered(i, before) {
 				p.Changes[i].Action = Run
 			}
-			touched[i] = touched[i] || touched[before] && p.Changes[i].follows(p.Changes[before])
+			// An object of a provider is on no machine: what is there stays.
+			touched[i] = touched[i] || touched[before] && p.Changes[before].object == nil && p.Changes[i].follows(p.Changes[before])
 		}
 		if stopped[i] {
+			return
+		}
+		if p.engine != nil && p.engine.interrupted.Load() {
+			stopped[i] = true
 			return
 		}
 		slots <- struct{}{}
@@ -72,9 +81,23 @@ func (p *Plan) Apply(done func(*Change)) error {
 	}
 	if skipped > 0 {
 		errs = append(errs, fmt.Errorf("changes not made because of a failure: %d", skipped))
+		if p.engine != nil && p.engine.interrupted.Load() {
+			errs[len(errs)-1] = fmt.Errorf("interrupted: changes not made: %d", skipped)
+		}
 	}
 	if err := errors.Join(errs...); err != nil {
 		return err
+	}
+	if len(p.later) > 0 {
+		current, err := p.evaluate()
+		if err != nil {
+			return err
+		}
+		given, _, diags := outputs(current)
+		if diags.HasErrors() {
+			return withoutPosition(diags)
+		}
+		p.outputs, p.later = given, nil
 	}
 	if len(p.changedOutputs()) > 0 {
 		p.state.Outputs = p.outputs
@@ -108,6 +131,14 @@ func (p *Plan) apply(change *Change, expected bool, done func(*Change)) error {
 	}
 	if change.operation != nil {
 		return nil
+	}
+	if change.object != nil {
+		return p.applyObject(change, done)
+	}
+	if change.deferred != nil {
+		if err := p.settle(change, expected); err != nil {
+			return err
+		}
 	}
 	found, err := change.run(p.machines, expected)
 	if err != nil {

@@ -1,0 +1,166 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Chris <goabonga@pm.me>
+
+package plan
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/zclconf/go-cty/cty"
+	"github.com/zclconf/go-cty/cty/convert"
+
+	"github.com/opentofa/opentofa/internal/config"
+)
+
+const (
+	hiddenValue = "(sensitive)"
+	laterValue  = "(known after apply)"
+)
+
+// showDeferred shows the arguments of a resource whose values are not all
+// known.
+func (c *Change) showDeferred(text *strings.Builder) {
+	declared := c.deferred.target.declared
+	if c.Recorded != nil && !c.deferred.placed {
+		text.WriteString("  may become another object: the one it was is then deleted\n")
+	}
+	for _, name := range slices.Sorted(maps.Keys(declared.Attributes)) {
+		value := declared.Value.GetAttr(name)
+		if config.IsSensitive(value) {
+			fmt.Fprintf(text, "  %s: %s\n", name, hiddenValue)
+			continue
+		}
+		value, _ = value.UnmarkDeep()
+		if !value.IsNull() {
+			showValue(text, name, valueText(value))
+		}
+	}
+}
+
+func (c *Change) showObject(text *strings.Builder) {
+	o := c.object
+	fmt.Fprintf(text, "%s: %s\n", c.Address, o.action)
+	if o.recorded != nil {
+		if o.found.Value.IsNull() {
+			text.WriteString("  drift: deleted outside of tofa\n")
+		} else if !o.found.Value.RawEquals(o.last) {
+			text.WriteString("  drift: changed outside of tofa\n")
+			o.showDifference(text, "  ", o.last, o.found.Value)
+		}
+	}
+	switch o.action {
+	case Create:
+		if o.planned == nil {
+			text.WriteString("  planned once its provider is configured: its settings are known after apply\n")
+		}
+		o.showNew(text)
+	case Update:
+		o.showDifference(text, "", o.found.Value, o.planned.Value)
+	case Replace:
+		if o.recorded.Unfinished {
+			text.WriteString("  its creation failed: it is deleted and made again\n")
+		} else {
+			fmt.Fprintf(text, "  deleted and made again, for the change of: %s\n", strings.Join(o.causes, ", "))
+		}
+		o.showDifference(text, "", o.found.Value, o.planned.Value)
+	case Delete:
+		text.WriteString("  will be deleted")
+		if o.found.Value.Type().HasAttribute("id") && !slices.Contains(o.sensitive, "id") {
+			if id := o.found.Value.GetAttr("id"); !id.IsNull() {
+				fmt.Fprintf(text, ": %s", printable(valueText(id)))
+			}
+		}
+		text.WriteString("\n")
+	case Refresh, Forget:
+		text.WriteString("  only the state changes\n")
+	}
+	text.WriteString("\n")
+}
+
+// showNew shows the attributes of an object to create.
+func (o *object) showNew(text *strings.Builder) {
+	value := o.declared
+	if o.planned != nil {
+		value = o.planned.Value
+	}
+	for _, name := range slices.Sorted(maps.Keys(value.Type().AttributeTypes())) {
+		one := value.GetAttr(name)
+		switch {
+		case one.IsNull() || one.IsKnown() && one.CanIterateElements() && one.LengthInt() == 0:
+		case slices.Contains(o.sensitive, name):
+			fmt.Fprintf(text, "  %s: %s\n", name, hiddenValue)
+		default:
+			showValue(text, name, valueText(one))
+		}
+	}
+}
+
+// showDifference shows the attributes that are not the same in two values.
+func (o *object) showDifference(text *strings.Builder, indent string, from, to cty.Value) {
+	for _, name := range slices.Sorted(maps.Keys(to.Type().AttributeTypes())) {
+		before, after := from.GetAttr(name), to.GetAttr(name)
+		if before.RawEquals(after) {
+			continue
+		}
+		// What was sensitive stays so.
+		if slices.Contains(o.sensitive, name) || o.recorded != nil && slices.Contains(o.recorded.Sensitive, name) {
+			fmt.Fprintf(text, "  %s%s: %s -> %s\n", indent, name, hiddenValue, hiddenValue)
+			continue
+		}
+		old, now := valueText(before), valueText(after)
+		if !after.IsKnown() && strings.Contains(old, "\n") {
+			old = fmt.Sprintf("(%d bytes)", len(old))
+		}
+		if strings.Contains(old, "\n") || strings.Contains(now, "\n") {
+			fmt.Fprintf(text, "  %s%s:\n", indent, name)
+			(&Change{}).showContent(text, "found", "declared", []byte(old+"\n"), []byte(now+"\n"))
+			continue
+		}
+		fmt.Fprintf(text, "  %s%s: %s -> %s\n", indent, name, printable(old), printable(now))
+	}
+}
+
+// valueText writes a value without marks. A text is written as it is.
+func valueText(value cty.Value) string {
+	if value.IsKnown() && !value.IsNull() && value.Type() == cty.String {
+		return value.AsString()
+	}
+	return insideText(value)
+}
+
+func insideText(value cty.Value) string {
+	ty := value.Type()
+	switch {
+	case !value.IsKnown():
+		return laterValue
+	case value.IsNull():
+		return "null"
+	case ty == cty.String:
+		return fmt.Sprintf("%q", value.AsString())
+	case ty.IsPrimitiveType():
+		text, err := convert.Convert(value, cty.String)
+		if err != nil {
+			return "?"
+		}
+		return text.AsString()
+	case ty.IsObjectType() || ty.IsMapType():
+		var parts []string
+		all := value.AsValueMap()
+		for _, name := range slices.Sorted(maps.Keys(all)) {
+			if !all[name].IsNull() {
+				parts = append(parts, name+" = "+insideText(all[name]))
+			}
+		}
+		return "{" + strings.Join(parts, ", ") + "}"
+	case value.CanIterateElements():
+		var parts []string
+		for _, one := range value.AsValueSlice() {
+			parts = append(parts, insideText(one))
+		}
+		return "[" + strings.Join(parts, ", ") + "]"
+	}
+	return "?"
+}

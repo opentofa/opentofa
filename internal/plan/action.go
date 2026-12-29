@@ -37,11 +37,12 @@ func actionTargets(configuration *config.Config) ([]target, hcl.Diagnostics) {
 		diags = append(diags, valueDiags...)
 		host, hostKnown := reach(configuration.Hosts[declared.HostName])
 		t := target{
-			declared: &declared.Resource,
-			action:   declared,
-			host:     host,
-			object:   &resource.Object{Attributes: values},
-			known:    known && hostKnown && declared.Privileged.IsKnown() && declared.Rollback.IsKnown() && !declared.Undetermined,
+			declared:  &declared.Resource,
+			action:    declared,
+			host:      host,
+			reachable: hostKnown,
+			object:    &resource.Object{Attributes: values},
+			known:     known && hostKnown && declared.Privileged.IsKnown() && declared.Rollback.IsKnown() && !declared.Undetermined,
 		}
 		diags = append(diags, checkRollback(t)...)
 		list = append(list, t)
@@ -58,9 +59,12 @@ func (p *Plan) addActions(actions []target) error {
 		changed[change.Address] = change.triggers()
 	}
 	for _, t := range actions {
-		at, err := p.place(t.host, t.declared.Type, t.declared.Privileged.True())
-		if err != nil {
-			return err
+		var at place
+		if t.reachable {
+			var err error
+			if at, err = p.place(t.host, t.declared.Type, t.declared.Privileged.IsKnown() && t.declared.Privileged.True()); err != nil {
+				return err
+			}
 		}
 		change := &Change{
 			Address:   t.action.Address(),
@@ -72,6 +76,9 @@ func (p *Plan) addActions(actions []target) error {
 			rollback:  rollbackOf(t),
 			operation: t.action,
 			pending:   p.state.Pending[t.action.Address()],
+		}
+		if !t.known {
+			change.Desired, change.deferred = nil, &deferred{target: t}
 		}
 		for _, trigger := range t.action.Triggers {
 			if changed[trigger] {
@@ -108,17 +115,17 @@ func RunAction(address string) func(*config.Config, *state.Store, Connect) (*Pla
 				Detail:   fmt.Sprintf("%s is not declared. An action is named action.TYPE.NAME, after the name of its module if it has one.", address),
 			})
 		}
-		if diags = append(diags, ready(actions[i])...); diags.HasErrors() {
+		if diags = append(diags, ready(configuration, actions[i])...); diags.HasErrors() {
 			return nil, diags
 		}
-		recorded, err := store.Read()
+		recorded, err := savedState(configuration, store)
 		if err != nil {
 			return nil, append(diags, failure("Cannot read the state", err, nil))
 		}
-		plan := &Plan{state: recorded, store: store, machines: newMachines(connect)}
+		plan := &Plan{state: recorded, store: store, machines: newMachines(connect), configuration: configuration, engine: engineOf(configuration)}
 		pending, undo := maps.Clone(recorded.Pending), maps.Clone(recorded.Undo)
 		if err := plan.addActions(actions[i : i+1]); err != nil {
-			_ = plan.Close()
+			_ = plan.machines.close()
 			return nil, append(diags, failure("Unreachable host", err, actions[i].declared.Range.Ptr()))
 		}
 		recorded.Pending, recorded.Undo = pending, undo
@@ -157,6 +164,11 @@ func (p *Plan) setPending(change *Change) (added bool) {
 
 // operate does an action.
 func (p *Plan) operate(change *Change, done func(*Change)) error {
+	if change.deferred != nil {
+		if err := p.settleAction(change); err != nil {
+			return err
+		}
+	}
 	err := p.machines.protect(change.at, change.rollback, p.undoOfAction(change), func() error {
 		_, err := change.at.do(agent.Request{Operation: agent.Run, Object: change.Desired})
 		return err

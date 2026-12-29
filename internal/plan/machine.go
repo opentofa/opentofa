@@ -234,7 +234,9 @@ func managedFiles(configuration *config.Config, declared []target, recorded *sta
 		files[host.Endpoint()][path] = true
 	}
 	for _, t := range declared {
-		add(t.host, t.declared.Type, t.object.Attributes["path"])
+		if t.reachable && t.key != "" {
+			add(t.host, t.declared.Type, t.key)
+		}
 	}
 	for _, r := range recorded.Resources {
 		add(lastHost(configuration, r), r.Type, r.Attributes["path"])

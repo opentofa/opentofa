@@ -4,27 +4,40 @@
 package cli
 
 import (
-	"bytes"
 	"strings"
 	"testing"
 
 	"github.com/opentofa/opentofa/internal/provider/providertest"
 )
 
-func TestResourceOfAProvider(t *testing.T) {
+func TestObjectOfAProvider(t *testing.T) {
 	dir := configure(t, `providers {
   test = { source = "./terraform-provider-test" }
 }
-provider "test" { dir = "/objects" }
+provider "test" { dir = "`+t.TempDir()+`" }
 resource "test_thing" "a" { name = "a" }
+output "id" { value = test_thing.a.id }
 `)
 	providertest.Link(t, dir)
-	for command, want := range map[string]string{"validate": "The configuration is valid.", "plan": "test_thing.a can be checked, but not planned"} {
-		var stdout, stderr bytes.Buffer
-		code := runFrom(t, []string{"-chdir=" + dir, command}, strings.NewReader(""), &stdout, &stderr)
-		text := strings.Join(strings.Fields(stdout.String()+stderr.String()), " ")
-		if (code == ExitOK) != (command == "validate") || !strings.Contains(text, want) {
-			t.Errorf("%s: got %d and %q, want %q", command, code, text, want)
-		}
+	stdout, _ := run(t, ExitOK, "", "-chdir="+dir, "plan")
+	wantContains(t, stdout, "test_thing.a: create\n")
+	stdout, _ = run(t, ExitOK, "", "-chdir="+dir, "apply", "-auto-approve")
+	wantContains(t, stdout, `id = "id of a"`)
+	stdout, _ = run(t, ExitOK, "", "-chdir="+dir, "plan")
+	wantContains(t, stdout, "No changes")
+
+	stdout, _ = run(t, ExitOK, "", "-chdir="+dir, "show", "-json")
+	wantContains(t, stdout, `"id": "id of a"`)
+	wantContains(t, stdout, `"secret": "sensitive"`)
+	if strings.Contains(stdout, "secret of a") || strings.Contains(stdout, "private") {
+		t.Errorf("got a secret in:\n%s", stdout)
 	}
+
+	stdout, _ = run(t, ExitOK, "", "-chdir="+dir, "state", "rm", "test_thing.a")
+	wantContains(t, stdout, "test_thing.a: forgotten")
+	stdout, _ = run(t, ExitOK, "", "-chdir="+dir, "plan")
+	wantContains(t, stdout, "1 to create")
+	run(t, ExitOK, "", "-chdir="+dir, "apply", "-auto-approve")
+	stdout, _ = run(t, ExitOK, "", "-chdir="+dir, "destroy", "-auto-approve")
+	wantContains(t, stdout, "test_thing.a: delete done")
 }

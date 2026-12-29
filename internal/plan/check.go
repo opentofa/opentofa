@@ -21,6 +21,10 @@ type target struct {
 	kind   resource.Type
 	host   transport.Host
 	object *resource.Object
+	// key identifies the object on its machine, empty when it is not known.
+	key string
+	// reachable tells that how to reach the host is known.
+	reachable bool
 	// known tells that every value is known.
 	known bool
 	// sensitive tells that the content must not be shown.
@@ -45,15 +49,15 @@ func targets(configuration *config.Config) ([]target, hcl.Diagnostics) {
 			// The provider checked it when it got its value.
 			continue
 		}
-		object, _, objectDiags := decode(declared)
+		object, key, objectDiags := decode(declared)
 		diags = append(diags, objectDiags...)
 		if objectDiags.HasErrors() {
 			continue
 		}
 		kind, _ := resource.Lookup(declared.Type)
-		t := target{declared: declared, kind: kind, object: object}
+		t := target{declared: declared, kind: kind, object: object, key: key}
 		host, hostKnown := reach(configuration.Hosts[declared.HostName])
-		t.host = host
+		t.host, t.reachable = host, hostKnown
 		t.known = hostKnown && object != nil && declared.Privileged.IsKnown() && declared.Rollback.IsKnown() && declared.CreateOnly.IsKnown() && !declared.Undetermined
 		t.sensitive = config.IsSensitive(declared.Value)
 		diags = append(diags, checkRollback(t)...)
@@ -61,7 +65,6 @@ func targets(configuration *config.Config) ([]target, hcl.Diagnostics) {
 		if object == nil || declared.Undetermined {
 			continue
 		}
-		key := object.Attributes[kind.Key()]
 		machine := "host " + declared.HostName
 		if hostKnown {
 			machine = host.Endpoint()
@@ -86,6 +89,17 @@ func (t target) address() string {
 		return t.action.Address()
 	}
 	return t.declared.Address()
+}
+
+// claims returns the objects that the resources manage, as far as they are known.
+func claims(declared []target) map[string]bool {
+	claimed := map[string]bool{}
+	for _, t := range declared {
+		if t.reachable && t.key != "" {
+			claimed[claim(t.host.Endpoint(), t.declared.Type, t.key)] = true
+		}
+	}
+	return claimed
 }
 
 // claim identifies an object among all the machines.

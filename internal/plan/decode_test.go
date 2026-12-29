@@ -16,7 +16,7 @@ import (
 )
 
 // decode decodes the resource of the given type and body.
-func decodeText(t *testing.T, kind, body string) (*resource.Object, bool, hcl.Diagnostics) {
+func decodeText(t *testing.T, kind, body string) (*resource.Object, string, hcl.Diagnostics) {
 	t.Helper()
 	dir := t.TempDir()
 	text := "variable \"unset\" {}\nhost \"me\" { connection = \"local\" }\n" +
@@ -32,9 +32,9 @@ func decodeText(t *testing.T, kind, body string) (*resource.Object, bool, hcl.Di
 }
 
 func TestDecode(t *testing.T) {
-	object, known, diags := decodeText(t, "file", "path = \"/etc/motd\"\ncontent = 42\nmode = null")
-	if diags.HasErrors() || !known {
-		t.Fatalf("got known %v and %v", known, diags)
+	object, key, diags := decodeText(t, "file", "path = \"/etc/motd\"\ncontent = 42\nmode = null")
+	if diags.HasErrors() || key != "/etc/motd" {
+		t.Fatalf("got key %q and %v", key, diags)
 	}
 	if want := (&resource.Object{Attributes: map[string]string{"path": "/etc/motd", "mode": "0644"}, Content: []byte("42")}); !object.Equal(want) {
 		t.Errorf("got %v, want %v", object, want)
@@ -42,9 +42,9 @@ func TestDecode(t *testing.T) {
 }
 
 func TestDecodeUnknownValue(t *testing.T) {
-	object, known, diags := decodeText(t, "file", "path = \"/etc/motd\"\ncontent = var.unset")
-	if diags.HasErrors() || known || object != nil {
-		t.Errorf("got object %v, known %v and %v", object, known, diags)
+	object, key, diags := decodeText(t, "file", "path = \"/etc/motd\"\ncontent = var.unset")
+	if diags.HasErrors() || key != "/etc/motd" || object != nil {
+		t.Errorf("got object %v, key %q and %v", object, key, diags)
 	}
 }
 
