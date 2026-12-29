@@ -23,6 +23,9 @@ type Signer struct {
 	Expired bool
 }
 
+// ErrUnknownKey tells that a signature is from none of the keys.
+var ErrUnknownKey = errors.New("no key that the registry gives made the signature")
+
 // CheckSignature returns which of the keys, in their text form, made the
 // detached signature of a file. A key that is revoked, for any reason, signs
 // nothing. One that has expired only signs what it signed before.
@@ -41,7 +44,7 @@ func CheckSignature(keys []string, file, signature []byte) (Signer, error) {
 	}
 	switch {
 	case errors.Is(err, pgperrors.ErrUnknownIssuer):
-		return Signer{}, errors.New("no key that the registry gives made the signature")
+		return Signer{}, ErrUnknownKey
 	case errors.Is(err, pgperrors.ErrKeyRevoked):
 		return Signer{}, errors.New("the key that made the signature is revoked")
 	case errors.Is(err, pgperrors.ErrKeyExpired):
