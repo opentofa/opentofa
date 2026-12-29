@@ -40,24 +40,33 @@ func deploy(command *exec.Cmd, agents fs.FS) (*agent.Client, error) {
 	if err != nil {
 		return nil, err
 	}
+	if _, err := sendAgent(process, agents); err != nil {
+		return nil, err
+	}
+	return process.Client()
+}
+
+// sendAgent sends the agent to a process that runs the script, which it stops when
+// that fails, and returns the platform of the machine.
+func sendAgent(process *agent.Process, agents fs.FS) (string, error) {
 	output := bufio.NewReader(process.Output)
 	process.Output = output
 	platform, err := readPlatform(output)
 	if err != nil {
-		return nil, process.Fail(fmt.Errorf("the machine did not answer: %w", err))
+		return "", process.Fail(fmt.Errorf("the machine did not answer: %w", err))
 	}
 	program, err := fs.ReadFile(agents, "agents/tofa-agent_"+platform+".gz")
 	if err != nil {
 		_ = process.Fail(err)
-		return nil, fmt.Errorf("this build of tofa has no agent for %s", platform)
+		return "", fmt.Errorf("this build of tofa has no agent for %s", platform)
 	}
 	if _, err = fmt.Fprintf(process.Input, "%d\n", len(program)); err == nil {
 		_, err = process.Input.Write(program)
 	}
 	if err != nil {
-		return nil, process.Fail(fmt.Errorf("cannot send the agent: %w", err))
+		return "", process.Fail(fmt.Errorf("cannot send the agent: %w", err))
 	}
-	return process.Client()
+	return platform, nil
 }
 
 // readPlatform reads the platform of a machine, after what its shell may
