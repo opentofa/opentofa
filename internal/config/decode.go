@@ -107,6 +107,7 @@ var rootSchema = &hcl.BodySchema{
 		{Type: "providers"},
 		{Type: "provider", LabelNames: []string{"name"}},
 		stateHeader,
+		{Type: "remote_state", LabelNames: []string{"name"}},
 	},
 }
 
@@ -140,7 +141,7 @@ var actionSchema = &hcl.BodySchema{
 
 // reserved are the first names of the references that are not resources: no
 // resource type can have them.
-var reserved = map[string]bool{"var": true, "local": true, "host": true, "action": true, "module": true, "each": true, "count": true}
+var reserved = map[string]bool{"var": true, "local": true, "host": true, "action": true, "module": true, "each": true, "count": true, "remote_state": true}
 
 // decode adds the blocks of a file to the configuration, whose providers are
 // known.
@@ -170,6 +171,8 @@ func (c *Config) decode(content *hcl.BodyContent) hcl.Diagnostics {
 			diags = append(diags, c.decodeSettings(block)...)
 		case "state":
 			diags = append(diags, c.decodeState(block)...)
+		case "remote_state":
+			diags = append(diags, c.decodeRemoteState(block)...)
 		}
 	}
 	return diags

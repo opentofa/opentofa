@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Chris <goabonga@pm.me>
+
+package config
+
+import (
+	"path/filepath"
+	"strings"
+
+	"github.com/hashicorp/hcl/v2"
+	"github.com/zclconf/go-cty/cty"
+)
+
+// RemoteState is the state of another configuration, whose outputs are read.
+type RemoteState struct {
+	Name string
+	// Directory is the one of the other configuration, which tells where its state
+	// is. It is empty when Backend tells it.
+	Directory string
+	Backend   *Backend
+	Range     hcl.Range
+}
+
+// Address is the name of the state in a reference.
+func (s *RemoteState) Address() string { return "remote_state." + s.Name }
+
+// RemoteOutput is an output of another configuration.
+type RemoteOutput struct {
+	Value     cty.Value
+	Sensitive bool
+}
+
+// RemoteReader is an Engine that reads the states of other configurations.
+type RemoteReader interface {
+	// RemoteOutputs returns the outputs of a state by name. They are not known
+	// when ok is false: nothing is to be reached.
+	RemoteOutputs(source *RemoteState) (outputs map[string]RemoteOutput, ok bool, err error)
+}
+
+func (c *Config) decodeRemoteState(block *hcl.Block) hcl.Diagnostics {
+	content, diags := block.Body.Content(&hcl.BodySchema{
+		Attributes: []hcl.AttributeSchema{{Name: "source"}},
+		Blocks:     []hcl.BlockHeaderSchema{stateHeader},
+	})
+	remote := &RemoteState{Name: block.Labels[0], Range: block.DefRange}
+	source, hasSource := content.Attributes["source"]
+	if hasSource == (len(content.Blocks) > 0) && !diags.HasErrors() {
+		diags = append(diags, &hcl.Diagnostic{
+			Severity: hcl.DiagError,
+			Summary:  "Invalid remote state",
+			Detail:   "It has either a source, the directory of the other configuration, or a state block, which tells where its state is.",
+			Subject:  block.DefRange.Ptr(),
+		})
+	}
+	if hasSource {
+		path, pathDiags := otherDirectory(source.Expr)
+		diags = append(diags, pathDiags...)
+		remote.Directory = filepath.Join(c.dir, path)
+	}
+	var backendDiags hcl.Diagnostics
+	remote.Backend, backendDiags = decodeBackends(content.Blocks)
+	diags = append(diags, backendDiags...)
+	if previous, ok := c.RemoteStates[remote.Name]; ok {
+		return append(diags, duplicate(remote.Address(), remote.Range, previous.Range))
+	}
+	c.RemoteStates[remote.Name] = remote
+	return diags
+}
+
+// otherDirectory reads the path of another configuration, before anything has a
+// value.
+func otherDirectory(expr hcl.Expression) (string, hcl.Diagnostics) {
+	value, diags := expr.Value(nil)
+	if !diags.HasErrors() {
+		value, diags = convertTo(value, cty.String, expr)
+	}
+	if diags.HasErrors() {
+		return "", diags
+	}
+	if value.IsNull() || !strings.HasPrefix(value.AsString(), "./") && !strings.HasPrefix(value.AsString(), "../") {
+		return "", invalid(expr, "The source of a remote state is the path of the directory of another configuration, which starts with ./ or ../ and from the one of this file.")
+	}
+	return value.AsString(), nil
+}
+
+// outputsOf reads the outputs of another configuration. They are unknown to an
+// engine that reaches nothing.
+func (r *resolver) outputsOf(remote *RemoteState) (cty.Value, hcl.Diagnostics) {
+	reader, ok := r.engine.(RemoteReader)
+	if !ok {
+		return cty.DynamicVal, nil
+	}
+	outputs, known, err := reader.RemoteOutputs(remote)
+	if err != nil {
+		return cty.DynamicVal, hcl.Diagnostics{{
+			Severity: hcl.DiagError,
+			Summary:  "Cannot read " + remote.Address(),
+			Detail:   err.Error() + ".",
+			Subject:  remote.Range.Ptr(),
+		}}
+	}
+	if !known {
+		return cty.DynamicVal, nil
+	}
+	values := map[string]cty.Value{}
+	for name, output := range outputs {
+		values[name] = output.Value
+		if output.Sensitive {
+			values[name] = output.Value.Mark(sensitive)
+		}
+	}
+	return cty.ObjectVal(values), nil
+}

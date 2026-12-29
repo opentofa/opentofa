@@ -196,6 +196,9 @@ func (r *resolver) addNodes() hcl.Diagnostics {
 			},
 		}
 	}
+	for _, remote := range r.RemoteStates {
+		r.nodes[remote.Address()] = node{declared: remote.Range, evaluate: func(scope) (cty.Value, hcl.Diagnostics) { return r.outputsOf(remote) }}
+	}
 	for _, output := range r.Outputs {
 		r.nodes[outputNode(output.Name)] = node{declared: output.Range, expressions: []hcl.Expression{output.Expr}, evaluate: output.evaluate}
 	}
@@ -689,7 +692,7 @@ func invalidReference(subject hcl.Range) *hcl.Diagnostic {
 	return &hcl.Diagnostic{
 		Severity: hcl.DiagError,
 		Summary:  "Invalid reference",
-		Detail:   "A reference is var.NAME, local.NAME, host.NAME, module.NAME or, for a resource, TYPE.NAME.",
+		Detail:   "A reference is var.NAME, local.NAME, host.NAME, module.NAME, remote_state.NAME or, for a resource, TYPE.NAME.",
 		Subject:  &subject,
 	}
 }

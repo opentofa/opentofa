@@ -33,6 +33,8 @@ type Config struct {
 	Resources map[string]*Resource
 	// Actions holds the actions by address, those of the modules included.
 	Actions map[string]*Action
+	// RemoteStates holds the states of other configurations by name.
+	RemoteStates map[string]*RemoteState
 	// Outputs holds the outputs by name.
 	Outputs map[string]*Output
 	// Order holds the addresses of the resources, each one after those it
@@ -103,6 +105,8 @@ func read(parser *reader, dir string) (config *Config, diags hcl.Diagnostics) {
 		Outputs:   map[string]*Output{},
 		Providers: map[string]*Source{},
 		settings:  map[string]settings{},
+
+		RemoteStates: map[string]*RemoteState{},
 	}
 
 	paths, diags := parser.list(dir)
