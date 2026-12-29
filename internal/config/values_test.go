@@ -12,7 +12,7 @@ import (
 	"github.com/zclconf/go-cty/cty"
 )
 
-func TestLoadWith(t *testing.T) {
+func TestLoadUnit(t *testing.T) {
 	dir := t.TempDir()
 	text := `variable "x" { type = object({ size = number, name = optional(string, "none") }) }
 variable "secret" {
@@ -28,7 +28,8 @@ output "x" { value = "${var.x.name} ${var.x.size}" }
 	t.Setenv("TOFA_VAR_x", "from the environment")
 	x := Given{Value: cty.ObjectVal(map[string]cty.Value{"size": cty.StringVal("2")})}
 	good := map[string]Given{"x": x, "secret": {Value: cty.NumberIntVal(3).Mark(sensitive)}}
-	first, diags := LoadWith(dir, good, nil)
+	unit := &Unit{Dir: dir}
+	first, diags := new(Stack).Load(unit, good, nil)
 	if diags.HasErrors() {
 		t.Fatal(diags)
 	}
@@ -45,7 +46,7 @@ output "x" { value = "${var.x.name} ${var.x.size}" }
 			t.Errorf("got %#v", got)
 		}
 	}
-	if _, diags := LoadWith(dir, map[string]Given{"x": {Value: cty.DynamicVal}, "secret": {Value: cty.UnknownVal(cty.String)}}, nil); diags.HasErrors() {
+	if _, diags := new(Stack).Load(unit, map[string]Given{"x": {Value: cty.DynamicVal}, "secret": {Value: cty.UnknownVal(cty.String)}}, nil); diags.HasErrors() {
 		t.Errorf("unknown values: %v", diags)
 	}
 	for want, given := range map[string]Given{
@@ -53,7 +54,7 @@ output "x" { value = "${var.x.name} ${var.x.size}" }
 		"var.open":    {Value: cty.NumberIntVal(3).Mark(sensitive)},
 		"var.secret":  {Value: cty.StringVal("hunter2").Mark(sensitive)},
 	} {
-		_, diags := LoadWith(dir, map[string]Given{"x": x, strings.TrimPrefix(want, "var."): given}, nil)
+		_, diags := new(Stack).Load(unit, map[string]Given{"x": x, strings.TrimPrefix(want, "var."): given}, nil)
 		if !strings.Contains(diags.Error(), want) || strings.Contains(diags.Error(), "hunter2") {
 			t.Errorf("got %v, want %q", diags, want)
 		}

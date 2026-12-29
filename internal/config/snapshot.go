@@ -30,6 +30,9 @@ type Snapshot struct {
 	Files map[string][]byte `json:"files"`
 	// Texts holds the files that functions read, by directory and path.
 	Texts map[string]string `json:"texts"`
+	// Modules holds the names of the files of the remote modules, by what their
+	// source asks for.
+	Modules map[string]string `json:"modules,omitempty"`
 }
 
 // Snapshot returns what was read to evaluate the configuration.
@@ -37,6 +40,9 @@ func (c *Config) Snapshot() (*Snapshot, error) {
 	c.parser.mutex.Lock()
 	defer c.parser.mutex.Unlock()
 	snapshot := &Snapshot{Dir: c.dir, Inputs: maps.Clone(c.inputs), Lists: maps.Clone(c.parser.lists), Files: map[string][]byte{}, Texts: maps.Clone(c.parser.texts)}
+	if len(c.parser.entered) > 0 {
+		snapshot.Modules = maps.Clone(c.parser.entered)
+	}
 	for _, paths := range snapshot.Lists {
 		for _, path := range paths {
 			snapshot.Files[path] = c.parser.Files()[path].Bytes
@@ -72,7 +78,7 @@ func (s *Snapshot) Load(engine Engine) (*Config, hcl.Diagnostics) {
 
 // Requirements returns the published providers that the configuration needs.
 func (s *Snapshot) Requirements() (*Requirements, hcl.Diagnostics) {
-	return readRequirements(s.reader(), s.Dir)
+	return readRequirements(s.reader(), s.Dir, nil)
 }
 
 func (s *Snapshot) reader() *reader {

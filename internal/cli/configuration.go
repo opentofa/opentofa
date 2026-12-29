@@ -43,7 +43,7 @@ func (s source) load(engine config.Engine) (*config.Config, hcl.Diagnostics) {
 		return s.saved.Configuration.Load(engine)
 	}
 	if s.unit != nil {
-		configuration, diags := config.LoadWith(s.dir, s.values, engine)
+		configuration, diags := s.stack.Load(s.unit, s.values, engine)
 		// The values come from the files of the stack.
 		maps.Copy(configuration.Files, s.stack.Files)
 		return configuration, diags

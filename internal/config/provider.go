@@ -90,6 +90,9 @@ func (c *Config) decodeProviders(block *hcl.Block) hcl.Diagnostics {
 		diags = append(diags, sourceDiags...)
 		source.Name, source.Range = name, attribute.NameRange
 		if source.Published == nil {
+			if _, remote := c.parser.rootOf(c.dir); remote {
+				diags = append(diags, invalid(attribute.Expr, "A remote module only uses published providers: it does not choose a program of this computer.")...)
+			}
 			source.Program = absolute(filepath.Join(c.dir, source.written))
 		}
 		c.Providers[name] = source
@@ -386,12 +389,12 @@ func (r *resolver) providerNodes(block *Module) []string {
 }
 
 func usedProviders(from *Config, block *Module, seen map[string]bool) []string {
-	dir := filepath.Join(from.dir, block.Source)
-	if seen[absolute(dir)] {
+	// Its errors are reported when it is called.
+	dir, diags := from.parser.enter(from.dir, block)
+	if diags.HasErrors() || seen[absolute(dir)] {
 		return nil
 	}
 	seen[absolute(dir)] = true
-	// Its errors are reported when it is called.
 	module, _ := read(from.parser, dir)
 	names := slices.Collect(maps.Keys(module.Providers))
 	for _, inner := range module.Modules {

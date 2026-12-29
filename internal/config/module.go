@@ -12,14 +12,17 @@ import (
 
 	"github.com/hashicorp/hcl/v2"
 	"github.com/zclconf/go-cty/cty"
+
+	modules "github.com/opentofa/opentofa/internal/module"
 )
 
 // Module is a call of a module: another directory of configuration, which gets
 // values and gives its outputs.
 type Module struct {
 	Name string
-	// Source is the path of the directory, from the one of the caller.
-	Source string
+	// Source is the path of the directory, from the one of the caller, or the
+	// address of a remote module, whose Version is a constraint, if it has one.
+	Source, Version string
 	// Attributes are the values given to the variables of the module.
 	Attributes hcl.Attributes
 	// DependsOn is the list of the resources to handle before those of the
@@ -27,7 +30,9 @@ type Module struct {
 	DependsOn hcl.Expression
 	Range     hcl.Range
 
-	source     hcl.Range
+	source hcl.Range
+	// remote is what the address of a remote module tells, nil for a directory.
+	remote     *modules.Source
 	repetition repetition
 }
 
@@ -60,11 +65,10 @@ func (c *Config) decodeModule(block *hcl.Block) hcl.Diagnostics {
 		}
 		diags = append(diags, valueDiags...)
 		if !valueDiags.HasErrors() {
-			if value.IsNull() || !strings.HasPrefix(value.AsString(), "./") && !strings.HasPrefix(value.AsString(), "../") {
-				diags = append(diags, invalid(attribute.Expr, "The source of a module is the path of a directory, which starts with ./ or ../ and from the one of this file.")...)
-			} else {
+			if !value.IsNull() {
 				module.Source = value.AsString()
 			}
+			diags = append(diags, module.decodeSource()...)
 		}
 	}
 	if previous, ok := c.Modules[module.Name]; ok {
@@ -72,6 +76,51 @@ func (c *Config) decodeModule(block *hcl.Block) hcl.Diagnostics {
 	}
 	c.Modules[module.Name] = module
 	return diags
+}
+
+// decodeSource reads the source of a module, and its version when it is a remote
+// one. A directory has none: its version is one of its variables, if any.
+func (m *Module) decodeSource() hcl.Diagnostics {
+	if modules.IsLocal(m.Source) {
+		return nil
+	}
+	if attribute, ok := m.Attributes["version"]; ok {
+		delete(m.Attributes, "version")
+		value, diags := attribute.Expr.Value(nil)
+		if diags.HasErrors() {
+			return diags
+		}
+		if value.Type() != cty.String || value.IsNull() || value.AsString() == "" {
+			return invalid(attribute.Expr, `The version of a remote module is a text, such as "1.2.3" or "~> 1.2".`)
+		}
+		m.Version = value.AsString()
+	}
+	var err error
+	if m.remote, err = modules.ParseSource(m.Source, m.Version); err != nil {
+		// The line of the source is not shown when it may hold a password.
+		subject := m.source
+		if strings.ContainsAny(m.Source, "@?") {
+			subject = m.Range
+		}
+		return hcl.Diagnostics{{Severity: hcl.DiagError, Summary: "Invalid module", Detail: sentence(err), Subject: subject.Ptr()}}
+	}
+	return nil
+}
+
+// sentence returns the text of an error as a sentence.
+func sentence(err error) string {
+	text := ended(err)
+	return strings.ToUpper(text[:1]) + text[1:]
+}
+
+// ended ends the text of an error with a dot, unless it ends with something to
+// write.
+func ended(err error) string {
+	text := err.Error()
+	if strings.Contains(text, "\n") {
+		return text
+	}
+	return text + "."
 }
 
 // caller is what a module gets from the configuration that calls it.
@@ -152,7 +201,10 @@ func absolute(dir string) string {
 // call reads a module, gives it its values, and adds what it declares to the
 // configuration. It returns the outputs.
 func (r *resolver) call(block *Module, address string, given caller, known scope) (cty.Value, hcl.Diagnostics) {
-	dir := filepath.Join(r.dir, block.Source)
+	dir, diags := r.parser.enter(r.dir, block)
+	if diags.HasErrors() {
+		return cty.DynamicVal, diags
+	}
 	if slices.Contains(given.directories, absolute(dir)) {
 		return cty.DynamicVal, hcl.Diagnostics{{
 			Severity: hcl.DiagError,
@@ -199,6 +251,14 @@ func (r *resolver) call(block *Module, address string, given caller, known scope
 			Subject:  module.settings[name].rng.Ptr(),
 		})
 	}
+	for _, name := range slices.Sorted(maps.Keys(module.trust)) {
+		diags = append(diags, &hcl.Diagnostic{
+			Severity: hcl.DiagError,
+			Summary:  "Trusted keys in a module",
+			Detail:   "A module does not tell whom to trust: only the configuration that is applied, or its stack, has trust blocks.",
+			Subject:  module.trust[name].declared.Ptr(),
+		})
+	}
 	if diags.HasErrors() {
 		return cty.DynamicVal, diags
 	}
@@ -237,6 +297,9 @@ func (r *resolver) give(block *Module, module *Config, given caller, known scope
 			detail := fmt.Sprintf("The module has no variable %q.", name)
 			if len(module.Variables) > 0 {
 				detail += " Its variables are: " + strings.Join(slices.Sorted(maps.Keys(module.Variables)), ", ") + "."
+			}
+			if name == "version" && block.remote == nil {
+				detail += " A directory of this computer has no version to choose: only a remote module has one."
 			}
 			diags = append(diags, &hcl.Diagnostic{
 				Severity: hcl.DiagError, Summary: "Unsupported argument", Detail: detail, Subject: attribute.NameRange.Ptr(),

@@ -128,6 +128,7 @@ var rootSchema = &hcl.BodySchema{
 		{Type: "output", LabelNames: []string{"name"}},
 		{Type: "module", LabelNames: []string{"name"}},
 		{Type: "providers"},
+		trustHeader,
 		{Type: "provider", LabelNames: []string{"name"}},
 		stateHeader,
 		{Type: "remote_state", LabelNames: []string{"name"}},
@@ -178,6 +179,11 @@ var reserved = map[string]bool{"var": true, "local": true, "host": true, actionR
 func (c *Config) decode(content *hcl.BodyContent) hcl.Diagnostics {
 	var diags hcl.Diagnostics
 	for _, block := range content.Blocks {
+		if block.Type == trustHeader.Type {
+			// Its label is no name that a reference uses.
+			diags = append(diags, decodeTrust(block, c.dir, c.trust)...)
+			continue
+		}
 		if labelDiags := checkLabels(block); labelDiags.HasErrors() {
 			diags = append(diags, labelDiags...)
 			continue

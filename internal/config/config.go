@@ -56,6 +56,7 @@ type Config struct {
 	dir      string
 	parser   *reader
 	settings map[string]settings
+	trust    map[string]trust
 	// state is where the state block is, nil when there is none.
 	state *hcl.Range
 }
@@ -75,10 +76,12 @@ type Given struct {
 	Range hcl.Range
 }
 
-// LoadWith reads a configuration like Load. Its variables get values instead of
-// texts. A sensitive value needs a sensitive variable.
-func LoadWith(dir string, values map[string]Given, engine Engine) (*Config, hcl.Diagnostics) {
-	return evaluate(newReader(), dir, nil, values, engine)
+// Load reads the configuration of a unit like the function Load. Its variables get
+// values instead of texts. A sensitive value needs a sensitive variable.
+func (s *Stack) Load(unit *Unit, values map[string]Given, engine Engine) (*Config, hcl.Diagnostics) {
+	files := newReader()
+	files.trusted = trustedBy(s.trust)
+	return evaluate(files, unit.Dir, nil, values, engine)
 }
 
 func evaluate(files *reader, dir string, inputs map[string]string, values map[string]Given, engine Engine) (config *Config, diags hcl.Diagnostics) {
@@ -88,6 +91,7 @@ func evaluate(files *reader, dir string, inputs map[string]string, values map[st
 	if diags.HasErrors() {
 		return config, diags
 	}
+	files.begin(dir, config.trust)
 	for _, variable := range config.Variables {
 		if variable.host {
 			diags = append(diags, &hcl.Diagnostic{
@@ -125,6 +129,7 @@ func read(parser *reader, dir string) (config *Config, diags hcl.Diagnostics) {
 		Outputs:   map[string]*Output{},
 		Providers: map[string]*Source{},
 		settings:  map[string]settings{},
+		trust:     map[string]trust{},
 
 		RemoteStates: map[string]*RemoteState{},
 		Tunnels:      map[string]*Tunnel{},
@@ -168,17 +173,24 @@ func list(dir string) ([]string, hcl.Diagnostics) {
 	var paths []string
 	for _, entry := range entries {
 		name := entry.Name()
-		if entry.IsDir() || strings.HasPrefix(name, ".") || filepath.Ext(name) != Extension {
-			continue
+		if !entry.IsDir() && isConfiguration(name) {
+			paths = append(paths, filepath.Join(dir, name))
 		}
-		paths = append(paths, filepath.Join(dir, name))
 	}
 	if len(paths) == 0 {
-		return nil, hcl.Diagnostics{{
-			Severity: hcl.DiagError,
-			Summary:  "No configuration file",
-			Detail:   "The directory " + dir + " has no " + Extension + " file.",
-		}}
+		return nil, noFile(dir)
 	}
 	return paths, nil
+}
+
+func isConfiguration(name string) bool {
+	return !strings.HasPrefix(name, ".") && filepath.Ext(name) == Extension
+}
+
+func noFile(dir string) hcl.Diagnostics {
+	return hcl.Diagnostics{{
+		Severity: hcl.DiagError,
+		Summary:  "No configuration file",
+		Detail:   "The directory " + dir + " has no " + Extension + " file.",
+	}}
 }

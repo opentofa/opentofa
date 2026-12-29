@@ -57,6 +57,9 @@ func (c *Config) decodeRemoteState(block *hcl.Block) hcl.Diagnostics {
 	if hasSource {
 		path, pathDiags := otherDirectory(source.Expr, "The source of a remote state")
 		diags = append(diags, pathDiags...)
+		if _, inside := c.parser.rootOf(c.dir); inside {
+			diags = append(diags, invalid(source.Expr, "A remote module does not read the directories of this computer: its caller gives it the outputs of another configuration.")...)
+		}
 		remote.Directory = filepath.Join(c.dir, path)
 	}
 	place, placeDiags := decodeBackends(content.Blocks)

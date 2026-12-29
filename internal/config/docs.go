@@ -63,8 +63,8 @@ type ActionDocs struct {
 	Triggers []string
 }
 
-// SourceDocs names something and tells where it comes from. The version, only
-// for a published provider, tells which ones fit.
+// SourceDocs names something and tells where it comes from. The version, only for
+// a published provider or a remote module, tells which ones fit.
 type SourceDocs struct{ Name, Source, Version string }
 
 // ReadDocs reads what a directory tells to those who use it, usually a module.
@@ -96,7 +96,7 @@ func ReadDocs(dir string) (*Docs, hcl.Diagnostics) {
 			case dataRoot:
 				data[block.Labels[0]] = true
 			case "module":
-				docs.Modules = append(docs.Modules, SourceDocs{Name: block.Labels[0], Source: config.Modules[block.Labels[0]].Source})
+				docs.Modules = append(docs.Modules, SourceDocs{block.Labels[0], config.Modules[block.Labels[0]].Source, config.Modules[block.Labels[0]].Version})
 			case "providers":
 				for _, attribute := range inOrder(block.Body.Attributes) {
 					source, _ := readSource(attribute.Expr)

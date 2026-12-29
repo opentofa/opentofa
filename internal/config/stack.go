@@ -33,6 +33,7 @@ type Stack struct {
 
 	locals cty.Value
 	reader *reader
+	trust  map[string]trust
 }
 
 // Unit is a configuration of a stack.
@@ -51,7 +52,7 @@ type Unit struct {
 func (u *Unit) Address() string { return "unit." + u.Name }
 
 var stackSchema = &hcl.BodySchema{Blocks: []hcl.BlockHeaderSchema{
-	{Type: "locals"}, stateHeader, {Type: "unit", LabelNames: []string{"name"}},
+	{Type: "locals"}, stateHeader, trustHeader, {Type: "unit", LabelNames: []string{"name"}},
 }}
 
 // ReadStack reads the stack of a directory. It is nil when no file of the
@@ -76,7 +77,7 @@ func ReadStack(dir string) (*Stack, hcl.Diagnostics) {
 	if !found {
 		return nil, nil
 	}
-	stack := &Stack{Dir: dir, Files: files.Files(), Units: map[string]*Unit{}, reader: files}
+	stack := &Stack{Dir: dir, Files: files.Files(), Units: map[string]*Unit{}, reader: files, trust: map[string]trust{}}
 	if diags.HasErrors() {
 		return stack, diags
 	}
@@ -91,6 +92,8 @@ func ReadStack(dir string) (*Stack, hcl.Diagnostics) {
 				diags = append(diags, locals.decodeLocals(block)...)
 			case "state":
 				states = append(states, block)
+			case trustHeader.Type:
+				diags = append(diags, decodeTrust(block, dir, stack.trust)...)
 			case "unit":
 				diags = append(diags, stack.decodeUnit(block)...)
 			}

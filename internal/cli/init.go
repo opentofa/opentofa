@@ -5,15 +5,19 @@ package cli
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"syscall"
 
 	"github.com/hashicorp/hcl/v2"
 
 	"github.com/opentofa/opentofa/internal/config"
+	"github.com/opentofa/opentofa/internal/module"
 	"github.com/opentofa/opentofa/internal/plan"
 	"github.com/opentofa/opentofa/internal/provider/registry"
 )
@@ -22,16 +26,22 @@ import (
 // tests have their own.
 var registryTransport http.RoundTripper
 
-// initialize installs the published providers of the configuration of a
-// directory. No other command downloads them.
+// errReported tells that the mistakes were already shown.
+var errReported = errors.New("the configuration has mistakes")
+
+// initialize installs the published providers and the remote modules of the
+// configuration of a directory. No other command downloads them.
 func initialize(args []string, stdout, stderr io.Writer) int {
 	flags := newFlags("init")
 	upgrade := flags.Bool("upgrade", false)
-	var unsigned []registry.Address
+	var unsigned []string
 	flags.Func("allow-unsigned", func(text string) error {
-		address, err := registry.ParseAddress(text)
-		unsigned = append(unsigned, address)
-		return err
+		unsigned = append(unsigned, text)
+		_, err := registry.ParseAddress(text)
+		if _, nameErr := module.ParseName(text); err != nil && nameErr != nil {
+			return fmt.Errorf("%w, nor the name of a repository of modules, such as github.com/org/modules", err)
+		}
+		return nil
 	})
 	migrate := flags.Bool("migrate-state", false)
 	path := flags.String("plan")
@@ -62,7 +72,7 @@ func initialize(args []string, stdout, stderr io.Writer) int {
 }
 
 // installPlan installs the providers of a saved plan.
-func installPlan(from source, path string, upgrade, migrate bool, unsigned []registry.Address, stdout, stderr io.Writer) int {
+func installPlan(from source, path string, upgrade, migrate bool, unsigned []string, stdout, stderr io.Writer) int {
 	if upgrade {
 		return usageError(stderr, "a saved plan has its own versions: init takes no -upgrade with it")
 	}
@@ -76,13 +86,28 @@ func installPlan(from source, path string, upgrade, migrate bool, unsigned []reg
 	return install(from, false, unsigned, saved, stdout, stderr)
 }
 
-// install installs the published providers of a configuration, or of a saved plan.
-func install(from source, upgrade bool, unsigned []registry.Address, saved *plan.Saved, stdout, stderr io.Writer) int {
-	required, dir, code := requirements(&from, saved, stderr)
-	if code != ExitOK {
-		return code
+// install installs the published providers and the remote modules of a
+// configuration, or the providers of a saved plan, which holds its modules.
+func install(from source, upgrade bool, unsigned []string, saved *plan.Saved, stdout, stderr io.Writer) int {
+	read := func(remote config.Modules) (*config.Requirements, hcl.Diagnostics) {
+		return config.ReadRequirements(from.dir, from.stack, remote)
 	}
-	defer func() { _ = os.RemoveAll(dir) }()
+	dir := from.dir
+	if saved != nil {
+		// The versions of a plan are not those of the lock file next to the
+		// configuration.
+		var err error
+		if dir, err = os.MkdirTemp("", "tofa-init-*"); err != nil {
+			return failure(stderr, err)
+		}
+		defer func() { _ = os.RemoveAll(dir) }()
+		if err := saved.Locks.Write(dir); err != nil {
+			return failure(stderr, err)
+		}
+		read = func(config.Modules) (*config.Requirements, hcl.Diagnostics) {
+			return saved.Configuration.Requirements()
+		}
+	}
 	cache, err := registry.CacheDir(registry.Providers)
 	if err != nil {
 		return failure(stderr, err)
@@ -90,48 +115,62 @@ func install(from source, upgrade bool, unsigned []registry.Address, saved *plan
 	// An interruption removes what is half downloaded.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
-	installer := &registry.Installer{
-		Cache: cache, Platform: registry.ThisPlatform, Upgrade: upgrade, Unsigned: unsigned, Transport: registryTransport,
-		Say: func(text string) { _ = printTo(stdout, text+"\n") },
-	}
-	err = registry.Update(ctx, from.dir, func(locked *registry.Locked) (err error) {
-		locked.Providers, err = installer.Install(ctx, required.List, locked.Providers)
-		return err
+	say := func(text string) { _ = printTo(stdout, text+"\n") }
+	installed := 0
+	err = registry.Update(ctx, dir, func(locked *registry.Locked) (err error) {
+		remote := module.NewInstaller(ctx, locked.Modules, say)
+		remote.Upgrade, remote.Unsigned = upgrade, repositories(unsigned)
+		required, diags := read(remote)
+		if report(stderr, &config.Config{Files: required.Files}, diags) != ExitOK {
+			return errReported
+		}
+		installer := &registry.Installer{Cache: cache, Platform: registry.ThisPlatform, Upgrade: upgrade, Transport: registryTransport, Say: say}
+		if installer.Unsigned, err = providers(unsigned, remote, required.List); err != nil {
+			return err
+		}
+		if locked.Providers, err = installer.Install(ctx, required.List, locked.Providers); err != nil {
+			return err
+		}
+		locked.Modules = remote.Locks()
+		installed = len(locked.Providers) + len(locked.Modules)
+		return nil
 	})
-	if err != nil {
+	switch {
+	case errors.Is(err, errReported):
+		return ExitError
+	case err != nil:
 		return failure(stderr, err)
-	}
-	if len(required.List) == 0 {
-		return printTo(stdout, "The configuration has no published provider to install.\n")
-	}
-	if dir != "" {
+	case installed == 0:
+		return printTo(stdout, "The configuration has no published provider and no remote module to install.\n")
+	case saved != nil:
 		return ExitOK
 	}
 	return printTo(stdout, "The versions are in "+registry.LockFile+": commit this file.\n")
 }
 
-// requirements returns the published providers of a configuration, or of a saved
-// plan. The versions of a plan are not those of the lock file next to the
-// configuration: they go to a temporary directory, which is to be deleted.
-func requirements(from *source, saved *plan.Saved, stderr io.Writer) (required *config.Requirements, temporary string, code int) {
-	var diags hcl.Diagnostics
-	if saved != nil {
-		var err error
-		if temporary, err = os.MkdirTemp("", "tofa-init-*"); err == nil {
-			err = saved.Locks.Write(temporary)
+// repositories returns the names that may be those of repositories.
+func repositories(names []string) []string {
+	var found []string
+	for _, text := range names {
+		if name, err := module.ParseName(text); err == nil {
+			found = append(found, name)
 		}
-		if err != nil {
-			_ = os.RemoveAll(temporary)
-			return nil, "", failure(stderr, err)
+	}
+	return found
+}
+
+// providers returns the providers among some names, which are all used.
+func providers(names []string, remote *module.Installer, required []registry.Requirement) ([]registry.Address, error) {
+	var found []registry.Address
+	for _, text := range names {
+		address, err := registry.ParseAddress(text)
+		if err == nil && slices.ContainsFunc(required, func(one registry.Requirement) bool { return one.Address == address }) {
+			found = append(found, address)
+			continue
 		}
-		from.dir = temporary
-		required, diags = saved.Configuration.Requirements()
-	} else {
-		required, diags = config.ReadRequirements(from.dir)
+		if name, err := module.ParseName(text); err != nil || !remote.Uses(name) {
+			return nil, fmt.Errorf("the configuration does not use %s, which -allow-unsigned names", text)
+		}
 	}
-	code = report(stderr, &config.Config{Files: required.Files}, diags)
-	if code != ExitOK {
-		_ = os.RemoveAll(temporary)
-	}
-	return required, temporary, code
+	return found, nil
 }

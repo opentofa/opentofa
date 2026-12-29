@@ -29,7 +29,7 @@ func TestReadRequirements(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	required, diags := config.ReadRequirements(dir)
+	required, diags := config.ReadRequirements(dir, nil, nil)
 	if diags.HasErrors() {
 		t.Fatal(diags)
 	}
@@ -45,7 +45,7 @@ func TestReadRequirements(t *testing.T) {
 	if err := os.RemoveAll(filepath.Join(dir, "n")); err != nil {
 		t.Fatal(err)
 	}
-	if _, diags := config.ReadRequirements(dir); !diags.HasErrors() || diags[0].Subject == nil || filepath.Base(diags[0].Subject.Filename) != "m.hcl" {
+	if _, diags := config.ReadRequirements(dir, nil, nil); !diags.HasErrors() || diags[0].Subject == nil || filepath.Base(diags[0].Subject.Filename) != "m.hcl" {
 		t.Errorf("got %v, want an error at the call of the module", diags)
 	}
 }

@@ -12,7 +12,6 @@ import (
 	"maps"
 	"math/big"
 	"net/netip"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -413,9 +412,9 @@ func pathFrom(dir, path string) string {
 }
 
 // readText returns the path and the content of a text file.
-func readText(dir, path string) (string, string, error) {
+func readText(dir, path string, read func(string) ([]byte, error)) (string, string, error) {
 	path = pathFrom(dir, path)
-	content, err := os.ReadFile(path)
+	content, err := read(path)
 	if err != nil {
 		return path, "", err
 	}

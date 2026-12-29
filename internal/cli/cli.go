@@ -25,7 +25,8 @@ const usage = `Usage: tofa [options]
 
 Commands, on the configuration of the working directory, or on the units of its
 stack:
-  init       install the published providers of the configuration
+  init       install the published providers and the remote modules of the
+             configuration
   validate   check the configuration, or the one of the PATH that is given
   test       run the tests of the configuration, without any machine
   docs       show the documentation of a module, in Markdown
@@ -68,9 +69,9 @@ Command options:
   -migrate-state    with init, move the state first to where the configuration
                     keeps it
   -plan=FILE        with init, install the providers of this saved plan instead
-  -allow-unsigned=PROVIDER
-                    with init, accept this one without a signature; can be
-                    repeated
+  -allow-unsigned=NAME
+                    with init, accept this provider, or the modules of this
+                    repository, without a signature; can be repeated
   -check            with docs, fail when README.md is missing or out of date
 
 Options:
