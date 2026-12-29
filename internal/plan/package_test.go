@@ -37,12 +37,16 @@ case " $* " in
 *" --simulate "*autoremove*) [ -f "$FAKE/version" ] || [ -f "$FAKE/app" ] || [ ! -f "$FAKE/lib" ] || echo "Remv lib" ;;
 *" --simulate "*install*) echo "Inst $name" ;;
 *" --simulate "*remove*) echo "Remv $name" ;;
+*" --simulate "*purge*) echo "Purg $name" ;;
 *" install lib "*) echo 1.0 >"$FAKE/lib" ;;
 *" install "*) [ -f "$FAKE/lib" ] || echo 1.0 >"$FAKE/lib"
   case $name in
   web) echo 1.0 >"$FAKE/version"; echo program >"$FAKE/program"; echo default >"$FAKE/conf"; touch "$FAKE/running" ;;
   *) echo 1.0 >"$FAKE/$name" ;;
   esac ;;
+*" purge "*) cd "$FAKE" || exit 2
+  echo "$name" >>purged
+  case $name in web) rm -f ./version ./program ./running ./conf ./extra ;; app) rm ./app ;; lib) rm ./lib ;; esac ;;
 *" remove web "*) rm -f "$FAKE/version" "$FAKE/program" "$FAKE/running" ;;
 *" remove "*) rm "$FAKE/$name" ;;
 esac`,
