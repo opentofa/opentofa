@@ -126,6 +126,8 @@ func (c *Client) Close() error {
 type tail struct {
 	mutex sync.Mutex
 	text  []byte
+	// cut tells that the start is missing.
+	cut bool
 }
 
 const tailSize = 16 << 10
@@ -135,7 +137,7 @@ func (t *tail) Write(text []byte) (int, error) {
 	defer t.mutex.Unlock()
 	t.text = append(t.text, text...)
 	if len(t.text) > tailSize {
-		t.text = bytes.Clone(t.text[len(t.text)-tailSize:])
+		t.text, t.cut = bytes.Clone(t.text[len(t.text)-tailSize:]), true
 	}
 	return len(text), nil
 }
@@ -143,5 +145,10 @@ func (t *tail) Write(text []byte) (int, error) {
 func (t *tail) String() string {
 	t.mutex.Lock()
 	defer t.mutex.Unlock()
-	return strings.TrimSpace(string(t.text))
+	text := string(t.text)
+	// A line without its start tells nothing, unless there is no other one.
+	if _, rest, ok := strings.Cut(text, "\n"); ok && t.cut && strings.TrimSpace(rest) != "" {
+		text = rest
+	}
+	return strings.TrimSpace(text)
 }

@@ -164,3 +164,21 @@ func TestErasedExpressions(t *testing.T) {
 		}
 	}
 }
+
+func TestTailOfTheMessages(t *testing.T) {
+	line := strings.Repeat("a", 99) + "\n"
+	messages := &tail{}
+	for range tailSize / len(line) * 2 {
+		_, _ = messages.Write([]byte(line))
+	}
+	got := messages.String()
+	if first, _, _ := strings.Cut(got, "\n"); len(first) != 99 || len(got) > tailSize {
+		t.Errorf("got %d bytes that start with %q, want whole lines", len(got), first)
+	}
+	// There is nothing else to tell.
+	alone := &tail{}
+	_, _ = alone.Write([]byte(strings.Repeat("a", tailSize+1) + "\n"))
+	if got := alone.String(); len(got) != tailSize-1 {
+		t.Errorf("got %d bytes", len(got))
+	}
+}
