@@ -66,9 +66,20 @@ func (c Connector) Connect(host Host) (Machine, error) {
 	return server, nil
 }
 
-// arguments returns the arguments of ssh. It never asks anything, so that a
-// host whose key is not known is refused.
+// arguments returns the arguments of ssh that run the script on a host.
 func (c Connector) arguments(host Host) []string {
+	return append(c.options(host), remoteCommand(host, script)...)
+}
+
+// remoteCommand returns the last arguments of ssh. The login shell may not be a
+// POSIX one; the text has no single quote.
+func remoteCommand(host Host, text string) []string {
+	return []string{"--", host.Address, "exec sh -c '" + text + "'"}
+}
+
+// options returns the options of ssh for a host. It never asks anything, so that
+// a host whose key is not known is refused.
+func (c Connector) options(host Host) []string {
 	arguments := []string{
 		"-T", "-a", "-x",
 		"-o", "BatchMode=yes",
@@ -89,6 +100,5 @@ func (c Connector) arguments(host Host) []string {
 	if host.Port != 0 {
 		arguments = append(arguments, "-p", strconv.Itoa(host.Port))
 	}
-	// The login shell may not be a POSIX one. The script has no single quote.
-	return append(arguments, "--", host.Address, "exec sh -c '"+script+"'")
+	return arguments
 }
