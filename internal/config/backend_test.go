@@ -4,6 +4,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -115,4 +116,24 @@ func TestReadBackendShowsNoSecret(t *testing.T) {
 	if !diags.HasErrors() || strings.Contains(shown.String(), "hunter2") {
 		t.Errorf("got %q, want an error without the value", shown.String())
 	}
+}
+
+func TestStateBlock(t *testing.T) {
+	const block = "state \"s3\" {\n  bucket = \"states\"\n  path = \"web\"\n  region = \"r\"\n}\n"
+	if _, diags := load(t, map[string]string{"main.hcl": block}); diags.HasErrors() {
+		t.Error(diags)
+	}
+	_, diags := load(t, map[string]string{"a.hcl": block, "b.hcl": block})
+	wantError(t, diags, "already declared", 1)
+	_, diags = load(t, map[string]string{"main.hcl": "state \"consul\" {}\n"})
+	wantError(t, diags, "The only kind", 1)
+
+	dir := t.TempDir()
+	if err := errors.Join(os.Mkdir(filepath.Join(dir, "web"), 0o700),
+		os.WriteFile(filepath.Join(dir, "web", "main.hcl"), []byte("\n"+block), 0o600),
+		os.WriteFile(filepath.Join(dir, "main.hcl"), []byte("module \"web\" { source = \"./web\" }\n"), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	_, diags = Load(dir, nil, nil)
+	wantError(t, diags, "State in a module", 2)
 }
