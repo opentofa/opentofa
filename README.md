@@ -906,6 +906,23 @@ to show for it, and stops there if it fails. An action that fails, or that a fai
 next `apply`. `tofa run action.TYPE.NAME` does one on demand, once
 confirmed.
 
+The removal of a resource triggers no action, unless `on_delete = true` asks for it:
+
+```hcl
+action "command" "sshd" {
+  host         = host.web1
+  privileged   = true
+  command      = "systemctl try-reload-or-restart sshd"
+  triggered_by = [file.sshd]
+  on_delete    = true
+}
+```
+
+Once `file.sshd` is deleted from the machine, sshd reads its files again. The state keeps
+the action for that: it is done even if it is no longer declared, as with
+`tofa destroy`, just after the removal and before the one of what the file
+depends on. Its command must then succeed without the file.
+
 ## Rollback
 
 A change of the firewall or of SSH can cut the access to a machine. With
