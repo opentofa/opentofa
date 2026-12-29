@@ -959,9 +959,13 @@ the former state back.
   done again. When there is none to undo, such as with `tofa run` on a
   machine that did not change, the plan says so.
 
-It needs `privileged = true` and a machine reached over SSH. The removal of a
-resource that is no longer declared is not undone, and neither is a change when
-the machine restarts in the meantime.
+It needs `privileged = true` and a machine reached over SSH. When the machine
+restarts in the meantime, a unit of systemd undoes the change once the machine is
+back, a few seconds after its services: until the end of the delay, it is in
+`/etc/systemd/system`, and its files are in `/var/lib/tofa/guards`. Without systemd,
+a restart keeps the change.
+
+The removal of a resource that is no longer declared is not undone.
 
 ## Outputs
 
