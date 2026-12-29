@@ -56,6 +56,13 @@ func TestFailedActionIsDoneLater(t *testing.T) {
 	l.want(nil, append(resources, l.logs())...)
 }
 
+func TestLongCommandIsShownAsABlock(t *testing.T) {
+	l := newLab(t)
+	plan := l.want([]string{"file.a: create", "action.command.long: run"}, l.file("a", "a", "a\n", ""),
+		"action \"command\" \"long\" {\n  host = host.me\n  command = \"echo a\\n\\techo b\"\n  triggered_by = [file.a]\n}\n")
+	l.wantShown(plan, "  command:\n    echo a\n    \techo b\n")
+}
+
 func TestActionErrors(t *testing.T) {
 	l := newLab(t)
 	_, diags := l.plan("action \"reboot\" \"a\" { host = host.me }\n")
