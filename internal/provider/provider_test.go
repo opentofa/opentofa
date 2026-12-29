@@ -13,9 +13,13 @@ import (
 
 	"github.com/opentofa/opentofa/internal/provider"
 	"github.com/opentofa/opentofa/internal/provider/providertest"
+	"github.com/opentofa/opentofa/internal/transport/transporttest"
 )
 
-func TestMain(m *testing.M) { providertest.Main(m) }
+func TestMain(m *testing.M) {
+	transporttest.Serve()
+	providertest.Main(m)
+}
 
 const thing = "test_thing"
 
