@@ -17,6 +17,7 @@ tofa validate                     # check the configuration of a directory; -jso
 tofa test                         # run the tests of a configuration or a module
 tofa docs                         # show the documentation of a module, in Markdown or JSON
 tofa graph                        # show what waits for what, in the DOT language
+tofa fmt [PATH...]                # write the files in the canonical format
 tofa plan                         # show the changes to make
 tofa apply                        # show the changes, then make them once confirmed
 tofa apply -auto-approve          # make them without asking
@@ -147,10 +148,37 @@ does not require the variables to have a value.
 
 The commands work on the configuration of the working directory. `-chdir=DIR`, before the
 name of the command, goes to another directory before anything else, as with `tofu`: the
-other paths of the command line start from it. Only `validate` takes a path.
+other paths of the command line start from it. Only `validate` and `fmt` take paths.
 
 Every command exits with 0 when it succeeds, 1 when it fails and 2 when the
 command line is wrong.
+
+### Format of the files
+
+`tofa fmt` writes the `.hcl` files of a directory and of its `tests` directory in
+the canonical format: the indentation, the spaces and the alignment of the `=`.
+It lists the files that it changes, and does not write the others.
+
+```bash
+tofa fmt                      # the files of the current directory
+tofa fmt -recursive          # those of its subdirectories too
+tofa fmt main.hcl ./modules/motd   # these files and directories
+tofa fmt -diff               # show what would change, without writing
+tofa fmt -check              # list the files to format, and exit with 1 if there is one
+tofa fmt - <main.hcl          # from the standard input to the standard output
+```
+
+- Only the spaces between the words of the language change, never the texts, the
+  comments or the line breaks. `"${var.name}"` stays as it is, although it means
+  the same as `var.name`. A byte order mark at the start of a file is removed.
+- It only reads the syntax: it needs no value and no key, starts no provider and
+  reaches no machine. A file with an error is left as it is, the error is shown,
+  and the other files are still formatted. The command then exits with 1.
+- A module or a unit in another directory is formatted when this directory is
+  given, or with `-recursive` when it is a subdirectory.
+- `-recursive` does not follow the links to directories. The hidden files and
+  directories, such as `.tofa.lock.hcl`, the templates and the cache of the
+  remote modules are never changed.
 
 ### Loops
 
