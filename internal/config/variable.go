@@ -33,6 +33,10 @@ type Variable struct {
 	optional *typeexpr.Defaults
 	// host tells that the value is a host, which a resource can use as its own.
 	host bool
+	// validations are the conditions on the value.
+	validations []assertion
+	// given is where the caller of the module gives the value.
+	given *hcl.Range
 }
 
 // Address is the name of the variable in a reference.
@@ -56,6 +60,7 @@ var variableSchema = &hcl.BodySchema{
 		{Name: "description"},
 		{Name: "sensitive"},
 	},
+	Blocks: []hcl.BlockHeaderSchema{{Type: "validation"}},
 }
 
 type mark string
@@ -103,6 +108,29 @@ func (c *Config) decodeVariable(block *hcl.Block) hcl.Diagnostics {
 	variable.Description, variable.Sensitive, descriptionDiags = decodeDescription(content.Attributes)
 	diags = append(diags, descriptionDiags...)
 
+	for _, inner := range content.Blocks {
+		one, oneDiags := decodeAssertion(inner)
+		diags = append(diags, oneDiags...)
+		if oneDiags.HasErrors() {
+			continue
+		}
+		for _, expr := range []hcl.Expression{one.condition, one.message} {
+			if expr == nil {
+				continue
+			}
+			for _, reference := range expr.Variables() {
+				if name, _ := target(reference); name != variable.Address() {
+					diags = append(diags, &hcl.Diagnostic{
+						Severity: hcl.DiagError,
+						Summary:  "Invalid reference",
+						Detail:   "The validation of a variable only refers to its value, " + variable.Address() + ".",
+						Subject:  reference.SourceRange().Ptr(),
+					})
+				}
+			}
+		}
+		variable.validations = append(variable.validations, one)
+	}
 	if previous, ok := c.Variables[variable.Name]; ok {
 		return append(diags, duplicate(variable.Address(), variable.Range, previous.Range))
 	}

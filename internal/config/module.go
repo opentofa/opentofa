@@ -228,7 +228,7 @@ func (r *resolver) give(block *Module, module *Config, given caller, known scope
 			value, valueDiags = variable.convert(value, attribute.Expr)
 		}
 		diags = append(diags, valueDiags...)
-		variable.Input = value
+		variable.Input, variable.given = value, attribute.Expr.Range().Ptr()
 	}
 	for _, name := range slices.Sorted(maps.Keys(module.Variables)) {
 		if _, ok := block.Attributes[name]; !ok && module.Variables[name].Default == cty.NilVal {

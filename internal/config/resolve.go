@@ -413,7 +413,7 @@ func noInstance(address string, subject hcl.Range) hcl.Diagnostics {
 	}}
 }
 
-func (v *Variable) evaluate(scope) (cty.Value, hcl.Diagnostics) {
+func (v *Variable) evaluate(known scope) (cty.Value, hcl.Diagnostics) {
 	value := cty.UnknownVal(v.Type)
 	if v.Input != cty.NilVal {
 		value = v.Input
@@ -423,7 +423,19 @@ func (v *Variable) evaluate(scope) (cty.Value, hcl.Diagnostics) {
 	if v.Sensitive {
 		value = value.Mark(sensitive)
 	}
-	return value, nil
+	if !value.IsWhollyKnown() {
+		return value, nil
+	}
+	subject := v.Range
+	if v.given != nil {
+		subject = *v.given
+	}
+	known.values = map[string]cty.Value{v.Address(): value}
+	var diags hcl.Diagnostics
+	for _, one := range v.validations {
+		diags = append(diags, known.judge(one, subject, "Invalid value")...)
+	}
+	return value, diags
 }
 
 func (l *Local) evaluate(known scope) (cty.Value, hcl.Diagnostics) {
