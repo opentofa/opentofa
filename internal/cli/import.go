@@ -11,12 +11,14 @@ import (
 
 	"github.com/opentofa/opentofa/internal/plan"
 	"github.com/opentofa/opentofa/internal/provider/registry"
+	"github.com/opentofa/opentofa/internal/transport"
 )
 
 // importObject starts to manage an object of a provider that already exists.
 func importObject(args []string, stdout, stderr io.Writer) int {
 	const missing = "import needs the address of a resource, such as random_uuid.name, then the ID of an object. An ID that starts with a dash comes after --"
 	flags := newFlags("import")
+	sshConfig := addSSHConfig(flags)
 	from, code, ok := parseAfter(2, missing, flags, args, stdout, stderr)
 	if !ok {
 		return code
@@ -24,6 +26,7 @@ func importObject(args []string, stdout, stderr io.Writer) int {
 	if flags.Arg(1) == "" {
 		return usageError(stderr, missing)
 	}
+	from.sshConfig = *sshConfig
 	from, err := one(from)
 	if err == nil {
 		err = from.fill()
@@ -55,6 +58,7 @@ func importIn(from source, address, id string, stdout, stderr io.Writer) int {
 	// The other objects are only needed to configure the providers.
 	engine.Recall(recorded)
 	engine.ReadRemoteStates(remoteOutputs)
+	engine.OpenTunnels(transport.Connector{SSHConfig: from.sshConfig}.Tunnel)
 	configuration, diags := from.load(engine)
 	if diags.HasErrors() {
 		return report(stderr, configuration, diags)
