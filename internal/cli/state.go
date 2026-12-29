@@ -5,6 +5,7 @@ package cli
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 )
 
@@ -33,6 +34,11 @@ func show(args []string, stdout, stderr io.Writer) int {
 			for i := range resource.Versions {
 				resource.Versions[i].SHA256 = "sensitive"
 			}
+		}
+	}
+	for address, object := range recorded.Objects {
+		if err := object.Hide(); err != nil {
+			return failure(stderr, fmt.Errorf("%s: %w", address, err))
 		}
 	}
 	for _, output := range recorded.Outputs {

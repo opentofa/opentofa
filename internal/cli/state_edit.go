@@ -39,7 +39,7 @@ func removeState(args []string, stdout, stderr io.Writer) int {
 		return failure(stderr, err)
 	}
 	for _, address := range forgotten {
-		if code := printTo(stdout, address+": forgotten, the machine was not changed\n"); code != ExitOK {
+		if code := printTo(stdout, address+": forgotten, nothing else was changed\n"); code != ExitOK {
 			return code
 		}
 	}
@@ -63,6 +63,10 @@ func forgetIn(store *state.Store, name string) (forgotten []string, err error) {
 			forgotten = append(forgotten, address)
 			delete(recorded.Resources, address)
 		}
+	}
+	if _, ok := recorded.Objects[name]; ok {
+		forgotten = append(forgotten, name)
+		delete(recorded.Objects, name)
 	}
 	if len(forgotten) == 0 {
 		return nil, fmt.Errorf("nothing in the state is %s or is on it", name)
