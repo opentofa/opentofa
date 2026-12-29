@@ -112,6 +112,16 @@ func (f *flagSet) IntVar(value *int, name string) {
 // isGiven tells whether the command line has an option.
 func (f *flagSet) isGiven(name string) bool { return slices.Contains(f.given, name) }
 
+// names returns the names of the options in order, without the one of the help.
+func (f *flagSet) names() []string {
+	var names []string
+	for _, one := range f.flags[1:] {
+		names = append(names, one.Names()[0])
+	}
+	slices.Sort(names)
+	return names
+}
+
 // Args returns the arguments that are not options.
 func (f *flagSet) Args() []string { return f.arguments }
 

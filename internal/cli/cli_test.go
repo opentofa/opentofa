@@ -56,7 +56,6 @@ func TestRunReportsFailedWrite(t *testing.T) {
 }
 
 func helpOf(name string) string {
-	var found *command
-	_ = newFlags("test").parse(strings.Fields(name), branches(commands(), func(one *command, _ []string) { found = one })...)
+	found, _ := findIn(commands(), strings.Fields(name))
 	return found.help()
 }
