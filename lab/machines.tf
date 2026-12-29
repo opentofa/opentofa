@@ -88,11 +88,14 @@ resource "libvirt_cloudinit_disk" "seed" {
       ed25519_public  = var.ssh_host_key.public
     }
     users = [{
-      name                = "lab"
-      shell               = "/bin/bash"
-      sudo                = "ALL=(ALL) NOPASSWD:ALL"
-      lock_passwd         = true
-      ssh_authorized_keys = [trimspace(var.ssh_public_key)]
+      name        = "lab"
+      shell       = "/bin/bash"
+      sudo        = "ALL=(ALL) NOPASSWD:ALL"
+      lock_passwd = true
+      ssh_authorized_keys = [join("", [
+        each.value.bastion == null ? "" : "from=\"${local.machines[each.value.bastion].address}\" ",
+        trimspace(var.ssh_public_key),
+      ])]
     }]
   })])
 

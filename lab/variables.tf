@@ -38,18 +38,26 @@ variable "nameservers" {
 }
 
 variable "machines" {
-  description = "Machines of the lab: short name to host number in the network, distribution and size."
+  description = "Machines of the lab: short name to host number in the network, distribution, size and bastion."
   type = map(object({
     host         = number
     distribution = optional(string, "debian")
     vcpu         = optional(number, 2)
     memory_mib   = optional(number, 1024)
     disk_gib     = optional(number, 10)
+    # Another machine that the SSH connections go through: this one refuses the
+    # others.
+    bastion = optional(string)
   }))
   default = {
     node1  = { host = 11 }
     node2  = { host = 12 }
     centos = { host = 13, distribution = "centos", memory_mib = 1536 }
     arch   = { host = 14, distribution = "arch" }
+
+    bastion = { host = 20, vcpu = 1, memory_mib = 512 }
+    server1 = { host = 21, memory_mib = 2048, bastion = "bastion" }
+    server2 = { host = 22, memory_mib = 2048, bastion = "bastion" }
+    server3 = { host = 23, memory_mib = 2048, bastion = "bastion" }
   }
 }

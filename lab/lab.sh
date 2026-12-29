@@ -86,13 +86,18 @@ on_machine() {
   ssh -F "$LAB_DIR/ssh_config" -o BatchMode=yes -o ConnectTimeout=2 "$address" "$@"
 }
 
+# One "name address bastion" line per machine, whose bastion can be missing.
+routes() { jq -r '.outputs.machines.value // {} | to_entries[] | "\(.key) \(.value.address) \(.value.bastion // "")"' "$STATE"; }
+
 # Writes the SSH configuration of the machines, by name and by address.
 write_ssh_config() {
-  local name domain address
+  local name address bastion
   {
-    while read -r name domain address; do
-      printf 'Host %s\n  HostName %s\n\n' "$name" "$address"
-    done < <(machines)
+    while read -r name address bastion; do
+      printf 'Host %s %s\n  HostName %s\n' "$name" "$address" "$address"
+      [ -z "$bastion" ] || printf '  ProxyJump %s\n' "$bastion"
+      echo
+    done < <(routes)
     printf 'Host *\n  User lab\n  IdentityFile "%s"\n  IdentitiesOnly yes\n' "$LAB_DIR/id_ed25519"
     printf '  StrictHostKeyChecking yes\n  UserKnownHostsFile "%s"\n' "$LAB_DIR/known_hosts"
   } >"$LAB_DIR/ssh_config"
