@@ -773,6 +773,34 @@ module "vpn" {
 - The firewall must open the UDP port.
 - `destroy` deletes all the keys: the profiles are then worth nothing.
 
+### Kubernetes cluster of one machine
+
+`examples/modules/k3s/` runs a k3s cluster of one node on an amd64 machine. It has
+no network of its own, no kube-proxy and no entrance: another module gives them.
+
+```hcl
+module "k3s" {
+  source = "./modules/k3s"
+  host   = host.web
+}
+```
+
+| Variable | Meaning |
+| --- | --- |
+| `host` | machine to run the cluster on |
+| `release` | release of k3s |
+| `sha256` | sum of the `k3s` file of this release |
+| `api_names` | other names and addresses of the API, for its certificate, none by default |
+| `delete_data` | whether the removal of the cluster deletes its data too, `false` by default |
+
+| Output | Meaning |
+| --- | --- |
+| `kubectl` | command that acts on the cluster, as root on the machine |
+| `kubeconfig` | file of the machine with the credentials of the administrator |
+
+The credentials do not leave the machine. After a removal, some rules of the
+kernel stay until it restarts.
+
 ## Actions
 
 An action is an operation, not a state: it is done once the resources of its
