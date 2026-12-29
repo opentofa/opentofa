@@ -100,11 +100,28 @@ message has it: it may be a secret given by mistake. `can(regex("^[a-z]+$", var.
 true when a text has a form, and `alltrue([for name in var.names : ...])` when
 all the elements of a list are right.
 
-An expression can call these functions: `alltrue`, `base64encode`, `can`, `concat`, `contains`, `file` (the
-content of a text file, whose path starts from the directory of the
-configuration, or of the module that calls it), `format`, `join`, `jsonencode`, `keys`, `length`, `lookup`,
-`lower`, `merge`, `range`, `regex`, `replace`, `split`, `strcontains`, `templatefile`, `tolist`, `tomap`, `tonumber`,
-`toset`, `tostring`, `trimspace`, `upper` and `values`.
+An expression can call these functions: `alltrue`, `base64encode`, `can`, `coalesce`, `coalescelist`, `compact`, `concat`,
+`contains`, `distinct`, `element`, `file` (the content of a text file, whose path starts from the directory of the
+configuration, or of the module that calls it), `flatten`, `floor`, `format`, `join`, `jsonencode`, `keys`, `length`,
+`lookup`, `lower`, `max`, `md5`, `merge`, `min`, `nonsensitive`, `one`, `range`, `regex`, `replace`, `slice`, `split`, `startswith`,
+`strcontains`, `sum`, `templatefile`, `tolist`, `tomap`, `tonumber`, `toset`, `tostring`, `trimspace`, `try`, `upper` and
+`values`.
+
+| Example | Result |
+| --- | --- |
+| `try(local.site.port, 80)` | the first argument that has no error: 80 when the site has no port |
+| `coalesce(var.name, "web")` | the first argument that is neither null, of any type, nor an empty text: both are skipped |
+| `coalescelist(var.names, ["web"])` | the first list that is not empty |
+| `compact(["a", "", null])` | `["a"]`, without the empty texts and the nulls |
+| `distinct(["a", "b", "a"])` | `["a", "b"]`, each element once |
+| `flatten([["a"], ["b", "c"]])` | `["a", "b", "c"]`, a single list |
+| `slice(["a", "b", "c"], 0, 2)` | `["a", "b"]`, from the first index to the one before the second |
+| `element(["a", "b", "c"], 3)` | `"a"`: past the end, it starts again; -1 is the last element |
+| `one(var.names)` | the only element, or null when the list is empty; an error when it has several |
+| `min(3, 5)`, `max(3, 5)`, `floor(4.9)`, `sum([1, 2])` | 3, 5, 4 and 3; `max(var.sizes...)` takes the numbers of a list |
+| `startswith("web1", "web")` | true |
+| `md5("hello world")` | `"5eb63bbbe01eeed093cb22bb8f5acdc3"`, the MD5 sum in hexadecimal; it does not protect a secret |
+| `nonsensitive(var.name)` | the value, [no longer sensitive](#secrets) |
 
 `templatefile("app.conf.tpl", { port = 8080 })` reads a text file and replaces
 its expressions, such as `${port}` or `%{ for name in names }`. They only see
@@ -1166,6 +1183,11 @@ of the computer: `TOFA_VAR_password`. Only the content of a file and a
 sensitive output can use a sensitive value. The plan then tells that the content changes, without a
 difference or a sum. The file on the machine is in clear: without a `mode`, only
 its owner can read it.
+
+`nonsensitive` removes this protection: its result is visible in the plan and in
+the outputs. Only call it on what holds no secret, such as
+`nonsensitive(length(split("", var.password)) > 12)`. In a list or an object, the
+elements that are sensitive themselves stay so.
 
 ## Development
 
