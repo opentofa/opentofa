@@ -111,6 +111,11 @@ func (s *Store) decrypt(name string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	return s.open(name, text)
+}
+
+// open decrypts the content of a file.
+func (s *Store) open(name string, text []byte) ([]byte, error) {
 	if s.keys == nil {
 		read, err := readKeys(s.keyFile)
 		if errors.Is(err, fs.ErrNotExist) {
