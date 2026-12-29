@@ -29,6 +29,8 @@ type target struct {
 	unknown []string
 	// kept is what stays as it is on the machine, nil for nothing.
 	kept *resource.Kept
+	// matches is what is ignored in the texts, nil for nothing.
+	matches *resource.Matches
 	// reachable tells that how to reach the host is known.
 	reachable bool
 	// known tells that every value is known.

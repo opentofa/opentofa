@@ -189,6 +189,7 @@ func (p *Plan) save(change *Change, found *resource.Object) error {
 	}
 	resource := change.at.recorded(change.Host)
 	resource.Attributes, resource.Brought, resource.Options = found.Attributes, found.Brought, change.Desired.Options
+	resource.Matches = change.at.matches.Expressions()
 	resource.Sensitive, resource.Adopted, resource.DependsOn = change.sensitive, change.adopted(), change.dependsOn
 	if change.Recorded != nil {
 		resource.Versions = change.Recorded.Versions
@@ -273,7 +274,7 @@ func (c *Change) make(key string, current *resource.Object, expected bool) (*res
 		return nil, err
 	}
 	if found, desired := c.rest(current), c.rest(c.Desired); !found.Satisfies(desired) {
-		return nil, fmt.Errorf("%s is not as declared after the change%s", key, difference(found, desired))
+		return nil, fmt.Errorf("%s is not as declared after the change%s", key, c.difference(found, desired))
 	}
 	return current, nil
 }
@@ -284,7 +285,7 @@ func (c *Change) remove(from place, object *resource.Object, expected bool) erro
 	if err != nil {
 		return err
 	}
-	if !expected && !current.Equal(object) {
+	if !expected && !from.matches.Erase(current).Equal(from.matches.Erase(object)) {
 		return changed(key)
 	}
 	return from.remove(key, c.Recorded.Options)
@@ -294,8 +295,8 @@ func changed(key string) error {
 	return fmt.Errorf("%s changed since the plan was made: plan again", key)
 }
 
-// difference tells which attributes are not as declared.
-func difference(found, desired *resource.Object) string {
+// difference tells what is not as declared after the change.
+func (c *Change) difference(found, desired *resource.Object) string {
 	if found == nil {
 		return ": it is absent"
 	}
@@ -303,6 +304,13 @@ func difference(found, desired *resource.Object) string {
 	for _, name := range slices.Sorted(maps.Keys(desired.Attributes)) {
 		if got, want := found.Attributes[name], desired.Attributes[name]; got != want {
 			fmt.Fprintf(&text, ": %s is %q instead of %q", name, got, want)
+		}
+	}
+	if desired.Content != nil && string(found.Content) != string(desired.Content) {
+		for name, argument := range c.kind.Arguments() {
+			if argument.Content {
+				fmt.Fprintf(&text, ": %s was written and the machine already has something else. If a part of it changes by itself, tell which one with ignore_matches, in the lifecycle of the resource", name)
+			}
 		}
 	}
 	return text.String()
@@ -320,6 +328,6 @@ func (c *Change) adopted() bool {
 func same(a, b *state.Resource) bool {
 	return a.Type == b.Type && a.Host == b.Host && a.Connection == b.Connection &&
 		a.Address == b.Address && a.User == b.User && a.Port == b.Port && a.Privileged == b.Privileged &&
-		a.Sensitive == b.Sensitive && a.Adopted == b.Adopted && maps.Equal(a.Attributes, b.Attributes) && maps.Equal(a.Brought, b.Brought) && maps.Equal(a.Options, b.Options) && slices.Equal(a.DependsOn, b.DependsOn) &&
+		a.Sensitive == b.Sensitive && a.Adopted == b.Adopted && maps.Equal(a.Attributes, b.Attributes) && maps.Equal(a.Brought, b.Brought) && maps.Equal(a.Options, b.Options) && maps.EqualFunc(a.Matches, b.Matches, slices.Equal) && slices.Equal(a.DependsOn, b.DependsOn) &&
 		slices.Equal(a.Versions, b.Versions)
 }

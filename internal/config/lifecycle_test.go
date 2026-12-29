@@ -14,7 +14,7 @@ func TestLifecycleErrors(t *testing.T) {
 		line             int
 	}{
 		{"two blocks", inside("  lifecycle {}\n  lifecycle {}"), "is already declared at", 6},
-		{"another setting", inside("  lifecycle {\n    ignore_changes = all\n    prevent_destroy = true\n  }"), "only has ignore_changes: tofa does not have prevent_destroy", 7},
+		{"another setting", inside("  lifecycle {\n    ignore_changes = all\n    prevent_destroy = true\n  }"), "only has ignore_changes and ignore_matches: tofa does not have prevent_destroy", 7},
 		{"another block", inside("  lifecycle {\n    precondition { condition = true }\n  }"), "tofa does not have precondition", 6},
 		{"quotes", inside("  lifecycle { ignore_changes = [\"content\"] }"), "without quotes", 5},
 		{"a variable", inside("  lifecycle { ignore_changes = var.names }"), "It has no variable", 5},

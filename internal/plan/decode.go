@@ -40,10 +40,12 @@ func decodeTarget(declared *config.Resource) (target, hcl.Diagnostics) {
 
 	values, unknown, diags := decodeArguments("A resource", declared, kind.Arguments())
 	kept, keptDiags := keptBy(declared, kind)
-	if diags = append(diags, keptDiags...); diags.HasErrors() {
+	diags = append(diags, keptDiags...)
+	matches, matchesDiags := matchedBy(declared, kind)
+	if diags = append(diags, matchesDiags...); diags.HasErrors() {
 		return target{}, diags
 	}
-	t := target{declared: declared, kind: kind, values: values, unknown: unknown, kept: kept}
+	t := target{declared: declared, kind: kind, values: values, unknown: unknown, kept: kept, matches: matches}
 	if len(unknown) > 0 {
 		// Most of the keys are an argument.
 		t.key = values[kind.Key()]

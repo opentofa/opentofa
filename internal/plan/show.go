@@ -4,7 +4,6 @@
 package plan
 
 import (
-	"bytes"
 	"fmt"
 	"io"
 	"maps"
@@ -138,7 +137,7 @@ func (c *Change) show(text *strings.Builder) {
 		switch {
 		case c.createOnly:
 			text.WriteString("  already exists: it is left as it is, only the state changes\n")
-		case c.keeps:
+		case c.keeps || len(c.matched) > 0:
 			fmt.Fprintf(text, "  already exists: what is ignored is left as it is (%s), only the state changes\n", c.ignoredText())
 		default:
 			text.WriteString("  already as declared: only the state changes\n")
@@ -176,7 +175,7 @@ func (c *Change) showDrift(text *strings.Builder) {
 	}
 	text.WriteString("  drift: changed outside of tofa\n")
 	for _, name := range slices.Sorted(maps.Keys(found.Attributes)) {
-		if before, ok := c.Recorded.Attributes[name]; ok && !c.keptDrift.Attribute(name) && before != found.Attributes[name] {
+		if before, ok := c.Recorded.Attributes[name]; ok && !c.keptDrift.Attribute(name) && !c.matchedDrift.SameAttribute(name, before, found.Attributes[name]) {
 			fmt.Fprintf(text, "    %s: %s -> %s\n", name, printable(before), printable(found.Attributes[name]))
 		}
 	}
@@ -192,7 +191,7 @@ func (c *Change) showDrift(text *strings.Builder) {
 		}
 	}
 	// Another version of a package has other files: that is one change.
-	if c.keptDrift.Content() || digest(c.Recorded) == found.Digest() || !maps.Equal(c.Recorded.Brought, found.Brought) || bytes.Equal(c.Applied, found.Content) || c.Recorded.Attributes["version"] != found.Attributes["version"] {
+	if c.keptDrift.Content() || digest(c.Recorded) == found.Digest() || !maps.Equal(c.Recorded.Brought, found.Brought) || c.sameContent || c.Recorded.Attributes["version"] != found.Attributes["version"] {
 		return
 	}
 	if c.hidden() {

@@ -239,7 +239,7 @@ func (c *Change) sum() (string, error) {
 		ObjectCauses                                     []string
 	}{
 		Host: c.Host, Endpoint: c.at.host.Endpoint(), Before: c.before.host.Endpoint(), Former: c.Former, Action: c.Action,
-		Actual: c.rest(c.Actual), Previous: c.Previous, Desired: c.rest(c.Desired),
+		Actual: c.rest(c.Actual), Previous: c.before.matches.Erase(c.Previous), Desired: c.rest(c.Desired),
 		Privileged: c.at.privileged, Drifted: c.Drifted, Foreign: c.foreign, Sensitive: c.sensitive,
 		CreateOnly: c.createOnly, OptionsChanged: c.optionsChanged, Pending: c.pending, Unprotected: c.unprotected,
 		Deferred: c.deferred != nil, Placed: c.deferred != nil && c.deferred.placed, Rollback: c.rollback,
@@ -260,7 +260,7 @@ func (c *Change) sum() (string, error) {
 			ignored = provider.Ignored{}
 		}
 		// What is ignored may change until the apply.
-		values["found"], values["declared"] = ignored.Keep(o.declared, o.found.Value), o.declared
+		values["found"], values["declared"] = o.ignored.Without(ignored.Keep(o.declared, o.found.Value)), o.declared
 		if o.planned != nil {
 			values["planned"] = ignored.Keep(o.declared, o.planned.Value)
 		}

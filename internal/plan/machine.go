@@ -131,12 +131,14 @@ type place struct {
 	privileged bool
 	// files are the paths of the managed files of the machine.
 	files map[string]bool
+	// matches is what is ignored in the texts of the object, nil for nothing.
+	matches *resource.Matches
 }
 
 // read returns an object, with those of the ones it brought that are still
 // there.
 func (p place) read(key string, brought map[string]string) (*resource.Object, error) {
-	object, err := p.do(agent.Request{Operation: agent.Read, Key: key, Brought: slices.Sorted(maps.Keys(brought))})
+	object, err := p.do(agent.Request{Operation: agent.Read, Key: key, Brought: slices.Sorted(maps.Keys(brought)), Erased: p.matches.OfContent()})
 	if object != nil {
 		object.Content = p.own(object.Content)
 	}
@@ -229,7 +231,11 @@ func lastHost(configuration *config.Config, recorded *state.Resource) transport.
 
 // lastPlace returns where a resource of the state is.
 func (p *Plan) lastPlace(configuration *config.Config, recorded *state.Resource) (place, error) {
-	return p.place(lastHost(configuration, recorded), recorded.Type, recorded.Privileged)
+	last, err := p.place(lastHost(configuration, recorded), recorded.Type, recorded.Privileged)
+	if kind, ok := resource.Lookup(recorded.Type); ok && err == nil {
+		last.matches, err = resource.Match(kind, recorded.Matches)
+	}
+	return last, err
 }
 
 func (p *Plan) place(host transport.Host, typeName string, privileged bool) (place, error) {

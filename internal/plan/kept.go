@@ -53,6 +53,52 @@ func keptBy(declared *config.Resource, kind resource.Type) (*resource.Kept, hcl.
 	return resource.Keep(kind, list), diags
 }
 
+// matchedBy returns what is ignored in the texts of a resource.
+func matchedBy(declared *config.Resource, kind resource.Type) (*resource.Matches, hcl.Diagnostics) {
+	if declared.Ignored == nil || len(declared.Ignored.Matches) == 0 {
+		return nil, nil
+	}
+	arguments := kind.Arguments()
+	texts := maps.Clone(arguments)
+	maps.DeleteFunc(texts, func(name string, argument resource.Argument) bool {
+		return !argument.Text || resource.Identifies(kind, name)
+	})
+	usable := "No argument of this type can have ignored parts."
+	if len(texts) > 0 {
+		usable = fmt.Sprintf("The arguments that can have ignored parts are: %s.", names(texts))
+	}
+	expressions := map[string][]string{}
+	var diags hcl.Diagnostics
+	for _, one := range declared.Ignored.Matches {
+		argument, known := arguments[one.Argument]
+		_, usual := texts[one.Argument]
+		problem := ""
+		switch {
+		case !known:
+			problem = fmt.Sprintf("A resource %q has no argument %q.", declared.Type, one.Argument)
+		case resource.Identifies(kind, one.Argument):
+			problem = fmt.Sprintf("The argument %q tells which object is managed: no part of it can be ignored.", one.Argument)
+		case argument.Option:
+			problem = fmt.Sprintf("The argument %q is not read on the machine: nothing is compared with it.", one.Argument)
+		case !usual:
+			problem = fmt.Sprintf("The argument %q is not a free text: ignore_changes = [%[1]s] ignores it as a whole.", one.Argument)
+		}
+		if problem != "" {
+			diags = append(diags, one.Wrong(problem+" "+usable))
+			continue
+		}
+		expressions[one.Argument] = one.Expressions
+	}
+	if diags.HasErrors() {
+		return nil, diags
+	}
+	matches, err := resource.Match(kind, expressions)
+	if err != nil {
+		return nil, hcl.Diagnostics{failure("Invalid ignore_matches", err, declared.Range.Ptr())}
+	}
+	return matches, nil
+}
+
 // existing returns the object that is declared once what is ignored stays as it was
 // found. It is nil when another value is not known yet. Last is the resource of
 // the state that has the object, nil when there is none.
@@ -83,38 +129,56 @@ func optionsOf(last *state.Resource) map[string]string {
 	return last.Options
 }
 
-// ignoredText names what is left as it is.
-func (c *Change) ignoredText() string { return strings.Join(c.target.kept.Names(), ", ") }
+// desire tells what an object becomes, given the one that was found: a text that
+// only differs in what is ignored stays as it is.
+func (c *Change) desire(desired, found *resource.Object) {
+	c.Desired, c.matched = c.target.matches.Keep(desired, found)
+	// The secret that was written may still be there, whatever is declared now.
+	c.sensitive = c.sensitive || (len(c.matched) > 0 || c.keeps && c.target.kept.Content()) && c.keptFrom != nil && c.keptFrom.Sensitive
+}
 
-// rest returns an object without what stays as it is, to compare what does not.
+// matchedContent tells whether the content only differs in what is ignored.
+func (c *Change) matchedContent() bool {
+	return slices.ContainsFunc(c.matched, func(name string) bool { return c.kind.Arguments()[name].Content })
+}
+
+// ignoredText names what is left as it is.
+func (c *Change) ignoredText() string {
+	return strings.Join(union(c.target.kept.Names(), c.matched), ", ")
+}
+
+// rest returns an object without what stays as it is or is ignored, to compare what
+// is not.
 func (c *Change) rest(object *resource.Object) *resource.Object {
-	if !c.keeps {
-		return object
+	if c.keeps {
+		object = c.target.kept.Without(object)
 	}
-	return c.target.kept.Without(object)
+	return c.at.matches.Erase(object)
 }
 
 // rebase makes a change start from the object that is on the machine now: what is
 // ignored may have changed since the plan was made.
 func (c *Change) rebase(current *resource.Object) error {
-	switch {
-	case !c.keeps:
+	if !c.keeps && c.target.matches == nil {
 		return nil
-	case current != nil:
-		c.Desired = c.target.existing(current, c.keptFrom)
-	default:
-		// It is made again, with all that is declared.
-		c.keeps, c.Desired = false, c.target.object
 	}
-	if c.Desired == nil {
+	desired := c.target.object
+	if c.keeps && current != nil {
+		desired = c.target.existing(current, c.keptFrom)
+	} else {
+		// It may be made again, with all that is declared.
+		c.keeps = false
+	}
+	if desired == nil {
 		return errors.New("it depends on a value that is still unknown")
 	}
+	c.desire(desired, current)
 	return nil
 }
 
 // overwrites tells whether a change replaces the content of the object.
 func (c *Change) overwrites() bool {
-	if c.keeps && c.target.kept.Content() {
+	if c.keeps && c.target.kept.Content() || c.matchedContent() {
 		return false
 	}
 	return c.deferred != nil || c.Desired.Content != nil

@@ -6,7 +6,6 @@
 package plan
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -64,6 +63,10 @@ type Change struct {
 	Drifted bool
 	// keptDrift is what may have changed without being shown, nil for nothing.
 	keptDrift *resource.Kept
+	// matchedDrift is what may have changed in the texts without being shown, and
+	// sameContent tells that the content only changed there.
+	matchedDrift *resource.Matches
+	sameContent  bool
 	// Applied is the content last applied, nil when it is not kept.
 	Applied []byte
 	// Actual is the object found on the machine, nil when it is absent.
@@ -82,6 +85,9 @@ type Change struct {
 	// when there is none.
 	keeps    bool
 	keptFrom *state.Resource
+	// matched holds the names of the arguments whose text only differs in what is
+	// ignored: it stays as it was found.
+	matched []string
 	// brought is what came with the recorded object.
 	brought map[string]string
 	// foreign tells that the object was there before tofa managed it.
@@ -307,6 +313,7 @@ func (p *Plan) compare(configuration *config.Config, t target, claimed map[strin
 	if err != nil {
 		return nil, err
 	}
+	at.matches = t.matches
 	change := &Change{
 		Address:   t.declared.Address(),
 		Host:      t.declared.HostName,
@@ -340,9 +347,8 @@ func (p *Plan) compare(configuration *config.Config, t target, claimed map[strin
 	change.Actual = actual
 	if t.kept != nil && actual != nil {
 		change.keeps, change.Desired = true, t.existing(actual, change.keptFrom)
-		// The secret that was written is still there, whatever is declared now.
-		change.sensitive = change.sensitive || t.kept.Content() && change.keptFrom != nil && change.keptFrom.Sensitive
 	}
+	change.desire(change.Desired, actual)
 	if owner != nil {
 		change.foreign = owner.Adopted
 	} else {
@@ -371,10 +377,13 @@ func (p *Plan) compare(configuration *config.Config, t target, claimed map[strin
 		if claimed[claim(last, t.declared.Type, oldKey)] || !removable(t.kind, change.Recorded) {
 			return change, nil
 		}
+		if t.matches != nil {
+			change.before.matches = t.matches
+		}
 		if change.Previous, err = change.before.read(oldKey, change.Recorded.Brought); err != nil {
 			return nil, err
 		}
-		return change, p.drift(change, change.Previous, nil)
+		return change, p.drift(change, change.Previous, nil, change.before.matches)
 	}
 	if change.unanswered != nil {
 		change.Action = None
@@ -401,7 +410,7 @@ func (p *Plan) compare(configuration *config.Config, t target, claimed map[strin
 		}
 		return change, nil
 	}
-	if err := p.drift(change, actual, t.kept); err != nil {
+	if err := p.drift(change, actual, t.kept, t.matches); err != nil {
 		return nil, err
 	}
 	if equal && (change.optionsChanged || change.Drifted && !change.Desired.Satisfies(actual)) {
@@ -532,20 +541,26 @@ func (p *Plan) compareRemoved(configuration *config.Config, change *Change, clai
 		return err
 	}
 	change.Action = Delete
-	return p.drift(change, change.Actual, nil)
+	return p.drift(change, change.Actual, nil, change.at.matches)
 }
 
-// drift compares an object with what was last applied, except what is kept.
-func (p *Plan) drift(change *Change, actual *resource.Object, kept *resource.Kept) error {
+// drift compares an object with what was last applied, except what is kept and what
+// is ignored in the texts.
+func (p *Plan) drift(change *Change, actual *resource.Object, kept *resource.Kept, matches *resource.Matches) error {
 	applied := change.Recorded
-	change.keptDrift = kept
-	same := actual != nil && sameAttributes(actual, applied, kept) && sameBrought(actual, applied, kept)
+	change.keptDrift, change.matchedDrift = kept, matches
+	same := actual != nil && sameAttributes(actual, applied, kept, matches) && sameBrought(actual, applied, kept)
 	change.Drifted = !same || !keptContent(actual, applied, kept) && actual.Digest() != digest(applied)
 	if digest(applied) == "" {
 		return nil
 	}
 	content, err := p.store.Content(digest(applied))
 	if errors.Is(err, fs.ErrNotExist) {
+		// Only its sum is known. What is there may still be what is declared, except
+		// what is ignored.
+		if actual != nil && actual == change.Actual && change.matchedContent() {
+			change.sameContent, change.Drifted = true, !same
+		}
 		return nil
 	}
 	if err != nil {
@@ -553,17 +568,17 @@ func (p *Plan) drift(change *Change, actual *resource.Object, kept *resource.Kep
 	}
 	// The files managed on their own may not be the same ones as before.
 	change.Applied = change.last().own(content)
-	if actual != nil && bytes.Equal(change.Applied, actual.Content) {
-		change.Drifted = !same
+	if actual != nil && matches.SameContent(change.Applied, actual.Content) {
+		change.sameContent, change.Drifted = true, !same
 	}
 	return nil
 }
 
 // sameAttributes tells whether an object still has the attributes last applied.
 // One that an older version did not record is not a drift.
-func sameAttributes(actual *resource.Object, applied *state.Resource, kept *resource.Kept) bool {
+func sameAttributes(actual *resource.Object, applied *state.Resource, kept *resource.Kept, matches *resource.Matches) bool {
 	for name, value := range applied.Attributes {
-		if !kept.Attribute(name) && actual.Attributes[name] != value {
+		if !kept.Attribute(name) && !matches.SameAttribute(name, actual.Attributes[name], value) {
 			return false
 		}
 	}

@@ -11,20 +11,30 @@ import (
 	"github.com/zclconf/go-cty/cty"
 
 	"github.com/opentofa/opentofa/internal/provider"
+	"github.com/opentofa/opentofa/internal/resource"
 )
 
 // lifecycleHeader is the block of a resource that tells what tofa does with its
 // changes.
 var lifecycleHeader = hcl.BlockHeaderSchema{Type: "lifecycle"}
 
-// Ignored tells which arguments of a resource are only used to create its object.
+// Ignored tells which arguments of a resource are only used to create its object, or
+// which parts of them make no difference.
 type Ignored struct {
 	// All tells that every argument is.
 	All bool
 	// Arguments are the names of the arguments, with the part of their value when
 	// only that one is ignored.
 	Arguments []hcl.Traversal
-	Range     hcl.Range
+	// Matches are the arguments of which a part is ignored.
+	Matches []Matched
+}
+
+// Matched is an argument whose text is compared without what expressions match.
+type Matched struct {
+	Argument    string
+	Expressions []string
+	Range       hcl.Range
 }
 
 // decodeLifecycle reads the lifecycle blocks of a resource, nil when nothing is
@@ -40,12 +50,12 @@ func decodeLifecycle(blocks hcl.Blocks) (*Ignored, hcl.Diagnostics) {
 		return &hcl.Diagnostic{
 			Severity: hcl.DiagError,
 			Summary:  "Unsupported setting",
-			Detail:   fmt.Sprintf("The lifecycle of a resource only has ignore_changes: tofa does not have %s.", name),
+			Detail:   fmt.Sprintf("The lifecycle of a resource only has ignore_changes and ignore_matches: tofa does not have %s.", name),
 			Subject:  &subject,
 		}
 	}
 	content, remain, diags := blocks[0].Body.PartialContent(&hcl.BodySchema{
-		Attributes: []hcl.AttributeSchema{{Name: "ignore_changes"}},
+		Attributes: []hcl.AttributeSchema{{Name: "ignore_changes"}, {Name: "ignore_matches"}},
 		Blocks:     []hcl.BlockHeaderSchema{{Type: "precondition"}, {Type: "postcondition"}},
 	})
 	for _, block := range content.Blocks {
@@ -56,19 +66,32 @@ func decodeLifecycle(blocks hcl.Blocks) (*Ignored, hcl.Diagnostics) {
 	for _, other := range inFileOrder(others) {
 		diags = append(diags, unsupported(other.Name, other.NameRange))
 	}
-	attribute, ok := content.Attributes["ignore_changes"]
-	if !ok || diags.HasErrors() {
+	if diags.HasErrors() {
 		return nil, diags
 	}
-	ignored := &Ignored{Range: attribute.Range}
+	ignored := &Ignored{}
+	if attribute, ok := content.Attributes["ignore_changes"]; ok {
+		diags = append(diags, ignored.decodeChanges(attribute)...)
+	}
+	if attribute, ok := content.Attributes["ignore_matches"]; ok {
+		diags = append(diags, ignored.decodeMatches(attribute)...)
+	}
+	if diags.HasErrors() || !ignored.All && len(ignored.Arguments)+len(ignored.Matches) == 0 {
+		return nil, diags
+	}
+	return ignored, diags
+}
+
+// decodeChanges reads the arguments whose changes are ignored.
+func (i *Ignored) decodeChanges(attribute *hcl.Attribute) (diags hcl.Diagnostics) {
 	if hcl.ExprAsKeyword(attribute.Expr) == "all" {
-		ignored.All = true
-		return ignored, diags
+		i.All = true
+		return nil
 	}
 	const expected = `This is a list of names of arguments, without quotes, such as [content, mode], or the word all. It has no variable and no other expression.`
 	items, listDiags := hcl.ExprList(attribute.Expr)
 	if listDiags.HasErrors() {
-		return nil, append(diags, wrongIgnored(expected, attribute.Expr.Range()))
+		return hcl.Diagnostics{wrongIgnored(expected, attribute.Expr.Range())}
 	}
 	seen := map[string]bool{}
 	for _, item := range items {
@@ -83,13 +106,80 @@ func decodeLifecycle(blocks hcl.Blocks) (*Ignored, hcl.Diagnostics) {
 			continue
 		}
 		seen[text] = true
-		ignored.Arguments = append(ignored.Arguments, argument)
+		i.Arguments = append(i.Arguments, argument)
 	}
-	if len(items) == 0 {
-		return nil, diags
-	}
-	return ignored, diags
+	return diags
 }
+
+// decodeMatches reads the expressions of the parts of arguments that are ignored.
+// It comes after the arguments that are ignored as a whole.
+func (i *Ignored) decodeMatches(attribute *hcl.Attribute) (diags hcl.Diagnostics) {
+	const expected = `This gives to names of arguments a list of regular expressions, such as { content = ["# updated .*"] }. It has no variable and no function, and no word such as all.`
+	pairs, mapDiags := hcl.ExprMap(attribute.Expr)
+	if mapDiags.HasErrors() {
+		return hcl.Diagnostics{wrongMatches(expected, attribute.Expr.Range())}
+	}
+	seen := map[string]bool{}
+	for _, pair := range pairs {
+		name, ok := constantText(pair.Key)
+		if !ok {
+			diags = append(diags, wrongMatches(expected, pair.Key.Range()))
+			continue
+		}
+		wrong := func(subject hcl.Range, detail string, values ...any) {
+			diags = append(diags, wrongMatches(fmt.Sprintf(detail, values...), subject))
+		}
+		switch {
+		case seen[name]:
+			wrong(pair.Key.Range(), "The argument %q is already there: write all its expressions in one list.", name)
+			continue
+		case i.All || slices.ContainsFunc(i.Arguments, func(argument hcl.Traversal) bool { return argument.RootName() == name }):
+			wrong(pair.Key.Range(), "ignore_changes already ignores the whole argument %q: keep it in one of the two.", name)
+			continue
+		}
+		seen[name] = true
+		items, listDiags := hcl.ExprList(pair.Value)
+		if listDiags.HasErrors() {
+			wrong(pair.Value.Range(), "%s", expected)
+			continue
+		}
+		if len(items) == 0 {
+			wrong(pair.Value.Range(), "The list of %q is empty: write an expression in it, or remove the argument.", name)
+			continue
+		}
+		matched := Matched{Argument: name, Range: pair.Key.Range()}
+		for _, item := range items {
+			text, ok := constantText(item)
+			if !ok {
+				wrong(item.Range(), "%s", expected)
+				continue
+			}
+			if _, err := resource.NewEraser([]string{text}); err != nil {
+				wrong(item.Range(), "The expression %q cannot be used: %s. It is a regular expression of the syntax RE2, that matches one character or more, and whose \\ is written \\\\ between quotes.", text, err)
+				continue
+			}
+			matched.Expressions = append(matched.Expressions, text)
+		}
+		i.Matches = append(i.Matches, matched)
+	}
+	return diags
+}
+
+// constantText returns the text of an expression that has no variable, or false.
+func constantText(expr hcl.Expression) (string, bool) {
+	value, diags := expr.Value(nil)
+	if diags.HasErrors() || value.IsNull() || !value.IsKnown() || value.Type() != cty.String {
+		return "", false
+	}
+	return value.AsString(), true
+}
+
+func wrongMatches(detail string, subject hcl.Range) *hcl.Diagnostic {
+	return &hcl.Diagnostic{Severity: hcl.DiagError, Summary: "Invalid ignore_matches", Detail: detail, Subject: &subject}
+}
+
+// Wrong reports an argument of which no part can be ignored.
+func (m Matched) Wrong(detail string) *hcl.Diagnostic { return wrongMatches(detail, m.Range) }
 
 func wrongIgnored(detail string, subject hcl.Range) *hcl.Diagnostic {
 	return &hcl.Diagnostic{Severity: hcl.DiagError, Summary: "Invalid ignore_changes", Detail: detail, Subject: &subject}
@@ -104,18 +194,18 @@ func WrongArgument(argument hcl.Traversal, detail string) *hcl.Diagnostic {
 }
 
 // keptParts returns the parts of the object of a provider that are ignored.
-func keptParts(resource *Resource, schema *provider.Schema) (provider.Ignored, hcl.Diagnostics) {
+func keptParts(block *Resource, schema *provider.Schema) (provider.Ignored, hcl.Diagnostics) {
 	var keeps provider.Ignored
-	if resource.Ignored == nil {
+	if block.Ignored == nil {
 		return keeps, nil
 	}
-	keeps.All = resource.Ignored.All
+	keeps.All = block.Ignored.All
 	var diags hcl.Diagnostics
-	for _, argument := range resource.Ignored.Arguments {
+	for _, argument := range block.Ignored.Arguments {
 		path, computed, err := schema.Path(argument)
 		switch {
 		case err != nil:
-			diags = append(diags, WrongArgument(argument, fmt.Sprintf("In a resource %q, %s.", resource.Type, err)))
+			diags = append(diags, WrongArgument(argument, fmt.Sprintf("In a resource %q, %s.", block.Type, err)))
 		case computed:
 			subject := argument.SourceRange()
 			diags = append(diags, &hcl.Diagnostic{
@@ -127,6 +217,30 @@ func keptParts(resource *Resource, schema *provider.Schema) (provider.Ignored, h
 		default:
 			keeps.Paths = append(keeps.Paths, path)
 		}
+	}
+	for _, one := range block.Ignored.Matches {
+		attribute, ok := schema.Attributes[one.Argument]
+		_, isBlock := schema.Blocks[one.Argument]
+		switch {
+		case !ok && !isBlock:
+			diags = append(diags, one.Wrong(fmt.Sprintf("A resource %q has no argument %q.", block.Type, one.Argument)))
+			continue
+		case isBlock || attribute.Nested != nil || attribute.Type != cty.String:
+			diags = append(diags, one.Wrong(fmt.Sprintf("The argument %q is not a text: ignore_changes = [%[1]s] ignores it as a whole.", one.Argument)))
+			continue
+		case attribute.Computed && !attribute.Optional:
+			diags = append(diags, one.Wrong(fmt.Sprintf("Only the provider gives a value to %q: there is nothing to ignore.", one.Argument)))
+			continue
+		}
+		eraser, err := resource.NewEraser(one.Expressions)
+		if err != nil {
+			diags = append(diags, one.Wrong(err.Error()+"."))
+			continue
+		}
+		if keeps.Erase == nil {
+			keeps.Erase = map[string]func(string) string{}
+		}
+		keeps.Erase[one.Argument] = eraser.Erase
 	}
 	return keeps, diags
 }
