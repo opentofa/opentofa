@@ -189,8 +189,8 @@ func decodeExternal(block *hcl.Block, source *Source) (*Resource, hcl.Diagnostic
 	diags = append(diags, timesDiags...)
 	content, remain, contentDiags := remain.PartialContent(&hcl.BodySchema{Attributes: []hcl.AttributeSchema{{Name: "depends_on"}}, Blocks: []hcl.BlockHeaderSchema{lifecycleHeader}})
 	diags = append(diags, contentDiags...)
-	ignored, ignoredDiags := decodeLifecycle(content.Blocks)
-	diags = append(diags, ignoredDiags...)
+	settings, settingsDiags := decodeLifecycle(content.Blocks)
+	diags = append(diags, settingsDiags...)
 	resource := &Resource{
 		Type:       block.Labels[0],
 		Name:       block.Labels[1],
@@ -198,7 +198,8 @@ func decodeExternal(block *hcl.Block, source *Source) (*Resource, hcl.Diagnostic
 		Privileged: cty.False,
 		Rollback:   cty.NullVal(cty.Number),
 		CreateOnly: cty.False,
-		Ignored:    ignored,
+		Ignored:    settings.ignored,
+		Rules:      settings.rules,
 		Range:      block.DefRange,
 		repetition: times,
 		body:       remain,

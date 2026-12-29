@@ -150,6 +150,8 @@ type Plan struct {
 	later map[string]bool
 	// configuration tells how to reach the hosts of the state.
 	configuration *config.Config
+	// rules are those of the lifecycles, also of what is no longer declared.
+	rules *config.BlockRules
 	// engine runs the providers, nil when there is none.
 	engine *Engine
 	// evaluating protects the configuration as the changes made so far give it,
@@ -204,7 +206,7 @@ func New(configuration *config.Config, store *state.Store, connect Connect) (_ *
 		return nil, append(diags, failure("Cannot read the state", err, nil))
 	}
 
-	plan := &Plan{state: recorded, store: store, machines: newMachines(connect).limit(engineOf(configuration)), outputs: given, later: waiting, configuration: configuration, engine: engineOf(configuration)}
+	plan := &Plan{state: recorded, store: store, machines: newMachines(connect).limit(engineOf(configuration)), outputs: given, later: waiting, configuration: configuration, rules: configuration.BlockRules(), engine: engineOf(configuration)}
 	plan.files = managedFiles(configuration, declared, recorded)
 	defer func() {
 		if diags.HasErrors() {
@@ -252,6 +254,7 @@ func New(configuration *config.Config, store *state.Store, connect Connect) (_ *
 		diags = append(diags, failure("Cannot plan the removals", err, nil))
 	}
 	plan.Changes = append(plan.Changes, removed...)
+	diags = append(diags, plan.protected()...)
 	if diags.HasErrors() {
 		return nil, diags
 	}

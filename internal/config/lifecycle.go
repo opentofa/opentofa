@@ -9,6 +9,7 @@ import (
 
 	"github.com/hashicorp/hcl/v2"
 	"github.com/zclconf/go-cty/cty"
+	"github.com/zclconf/go-cty/cty/convert"
 
 	"github.com/opentofa/opentofa/internal/provider"
 	"github.com/opentofa/opentofa/internal/resource"
@@ -37,25 +38,32 @@ type Matched struct {
 	Range       hcl.Range
 }
 
-// decodeLifecycle reads the lifecycle blocks of a resource, nil when nothing is
-// ignored.
-func decodeLifecycle(blocks hcl.Blocks) (*Ignored, hcl.Diagnostics) {
+// lifecycle is what the lifecycle block of a resource tells.
+type lifecycle struct {
+	// ignored is nil when nothing is.
+	ignored *Ignored
+	rules   Rules
+}
+
+// decodeLifecycle reads the lifecycle blocks of a resource.
+func decodeLifecycle(blocks hcl.Blocks) (lifecycle, hcl.Diagnostics) {
+	var settings lifecycle
 	if len(blocks) == 0 {
-		return nil, nil
+		return settings, nil
 	}
 	if len(blocks) > 1 {
-		return nil, hcl.Diagnostics{duplicate("The lifecycle of this resource", blocks[1].DefRange, blocks[0].DefRange)}
+		return settings, hcl.Diagnostics{duplicate("The lifecycle of this resource", blocks[1].DefRange, blocks[0].DefRange)}
 	}
 	unsupported := func(name string, subject hcl.Range) *hcl.Diagnostic {
 		return &hcl.Diagnostic{
 			Severity: hcl.DiagError,
 			Summary:  "Unsupported setting",
-			Detail:   fmt.Sprintf("The lifecycle of a resource only has ignore_changes and ignore_matches: tofa does not have %s.", name),
+			Detail:   fmt.Sprintf("The lifecycle of a resource only has ignore_changes, ignore_matches and prevent_destroy: tofa does not have %s.", name),
 			Subject:  &subject,
 		}
 	}
 	content, remain, diags := blocks[0].Body.PartialContent(&hcl.BodySchema{
-		Attributes: []hcl.AttributeSchema{{Name: "ignore_changes"}, {Name: "ignore_matches"}},
+		Attributes: []hcl.AttributeSchema{{Name: "ignore_changes"}, {Name: "ignore_matches"}, {Name: "prevent_destroy"}},
 		Blocks:     []hcl.BlockHeaderSchema{{Type: "precondition"}, {Type: "postcondition"}},
 	})
 	for _, block := range content.Blocks {
@@ -67,7 +75,12 @@ func decodeLifecycle(blocks hcl.Blocks) (*Ignored, hcl.Diagnostics) {
 		diags = append(diags, unsupported(other.Name, other.NameRange))
 	}
 	if diags.HasErrors() {
-		return nil, diags
+		return settings, diags
+	}
+	if attribute, ok := content.Attributes["prevent_destroy"]; ok {
+		var valueDiags hcl.Diagnostics
+		settings.rules.PreventDestroy, valueDiags = constantBool(attribute)
+		diags = append(diags, valueDiags...)
 	}
 	ignored := &Ignored{}
 	if attribute, ok := content.Attributes["ignore_changes"]; ok {
@@ -76,10 +89,27 @@ func decodeLifecycle(blocks hcl.Blocks) (*Ignored, hcl.Diagnostics) {
 	if attribute, ok := content.Attributes["ignore_matches"]; ok {
 		diags = append(diags, ignored.decodeMatches(attribute)...)
 	}
-	if diags.HasErrors() || !ignored.All && len(ignored.Arguments)+len(ignored.Matches) == 0 {
-		return nil, diags
+	if ignored.All || len(ignored.Arguments)+len(ignored.Matches) > 0 {
+		settings.ignored = ignored
 	}
-	return ignored, diags
+	return settings, diags
+}
+
+// constantBool reads a setting that also counts for the instances that are no longer
+// declared: it cannot depend on anything.
+func constantBool(attribute *hcl.Attribute) (bool, hcl.Diagnostics) {
+	value, diags := attribute.Expr.Value(nil)
+	if !diags.HasErrors() {
+		if converted, err := convert.Convert(value, cty.Bool); err == nil && converted.IsKnown() && !converted.IsNull() {
+			return converted.True(), nil
+		}
+	}
+	return false, hcl.Diagnostics{{
+		Severity: hcl.DiagError,
+		Summary:  "Invalid " + attribute.Name,
+		Detail:   "This is true or false, without any variable or function: it is read before anything has a value.",
+		Subject:  attribute.Expr.Range().Ptr(),
+	}}
 }
 
 // decodeChanges reads the arguments whose changes are ignored.

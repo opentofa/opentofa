@@ -118,6 +118,8 @@ func (p *Plan) settle(change *Change, expected bool) error {
 		if !expected && !change.rest(now.Actual).Equal(change.rest(change.Actual)) {
 			return changed(t.key)
 		}
+	case now.Previous != nil && t.declared.Rules.PreventDestroy:
+		return errProtected(now.loss())
 	case now.Recorded == nil && now.Action == Update:
 		return fmt.Errorf("%s already exists, which the plan could not tell: plan again", t.key)
 	}

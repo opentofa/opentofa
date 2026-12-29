@@ -64,6 +64,8 @@ type Resource struct {
 	// Ignored tells which arguments are only used to create the object, nil for
 	// none.
 	Ignored *Ignored
+	// Rules tell what may happen to its object.
+	Rules Rules
 	// Keeps tells which parts of the object of a provider keep their value once it
 	// exists, and Secret names its attributes whose kept value is sensitive.
 	Keeps  provider.Ignored
@@ -282,8 +284,8 @@ func decodeBlock(block *hcl.Block, schema *hcl.BodySchema, after string) (*Resou
 	diags = append(diags, contentDiags...)
 	attributes, attributeDiags := remain.JustAttributes()
 	diags = append(diags, attributeDiags...)
-	ignored, ignoredDiags := decodeLifecycle(content.Blocks)
-	diags = append(diags, ignoredDiags...)
+	settings, settingsDiags := decodeLifecycle(content.Blocks)
+	diags = append(diags, settingsDiags...)
 
 	resource := &Resource{
 		Type:       block.Labels[0],
@@ -293,7 +295,8 @@ func decodeBlock(block *hcl.Block, schema *hcl.BodySchema, after string) (*Resou
 		Rollback:   cty.NullVal(cty.Number),
 		CreateOnly: cty.False,
 		OnDelete:   cty.False,
-		Ignored:    ignored,
+		Ignored:    settings.ignored,
+		Rules:      settings.rules,
 		Range:      block.DefRange,
 		repetition: times,
 	}
