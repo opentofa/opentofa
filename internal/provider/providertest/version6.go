@@ -101,3 +101,7 @@ func (s *server6) ValidateDataResourceConfig(ctx context.Context, r *tfplugin6.V
 func (s *server6) ReadDataSource(ctx context.Context, r *tfplugin6.ReadDataSource_Request) (*tfplugin6.ReadDataSource_Response, error) {
 	return answer(ctx, s.server.ReadDataSource, r, &tfplugin5.ReadDataSource_Request{}, &tfplugin6.ReadDataSource_Response{})
 }
+
+func (s *server6) ImportResourceState(ctx context.Context, r *tfplugin6.ImportResourceState_Request) (*tfplugin6.ImportResourceState_Response, error) {
+	return answer(ctx, s.server.ImportResourceState, r, &tfplugin5.ImportResourceState_Request{}, &tfplugin6.ImportResourceState_Response{})
+}

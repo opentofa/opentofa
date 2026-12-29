@@ -13,6 +13,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -276,6 +277,48 @@ func (s *server) ReadResource(_ context.Context, r *tfplugin5.ReadResource_Reque
 	return &tfplugin5.ReadResource_Response{NewState: state, Private: r.Private}, err
 }
 
+// The IDs of the imports are the names of the objects, except these ones.
+const (
+	// None names nothing at all, while a name that no object has is only missed by the read.
+	None = "none"
+	// Twice names two objects of the type.
+	Twice = "twice"
+	// WithRule comes before a name, whose object is given after one of another type.
+	WithRule = "with a rule "
+)
+
+func (s *server) ImportResourceState(_ context.Context, r *tfplugin5.ImportResourceState_Request) (*tfplugin5.ImportResourceState_Response, error) {
+	response := &tfplugin5.ImportResourceState_Response{}
+	name, withRule := strings.CutPrefix(r.Id, WithRule)
+	if withRule {
+		response.ImportedResources = append(response.ImportedResources, &tfplugin5.ImportResourceState_ImportedResource{TypeName: "test_rule"})
+	}
+	count := 1
+	switch name {
+	case "refused":
+		response.Diagnostics = problem("Refused", "This name is refused.", "name")
+		return response, nil
+	case "slow":
+		if err := wait(s.dir); err != nil {
+			return nil, err
+		}
+	case None:
+		count = 0
+	case Twice:
+		count = 2
+	}
+	// Only the read knows the rest.
+	state, err := write(cty.ObjectVal(map[string]cty.Value{
+		"name": cty.StringVal(name), "size": cty.NullVal(cty.Number), "id": cty.NullVal(cty.String), "secret": cty.NullVal(cty.String), "rule": cty.ListValEmpty(ruleType),
+	}))
+	for range count {
+		response.ImportedResources = append(response.ImportedResources, &tfplugin5.ImportResourceState_ImportedResource{
+			TypeName: r.TypeName, State: state, Private: []byte("private of " + name),
+		})
+	}
+	return response, err
+}
+
 func (*server) PlanResourceChange(_ context.Context, r *tfplugin5.PlanResourceChange_Request) (*tfplugin5.PlanResourceChange_Response, error) {
 	proposed, err := read(r.ProposedNewState)
 	if err != nil || proposed.IsNull() {
@@ -362,7 +405,7 @@ func (s *server) ApplyResourceChange(_ context.Context, r *tfplugin5.ApplyResour
 	return response, err
 }
 
-// wait tells that the creation of the object slow has started, and waits for a
+// wait tells that the creation, or the import, of the object slow has started, and waits for a
 // test to let it go on.
 func wait(dir string) error {
 	if err := os.WriteFile(filepath.Join(dir, "started"), nil, 0o600); err != nil {

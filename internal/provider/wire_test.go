@@ -19,6 +19,7 @@ func TestSameFormInBothVersions(t *testing.T) {
 		"PrepareProviderConfig": "ValidateProviderConfig", "Configure": "ConfigureProvider", "ValidateResourceTypeConfig": "ValidateResourceConfig",
 		"UpgradeResourceState": "UpgradeResourceState", "ReadResource": "ReadResource", "PlanResourceChange": "PlanResourceChange",
 		"ApplyResourceChange": "ApplyResourceChange", "ValidateDataSourceConfig": "ValidateDataResourceConfig", "ReadDataSource": "ReadDataSource",
+		"ImportResourceState": "ImportResourceState",
 	}
 	old := tfplugin5.File_tfplugin5_tfplugin5_proto.Services().ByName("Provider").Methods()
 	recent := tfplugin6.File_tfplugin6_tfplugin6_proto.Services().ByName("Provider").Methods()
