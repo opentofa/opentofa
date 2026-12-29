@@ -26,7 +26,8 @@ func show(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return failure(stderr, err)
 	}
-	recorded.Salt = nil
+	// What undoes a change has the content of files.
+	recorded.Salt, recorded.Undo = nil, nil
 	for _, resource := range recorded.Resources {
 		if resource.Sensitive {
 			for i := range resource.Versions {
