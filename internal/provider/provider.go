@@ -185,6 +185,11 @@ type Planned struct {
 	Object
 	// Replace holds the attributes whose change needs another object.
 	Replace []cty.Path
+	// Declared is the declaration that the plan was made with, for the change.
+	Declared cty.Value
+
+	// legacy tells that the provider can plan another value than the declared one.
+	legacy bool
 }
 
 // Upgrade reads an object saved as JSON by any version of the provider.
@@ -258,9 +263,19 @@ func (p *Provider) Plan(ctx context.Context, typeName string, prior Object, decl
 		return nil, failed(failure(err))
 	}
 	value, diags := p.value(typeName, response.PlannedState, diagnostics(response.Diagnostics))
-	planned := &Planned{Object: Object{Value: value, Private: response.PlannedPrivate}}
+	planned := &Planned{Object: Object{Value: value, Private: response.PlannedPrivate}, Declared: declared, legacy: response.LegacyTypeSystem}
 	for _, path := range response.RequiresReplace {
 		planned.Replace = append(planned.Replace, readPath(path))
+	}
+	return planned, diags
+}
+
+// PlanIgnoring plans like Plan, except that the ignored parts of an object that
+// exists keep their value.
+func (p *Provider) PlanIgnoring(ctx context.Context, typeName string, prior Object, declared cty.Value, ignored Ignored) (*Planned, hcl.Diagnostics) {
+	planned, diags := p.Plan(ctx, typeName, prior, p.Resources[typeName].declared(prior.Value, declared, ignored))
+	if !diags.HasErrors() && planned.legacy {
+		planned.Value = ignored.Keep(prior.Value, planned.Value)
 	}
 	return planned, diags
 }
