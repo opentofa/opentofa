@@ -77,6 +77,7 @@ resource "file" "motd" {
 | `variable "NAME"` | `type`, `default`, `description`, `sensitive` and `validation` blocks, all optional | `var.NAME` |
 | `locals` | any named values | `local.NAME` |
 | `host "NAME"` | `connection` (`"ssh"`, the default, or `"local"`), `address` (required unless local), `user`, `port` | `host.NAME` |
+| `removed` | [what to do with a resource that is no longer declared](#objects-that-stay): `from` and `lifecycle` | |
 | `resource "TYPE" "NAME"` | `host`, optionally `depends_on`, `privileged`, `rollback`, `create_only` and a [`lifecycle`](#arguments-that-change-by-themselves) block, and the arguments of the type | `TYPE.NAME` |
 | `action "TYPE" "NAME"` | `host`, optionally `triggered_by`, `privileged` and `rollback`, and the arguments of the type | |
 | `output "NAME"` | `value`, optionally `description` and `sensitive` | |
@@ -757,6 +758,25 @@ resource "file" "key" {
 - Nothing remembers an object that was left: delete it yourself, or declare it again.
 - The actions that follow a removal, with `on_delete`, are not done.
 - It is `true` or `false`, without any variable. `true` is the default.
+
+A `removed` block tells the same once the resource is out of the files:
+
+```hcl
+removed {
+  from = file.key
+  lifecycle {
+    destroy = false
+  }
+}
+```
+
+- `from` is the address of a resource or of a module, such as `module.web` or
+  `module.web.file.key`, without any key: it counts for all the instances. In a module,
+  it names what this module declared.
+- What it names cannot be declared any more.
+- `lifecycle` only has `destroy`, which is required. With `true`, the objects are deleted, even
+  those that the state spares.
+- Once it is applied, the block has no effect and can go.
 
 `lifecycle` has no other setting.
 
