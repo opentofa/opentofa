@@ -60,9 +60,71 @@ provider "registry.opentofu.org/a/b" {
 	}
 }
 
+// TestLocksOfModules adds modules to a file that has a provider: what is about
+// the provider stays as it was.
+func TestLocksOfModules(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, LockFile)
+	provider := &Lock{Address: "example.com/a/b", Version: "1.0.0", Hashes: []string{"zh:01"}}
+	if err := (Locks{provider.Address: provider}).Write(dir); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	modules := []*ModuleLock{
+		{Repository: "github.com/org/modules", Ref: "v1.2.3", Commit: "0123", Constraints: []string{"> 1.0", "~> 1.2"}, SignedBy: "SHA256:x", Hash: "h1:x="},
+		{Repository: "github.com/org/modules", Ref: "v2.0.0", Commit: "4567", Unsigned: true, Hash: "h1:y="},
+	}
+	err = Update(t.Context(), dir, func(locked *Locked) error {
+		locked.Modules = []*ModuleLock{modules[1], modules[0]}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = `# Written by "tofa init": the versions of the providers and of the modules and their hashes.
+# Commit this file.
+
+module "github.com/org/modules" "v1.2.3" {
+  commit      = "0123"
+  constraints = ["> 1.0", "~> 1.2"]
+  signed_by   = "SHA256:x"
+  hash        = "h1:x="
+}
+
+module "github.com/org/modules" "v2.0.0" {
+  commit   = "4567"
+  unsigned = true
+  hash     = "h1:y="
+}
+`
+	_, blocks, _ := strings.Cut(string(before), "file.\n")
+	if text, err := os.ReadFile(path); err != nil || string(text) != want+blocks {
+		t.Errorf("got %v and:\n%s", err, text)
+	}
+	read, err := ReadLocked(dir)
+	if err != nil || !reflect.DeepEqual(read, Locked{Providers: Locks{provider.Address: provider}, Modules: modules}) {
+		t.Errorf("got %+v and %v", read, err)
+	}
+
+	// Without the modules, the file is the one of before, to the last byte.
+	err = Update(t.Context(), dir, func(locked *Locked) error {
+		locked.Modules = nil
+		return nil
+	})
+	if text, readErr := os.ReadFile(path); err != nil || readErr != nil || string(text) != string(before) {
+		t.Errorf("got %v, %v and:\n%s", err, readErr, text)
+	}
+}
+
 func TestReadLocksRefuses(t *testing.T) {
 	const good = "provider \"example.com/a/b\" {\n  version = \"1.0.0\"\n  hashes = []\n}\n"
+	const module = "module \"github.com/a/b\" \"v1.0.0\" {\n  commit = \"01\"\n  hash = \"h1:x\"\n}\n"
 	tests := []struct{ name, text, want string }{
+		{"module twice", module + module, "github.com/a/b v1.0.0 is there twice"},
+		{"module without a hash", strings.Replace(module, "hash", "#", 1), "Missing required argument"},
 		{"syntax", "provider", "block definition required"},
 		{"short address", strings.Replace(good, "example.com/", "", 1), "not a whole address"},
 		{"path as a version", strings.Replace(good, "1.0.0", "../1.0.0", 1), "is not a version"},
