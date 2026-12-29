@@ -94,8 +94,9 @@ func install(from source, upgrade bool, unsigned []registry.Address, saved *plan
 		Cache: cache, Platform: registry.ThisPlatform, Upgrade: upgrade, Unsigned: unsigned, Transport: registryTransport,
 		Say: func(text string) { _ = printTo(stdout, text+"\n") },
 	}
-	err = registry.Update(ctx, from.dir, func(before registry.Locks) (registry.Locks, error) {
-		return installer.Install(ctx, required.List, before)
+	err = registry.Update(ctx, from.dir, func(locked *registry.Locked) (err error) {
+		locked.Providers, err = installer.Install(ctx, required.List, locked.Providers)
+		return err
 	})
 	if err != nil {
 		return failure(stderr, err)

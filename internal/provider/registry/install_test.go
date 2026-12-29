@@ -62,8 +62,9 @@ func (w *world) constraint(text string) registry.Constraint {
 
 // installIn installs providers and keeps their versions in a directory.
 func installIn(ctx context.Context, dir string, installer *registry.Installer, needed []registry.Requirement) error {
-	return registry.Update(ctx, dir, func(before registry.Locks) (registry.Locks, error) {
-		return installer.Install(ctx, needed, before)
+	return registry.Update(ctx, dir, func(locked *registry.Locked) (err error) {
+		locked.Providers, err = installer.Install(ctx, needed, locked.Providers)
+		return err
 	})
 }
 
