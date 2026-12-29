@@ -71,7 +71,7 @@ resource "file" "motd" {
 | `variable "NAME"` | `type`, `default`, `description`, `sensitive` and `validation` blocks, all optional | `var.NAME` |
 | `locals` | any named values | `local.NAME` |
 | `host "NAME"` | `connection` (`"ssh"`, the default, or `"local"`), `address` (required unless local), `user`, `port` | `host.NAME` |
-| `resource "TYPE" "NAME"` | `host`, optionally `depends_on`, `privileged`, `rollback` and `create_only`, and the arguments of the type | `TYPE.NAME` |
+| `resource "TYPE" "NAME"` | `host`, optionally `depends_on`, `privileged`, `rollback`, `create_only` and a [`lifecycle`](#arguments-that-change-by-themselves) block, and the arguments of the type | `TYPE.NAME` |
 | `action "TYPE" "NAME"` | `host`, optionally `triggered_by`, `privileged` and `rollback`, and the arguments of the type | |
 | `output "NAME"` | `value`, optionally `description` and `sensitive` | |
 | `module "NAME"` | `source`, optionally `depends_on`, and the variables of the module | `module.NAME` |
@@ -554,6 +554,52 @@ resource "file" "settings" {
 The object is still deleted once it is no longer declared, and replaced when it is
 declared elsewhere.
 
+### Arguments that change by themselves
+
+`ignore_changes` does the same for some arguments only, with the meaning that it
+has in Terraform and OpenTofu. Their declared values are used to create the object.
+Then neither a change of these values nor one of the object itself is a change to
+make, and no action runs for it. The other arguments are still managed:
+
+```hcl
+resource "file" "settings" {
+  host    = host.web1
+  path    = "/var/lib/app/settings.json"
+  content = "{}"
+  mode    = "0640"
+  lifecycle {
+    ignore_changes = [content]
+  }
+}
+```
+
+Here a new `mode` is applied, and the content that is on the machine stays.
+
+- The list has names of arguments, without quotes, and no variable.
+  `ignore_changes = all` ignores every argument.
+- An object that exists before its first `apply` keeps what is ignored. One that is
+  gone, or that is replaced, is created again with the declared values.
+- For a resource of a machine, the arguments that tell which object it is, such as
+  the `path` of a file, are refused in the list, and `all` does not ignore them. To
+  ignore the `version` of a package also ignores those of the packages that came with it.
+- For a resource of a [provider](#providers), a part can be ignored alone, such as
+  `tags["Name"]` or `rule[0].port`, but not an element of a set. The provider
+  still checks the declared values.
+- The plan does not show what changed in an ignored argument. The next `apply`
+  records it in the state. Once an argument is no longer ignored, the plan shows
+  its difference with what is declared.
+- A reference to an ignored argument gives the declared value for a resource of a
+  machine, which is not read yet at that time, and the value of the object for a
+  resource of a provider.
+- `lifecycle` has no other setting.
+
+Some tools add to what they show a value that changes by itself. A recent `nft`
+writes the number of elements after the size of a set, for example: with traffic,
+`plan` shows the table as changed. `ignore_changes = [rules]` in the `nftables`
+resource avoids it, but hides every change of the firewall: a new declared rule is not
+applied, and one that somebody adds or removes by hand is not shown. To apply new
+rules, remove `rules` from the list, run `apply`, then put it back.
+
 ## Existing machines
 
 `tofa discover` reads what a package has on a declared host, and writes the
@@ -685,7 +731,7 @@ resource "file" "password" {
   when a constraint names one.
 - A type of resource belongs to the provider whose name it starts with. It has
   no `host`, and the arguments that the provider documents. `for_each`, `count`,
-  `depends_on` and `dynamic` blocks work as elsewhere.
+  `depends_on`, `lifecycle` and `dynamic` blocks work as elsewhere.
 - Where the documentation of a provider has a "nested attribute", its value is
   written after an `=`: `rule = [{ port = 80 }]`. A block has none: `rule { port = 80 }`.
 - `provider "NAME" { ... }` configures a provider that needs it. Only the
