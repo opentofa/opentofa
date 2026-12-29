@@ -1743,6 +1743,36 @@ the outputs. Only call it on what holds no secret, such as
 `nonsensitive(length(split("", var.password)) > 12)`. In a list or an object, the
 elements that are sensitive themselves stay so.
 
+## Logs
+
+`TOFA_LOG` shows in detail what `tofa` does, to understand a problem. Its values are,
+from the most to the least detailed, `trace`, `debug`, `info`, `warn` and `error`; `off`
+is the default.
+
+```bash
+TOFA_LOG=debug tofa plan
+TOFA_LOG=trace TOFA_LOG_FILE=tofa.log tofa apply
+```
+
+- `info` has the main steps: the command, the state that is locked, read and written,
+  the machines and the providers that are reached, and each change, with their
+  duration. `debug` adds the commands of `ssh` and of `git`, the requests to the agents,
+  to the providers and to the bucket of the state, and the downloads. `trace` adds the
+  order of the graph and the start of each request, which tells what does not answer.
+- The logs go to the error output, or to the file that `TOFA_LOG_FILE` names. Each
+  command adds its own at the end of this file. A new file can only be read by its user; one
+  that exists keeps its permissions. This variable alone asks for no log.
+- `TOFA_LOG_FORMAT=json` writes each log as a JSON object on one line, for another
+  program. The messages and the names in it can change from one version to the next.
+- `tofa` refuses to run with an unknown value of these variables, or when it cannot open
+  the file.
+
+The logs of `tofa` have names and no value: the addresses of the resources, the hosts, the paths
+on the machines, the types, the URLs without their query. They have neither the
+sensitive values, the contents of the files and of the state, the keys, the options of the command nor the ID
+given to `import`. The errors in them are those that a command can show. Read a
+log before you publish it: these names may be private too.
+
 ## Development
 
 Requires [Go](https://go.dev/) 1.27 or later and `make`.
