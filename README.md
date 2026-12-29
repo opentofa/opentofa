@@ -574,7 +574,7 @@ output "messages" {
 
 A provider manages what is on no machine: the servers of a cloud, a DNS record,
 a random password. `tofa` runs the existing providers of Terraform and OpenTofu
-that speak the version 5 of their protocol:
+that speak the version 5 or 6 of their protocol:
 
 ```hcl
 providers {
@@ -603,6 +603,8 @@ resource "file" "password" {
 - A type of resource belongs to the provider whose name it starts with. It has
   no `host`, and the arguments that the provider documents. `for_each`, `count`,
   `depends_on` and `dynamic` blocks work as elsewhere.
+- Where the documentation of a provider has a "nested attribute", its value is
+  written after an `=`: `rule = [{ port = 80 }]`. A block has none: `rule { port = 80 }`.
 - `provider "NAME" { ... }` configures a provider that needs it. Only the
   configuration that is applied has this block; a module lists the providers it
   uses.
@@ -675,7 +677,7 @@ the cache directory of the user (`~/.cache` on Linux), or in the directory
 starts a provider, and refuses those that have changed. What is locked and in the
 cache needs no network, not even for `init`.
 
-Only the providers that speak the version 5 of the protocol can be used. `init`
+Only the providers that speak the version 5 or 6 of the protocol can be used. `init`
 refuses the others, and names the newest version that fits, if there is one.
 
 ## Tests of a configuration
