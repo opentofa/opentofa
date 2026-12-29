@@ -70,6 +70,9 @@ func (p *Process) Fail(err error) error {
 	return err
 }
 
+// Messages returns the end of what the process wrote about its errors.
+func (p *Process) Messages() string { return p.errors.String() }
+
 // Client waits for the first message of the agent and returns its client.
 func (p *Process) Client() (*Client, error) {
 	client := &Client{
@@ -125,7 +128,7 @@ type tail struct {
 	text  []byte
 }
 
-const tailSize = 4096
+const tailSize = 16 << 10
 
 func (t *tail) Write(text []byte) (int, error) {
 	t.mutex.Lock()
