@@ -26,6 +26,7 @@ type calls interface {
 	ApplyResourceChange(context.Context, *tfplugin5.ApplyResourceChange_Request, ...grpc.CallOption) (*tfplugin5.ApplyResourceChange_Response, error)
 	ValidateDataSourceConfig(context.Context, *tfplugin5.ValidateDataSourceConfig_Request, ...grpc.CallOption) (*tfplugin5.ValidateDataSourceConfig_Response, error)
 	ReadDataSource(context.Context, *tfplugin5.ReadDataSource_Request, ...grpc.CallOption) (*tfplugin5.ReadDataSource_Response, error)
+	ImportResourceState(context.Context, *tfplugin5.ImportResourceState_Request, ...grpc.CallOption) (*tfplugin5.ImportResourceState_Response, error)
 }
 
 // wire is a connection to a provider, in one version of the protocol.
@@ -132,4 +133,8 @@ func (w wire6) ValidateDataSourceConfig(ctx context.Context, request *tfplugin5.
 
 func (w wire6) ReadDataSource(ctx context.Context, request *tfplugin5.ReadDataSource_Request, options ...grpc.CallOption) (*tfplugin5.ReadDataSource_Response, error) {
 	return invoke[tfplugin5.ReadDataSource_Response](ctx, w, tfplugin6.Provider_ReadDataSource_FullMethodName, request, options)
+}
+
+func (w wire6) ImportResourceState(ctx context.Context, request *tfplugin5.ImportResourceState_Request, options ...grpc.CallOption) (*tfplugin5.ImportResourceState_Response, error) {
+	return invoke[tfplugin5.ImportResourceState_Response](ctx, w, tfplugin6.Provider_ImportResourceState_FullMethodName, request, options)
 }

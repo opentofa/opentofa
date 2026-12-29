@@ -212,6 +212,35 @@ func (p *Provider) Read(ctx context.Context, typeName string, object Object) (Ob
 	return Object{Value: found, Private: response.Private}, diags
 }
 
+// Import returns the object of a type that an ID names, which Read completes. The
+// provider may give other objects with it: others holds their types.
+func (p *Provider) Import(ctx context.Context, typeName, id string) (object Object, others []string, diags hcl.Diagnostics) {
+	response, err := p.rpc.ImportResourceState(ctx, &tfplugin5.ImportResourceState_Request{TypeName: typeName, Id: id})
+	if err != nil {
+		return Object{}, nil, failed(failure(err))
+	}
+	if diags = diagnostics(response.Diagnostics); diags.HasErrors() {
+		return Object{}, nil, diags
+	}
+	var found []*tfplugin5.ImportResourceState_ImportedResource
+	for _, one := range response.ImportedResources {
+		if one.TypeName == typeName {
+			found = append(found, one)
+		} else {
+			others = append(others, one.TypeName)
+		}
+	}
+	// The ID may be a secret, such as a password: no message has it.
+	if len(found) != 1 {
+		return Object{}, nil, append(diags, failed(fmt.Errorf("it gave %d objects of the type %s for this ID, instead of one", len(found), typeName))...)
+	}
+	value, diags := p.value(typeName, found[0].State, diags)
+	if !diags.HasErrors() && (value.IsNull() || !value.IsWhollyKnown()) {
+		diags = append(diags, failed(errors.New("the provider gave no whole value"))...)
+	}
+	return Object{Value: value, Private: found[0].Private}, others, diags
+}
+
 // Plan returns what an object becomes once it is as declared. What the
 // provider only knows after the change is unknown. The declaration is null to
 // delete the object, whose value is null when it is created.
