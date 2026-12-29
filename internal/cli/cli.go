@@ -41,6 +41,8 @@ stack:
              without reaching the machine
   import     given the ADDRESS of a declared resource and the ID of an object
              that exists, start managing it, unchanged
+  discover   given a HOST, write what declares the packages of -package as they
+             are on it, without changing anything
   push       send to its bucket the state that a former command could not send
   force-unlock
              given the ID of a lock, remove the one of a command that no longer
@@ -51,13 +53,17 @@ Command options:
   -unit=NAME        of the units of a stack, work on this one only
   -ssh-config=FILE  for ssh, the configuration file to use
   -auto-approve     with apply and destroy, make the changes without asking
-  -out=FILE         with plan, save it, encrypted, to apply it later
+  -out=FILE         with plan, save it, encrypted, to apply it later; with
+                    discover, the new directory of a module to write
   -wave=N           change N machines, then the next ones if all went well
   -raw              with output, write the value of NAME without quotes nor a
                     line end
   -json             with output, as JSON, with the sensitive values; with show,
                     as JSON, without them
   -write            with docs, put it in README.md, between its two markers
+  -package=NAME     with discover, look for what this package has; can be
+                    repeated
+  -privileged       with discover, read as root
   -upgrade          with init, choose the newest versions that fit
   -migrate-state    with init, move the state first to where the configuration
                     keeps it
@@ -115,6 +121,8 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return changeState(flags.Args()[1:], stdout, stderr)
 	case !*showVersion && flags.Arg(0) == "import":
 		return importObject(flags.Args()[1:], stdout, stderr)
+	case !*showVersion && flags.Arg(0) == "discover":
+		return discover(flags.Args()[1:], stdout, stderr)
 	case !*showVersion && flags.Arg(0) == "push":
 		return push(flags.Args()[1:], stdout, stderr)
 	case !*showVersion && flags.Arg(0) == "force-unlock":

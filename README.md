@@ -11,31 +11,32 @@ opentofa is the project, `tofa` its command.
 ## Usage
 
 ```bash
-tofa init                   # install the published providers of a configuration
-tofa validate               # check the configuration of a directory
-tofa test                   # run the tests of a configuration or a module
-tofa docs                   # show the documentation of a module, in Markdown
-tofa plan                   # show the changes to make
-tofa apply                  # show the changes, then make them once confirmed
-tofa apply -auto-approve    # make them without asking
-tofa plan -out=FILE         # save the plan
-tofa show FILE              # show a saved plan
-tofa apply FILE             # make its changes, without asking
-tofa destroy                # remove all that is managed, once confirmed
-tofa apply -wave=N          # change N machines, then the next ones
-tofa run ACTION             # do an action, once confirmed
-tofa show -json             # show what is managed, as JSON
-tofa state rm NAME          # stop managing a resource or a host
-tofa import ADDRESS ID      # start managing an object that exists
-tofa init -migrate-state    # move the state to where the configuration keeps it
-tofa push                   # send a state that a former command could not send
-tofa force-unlock ID        # remove the lock of a command that was killed
-tofa plan -var NAME=VALUE   # give a value to a variable
-tofa plan -unit=NAME        # of a stack, work on one unit only
-tofa plan -ssh-config=FILE  # give a configuration file to ssh
-tofa -chdir=DIR plan        # go to a directory first, with any command
-tofa -version               # show the version
-tofa -help                  # show the commands and the options
+tofa init                         # install the published providers of a configuration
+tofa validate                     # check the configuration of a directory
+tofa test                         # run the tests of a configuration or a module
+tofa docs                         # show the documentation of a module, in Markdown
+tofa plan                         # show the changes to make
+tofa apply                        # show the changes, then make them once confirmed
+tofa apply -auto-approve          # make them without asking
+tofa plan -out=FILE               # save the plan
+tofa show FILE                    # show a saved plan
+tofa apply FILE                   # make its changes, without asking
+tofa destroy                      # remove all that is managed, once confirmed
+tofa apply -wave=N                # change N machines, then the next ones
+tofa run ACTION                   # do an action, once confirmed
+tofa show -json                   # show what is managed, as JSON
+tofa state rm NAME                # stop managing a resource or a host
+tofa import ADDRESS ID            # start managing an object that exists
+tofa discover HOST -package=NAME  # write what declares a package as it is
+tofa init -migrate-state          # move the state to where the configuration keeps it
+tofa push                         # send a state that a former command could not send
+tofa force-unlock ID              # remove the lock of a command that was killed
+tofa plan -var NAME=VALUE         # give a value to a variable
+tofa plan -unit=NAME              # of a stack, work on one unit only
+tofa plan -ssh-config=FILE        # give a configuration file to ssh
+tofa -chdir=DIR plan              # go to a directory first, with any command
+tofa -version                     # show the version
+tofa -help                        # show the commands and the options
 ```
 
 ## Configuration
@@ -553,6 +554,52 @@ resource "file" "settings" {
 The object is still deleted once it is no longer declared, and replaced when it is
 declared elsewhere.
 
+## Existing machines
+
+`tofa discover` reads what a package has on a declared host, and writes the
+resources that declare it. It changes neither the host nor the state:
+
+```console
+$ tofa discover web -package=nginx -privileged > nginx.hcl
+Hidden, give its value: /etc/nginx/tls/site.key: others cannot read it on the machine
+Read the result before you keep it: a secret may be left in it.
+$ export TOFA_VAR_nginx_tls_site_key_content="$(ssh web sudo cat /etc/nginx/tls/site.key)"
+$ tofa plan
+```
+
+The plan then only has resources to adopt. For each `-package`, the result
+declares:
+
+- the package;
+- its services that run or start with the machine, unless only other services
+  start them;
+- its configuration files whose content changed since the installation;
+- the files, the directories and the links added in its configuration
+  directories, and the changes made to its services in `/etc/systemd/system`.
+
+The packages that it needs and that are made from the same source, such as
+`nginx-common`, are read with it, except on Arch Linux.
+
+| Option | Meaning |
+| --- | --- |
+| `-package=NAME` | package to look for; can be repeated |
+| `-privileged` | read as root, and declare `privileged = true` |
+| `-out=NEWDIR` | write a [module](#modules) in a new directory, with the contents of the files next to it, and show how to call it |
+
+**Read the result before you commit it.** A file that others cannot read on the
+machine, or that looks like it holds a password, a token or a private key, is
+hidden: its content is a [sensitive variable](#secrets), and a comment tells what
+its value is. This is a guess: a secret that looks like nothing known is written in
+clear.
+
+- What is already in the configuration or in the state is left out.
+- A file that is binary, larger than 256 KiB, special, or that cannot be read is
+  not declared: a comment tells why.
+- Once a file is managed, removing its declaration deletes it from the machine:
+  `tofa state rm` it first to keep it.
+- The names of the resources come from the paths. A name that is already used gets
+  the one of the host.
+
 ## Modules
 
 A module is a directory of configuration that others call, with their own
@@ -695,7 +742,8 @@ To see what the next apply will change, run tofa plan.
   given, but the shell may keep it in its history.
 - A provider that uses a [tunnel](#tunnels) finds the object through it. The command
   then takes `-ssh-config`, as `apply` does.
-- What is on a machine needs no import: `apply` manages what is already there.
+- What is on a machine needs no import: `apply` manages what is already there,
+  and [`tofa discover`](#existing-machines) writes its declaration.
 
 ### Data sources
 
