@@ -34,10 +34,9 @@ type Requirement struct {
 
 // Installer installs the providers of a configuration.
 type Installer struct {
-	// Dir is the directory of the configuration, and Cache the one of the
-	// providers.
-	Dir, Cache string
-	Platform   Platform
+	// Cache is the directory of the providers.
+	Cache    string
+	Platform Platform
 	// Upgrade tells to choose the newest versions again.
 	Upgrade bool
 	// Unsigned holds the providers accepted without a signature.
@@ -50,26 +49,17 @@ type Installer struct {
 	client *Client
 }
 
-// Install puts the providers in the cache, each one checked, and their versions
-// in the lock file. The file only changes when all of them are there.
-func (i *Installer) Install(ctx context.Context, requirements []Requirement) error {
+// Install puts the providers in the cache, each one checked. It returns their
+// versions, given those that were locked before.
+func (i *Installer) Install(ctx context.Context, requirements []Requirement, before Locks) (Locks, error) {
 	i.client = NewClient(i.Transport)
-	unlock, err := lockDir(ctx, i.Dir)
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	before, err := ReadLocks(i.Dir)
-	if err != nil {
-		return err
-	}
 	needed := map[Address][]Requirement{}
 	for _, one := range requirements {
 		needed[one.Address] = append(needed[one.Address], one)
 	}
 	for _, address := range i.Unsigned {
 		if len(needed[address]) == 0 {
-			return fmt.Errorf("the configuration does not use %s, which -allow-unsigned names", address.Short())
+			return nil, fmt.Errorf("the configuration does not use %s, which -allow-unsigned names", address.Short())
 		}
 	}
 	after := Locks{}
@@ -77,11 +67,11 @@ func (i *Installer) Install(ctx context.Context, requirements []Requirement) err
 	for _, address := range order {
 		lock, err := i.install(ctx, address, needed[address], before[address.String()])
 		if err != nil {
-			return fmt.Errorf("%s: %w", address.Short(), err)
+			return nil, fmt.Errorf("%s: %w", address.Short(), err)
 		}
 		after[address.String()] = lock
 	}
-	return after.Write(i.Dir)
+	return after, nil
 }
 
 // install returns the new lock of a provider, once it is in the cache.
@@ -96,7 +86,7 @@ func (i *Installer) install(ctx context.Context, address Address, needed []Requi
 	if err := os.MkdirAll(parent, 0o700); err != nil {
 		return nil, err
 	}
-	unlock, err := lockDir(ctx, parent)
+	unlock, err := LockDir(ctx, parent)
 	if err != nil {
 		return nil, err
 	}
@@ -108,21 +98,11 @@ func (i *Installer) install(ctx context.Context, address Address, needed []Requi
 		return lock, nil
 	}
 
-	// Only a command that was killed leaves something there.
-	left, err := filepath.Glob(filepath.Join(parent, ".tmp-*"))
+	temporary, remove, err := Temporary(parent)
 	if err != nil {
 		return nil, err
 	}
-	for _, dir := range left {
-		if err := os.RemoveAll(dir); err != nil {
-			return nil, err
-		}
-	}
-	temporary, err := os.MkdirTemp(parent, ".tmp-*")
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = os.RemoveAll(temporary) }()
+	defer remove()
 
 	i.Say(name + ": downloading")
 	unpacked, trust, err := i.download(ctx, address, lock, temporary)
@@ -134,12 +114,7 @@ func (i *Installer) install(ctx context.Context, address Address, needed []Requi
 		return nil, err
 	}
 	if hash != present {
-		// A provider that runs keeps its files. A stop between the two leaves
-		// none: the next command installs it again.
-		if err := os.Rename(installed, filepath.Join(temporary, "former")); err != nil && !os.IsNotExist(err) {
-			return nil, err
-		}
-		if err := os.Rename(unpacked, installed); err != nil {
+		if err := Swap(temporary, unpacked, installed); err != nil {
 			return nil, err
 		}
 	}

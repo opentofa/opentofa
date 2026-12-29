@@ -4,6 +4,7 @@
 package registry
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -84,6 +85,24 @@ func ReadLocks(dir string) (Locks, error) {
 		locks[lock.Address] = lock
 	}
 	return locks, nil
+}
+
+// Update changes the locks of a directory. The file only changes when all went
+// well, and no other command changes it at the same time.
+func Update(ctx context.Context, dir string, change func(before Locks) (Locks, error)) error {
+	unlock, err := LockDir(ctx, dir)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	locks, err := ReadLocks(dir)
+	if err == nil {
+		locks, err = change(locks)
+	}
+	if err != nil {
+		return err
+	}
+	return locks.Write(dir)
 }
 
 // Write writes the lock file of a directory, unless it already is as it must

@@ -83,7 +83,7 @@ func install(from source, upgrade bool, unsigned []registry.Address, saved *plan
 		return code
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
-	cache, err := registry.CacheDir()
+	cache, err := registry.CacheDir(registry.Providers)
 	if err != nil {
 		return failure(stderr, err)
 	}
@@ -91,10 +91,13 @@ func install(from source, upgrade bool, unsigned []registry.Address, saved *plan
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 	installer := &registry.Installer{
-		Dir: from.dir, Cache: cache, Platform: registry.ThisPlatform, Upgrade: upgrade, Unsigned: unsigned, Transport: registryTransport,
+		Cache: cache, Platform: registry.ThisPlatform, Upgrade: upgrade, Unsigned: unsigned, Transport: registryTransport,
 		Say: func(text string) { _ = printTo(stdout, text+"\n") },
 	}
-	if err := installer.Install(ctx, required.List); err != nil {
+	err = registry.Update(ctx, from.dir, func(before registry.Locks) (registry.Locks, error) {
+		return installer.Install(ctx, required.List, before)
+	})
+	if err != nil {
 		return failure(stderr, err)
 	}
 	if len(required.List) == 0 {

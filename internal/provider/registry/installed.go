@@ -60,7 +60,7 @@ func (i *Installed) Program(address Address, constraint Constraint) (string, err
 	if program, ok := i.checked[address]; ok {
 		return program, nil
 	}
-	cache, err := CacheDir()
+	cache, err := CacheDir(Providers)
 	if err != nil {
 		return "", err
 	}

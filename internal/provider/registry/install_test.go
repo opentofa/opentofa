@@ -32,7 +32,7 @@ func newWorld(t *testing.T) *world {
 	w := &world{T: t, server: registrytest.NewServer(t), key: registrytest.NewKey(t, 24*time.Hour, 0), dir: t.TempDir()}
 	t.Setenv(registry.CacheVariable, t.TempDir())
 	var err error
-	if w.cache, err = registry.CacheDir(); err != nil {
+	if w.cache, err = registry.CacheDir(registry.Providers); err != nil {
 		t.Fatal(err)
 	}
 	if w.address, err = registry.ParseAddress(w.server.Host() + "/org/test"); err != nil {
@@ -60,13 +60,20 @@ func (w *world) constraint(text string) registry.Constraint {
 	return constraint
 }
 
+// installIn installs providers and keeps their versions in a directory.
+func installIn(ctx context.Context, dir string, installer *registry.Installer, needed []registry.Requirement) error {
+	return registry.Update(ctx, dir, func(before registry.Locks) (registry.Locks, error) {
+		return installer.Install(ctx, needed, before)
+	})
+}
+
 // install installs the provider with some constraints, and returns what it
 // said.
 func (w *world) install(change func(*registry.Installer), constraints ...string) (string, error) {
 	w.Helper()
 	var said strings.Builder
 	installer := &registry.Installer{
-		Dir: w.dir, Cache: w.cache, Platform: registry.ThisPlatform, Transport: w.server.Transport(),
+		Cache: w.cache, Platform: registry.ThisPlatform, Transport: w.server.Transport(),
 		Say: func(text string) { said.WriteString(text + "\n") },
 	}
 	if change != nil {
@@ -76,7 +83,7 @@ func (w *world) install(change func(*registry.Installer), constraints ...string)
 	for _, text := range constraints {
 		needed = append(needed, registry.Requirement{Address: w.address, Constraint: w.constraint(text), From: "main.hcl:1"})
 	}
-	err := installer.Install(w.Context(), needed)
+	err := installIn(w.Context(), w.dir, installer, needed)
 	return said.String(), err
 }
 
@@ -383,8 +390,8 @@ func TestInstallAtOnce(t *testing.T) {
 	var group sync.WaitGroup
 	for i, dir := range dirs {
 		group.Go(func() {
-			installer := &registry.Installer{Dir: dir, Cache: w.cache, Platform: registry.ThisPlatform, Transport: w.server.Transport(), Say: func(string) {}}
-			errs[i] = installer.Install(t.Context(), []registry.Requirement{{Address: w.address}})
+			installer := &registry.Installer{Cache: w.cache, Platform: registry.ThisPlatform, Transport: w.server.Transport(), Say: func(string) {}}
+			errs[i] = installIn(t.Context(), dir, installer, []registry.Requirement{{Address: w.address}})
 		})
 	}
 	group.Wait()
@@ -416,8 +423,8 @@ func TestCancelledInstall(t *testing.T) {
 		cancel()
 		<-in.Context().Done()
 	})
-	installer := &registry.Installer{Dir: w.dir, Cache: w.cache, Platform: registry.ThisPlatform, Transport: w.server.Transport(), Say: func(string) {}}
-	w.wantError(installer.Install(ctx, []registry.Requirement{{Address: w.address}}), "context canceled")
+	installer := &registry.Installer{Cache: w.cache, Platform: registry.ThisPlatform, Transport: w.server.Transport(), Say: func(string) {}}
+	w.wantError(installIn(ctx, w.dir, installer, []registry.Requirement{{Address: w.address}}), "context canceled")
 	if files := w.installed(); len(files) > 0 {
 		t.Errorf("got %v, want nothing in the cache", files)
 	}
