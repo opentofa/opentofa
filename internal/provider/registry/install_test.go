@@ -25,6 +25,8 @@ type world struct {
 	key        *registrytest.Key
 	dir, cache string
 	address    registry.Address
+	// onMachine tells that the provider runs on a machine.
+	onMachine bool
 }
 
 func newWorld(t *testing.T) *world {
@@ -82,7 +84,7 @@ func (w *world) install(change func(*registry.Installer), constraints ...string)
 	}
 	var needed []registry.Requirement
 	for _, text := range constraints {
-		needed = append(needed, registry.Requirement{Address: w.address, Constraint: w.constraint(text), From: "main.hcl:1"})
+		needed = append(needed, registry.Requirement{Address: w.address, Constraint: w.constraint(text), From: "main.hcl:1", OnMachine: w.onMachine})
 	}
 	err := installIn(w.Context(), w.dir, installer, needed)
 	return said.String(), err
@@ -438,5 +440,81 @@ func TestCancelledInstall(t *testing.T) {
 	w.mustInstall(nil, "")
 	if _, err := os.Stat(left); !os.IsNotExist(err) {
 		t.Errorf("got %v, want what was left to be removed", err)
+	}
+}
+
+// TestInstallForMachines installs a provider for this computer and for the machine
+// that it runs on.
+func TestInstallForMachines(t *testing.T) {
+	w := newWorld(t)
+	w.server.Publish(w.release("1.0.0"))
+	w.server.Publish(w.release("1.1.0"))
+	plan9, err := registry.ParsePlatform("plan9_mips")
+	if err != nil {
+		t.Fatal(err)
+	}
+	forMachines := func(i *registry.Installer) { i.Machines = []registry.Platform{registry.ThisPlatform, plan9} }
+	onMachine := func() (string, error) {
+		path, err := registry.NewInstalled(w.dir).ProgramFor(w.address, registry.Constraint{}, plan9)
+		if err != nil {
+			return "", err
+		}
+		text, err := os.ReadFile(path)
+		return string(text), err
+	}
+
+	// A provider that only runs here needs nothing more.
+	w.mustInstall(forMachines, "1.0.0")
+	if files := w.installed(); len(files) != 2 {
+		t.Errorf("got %q, want one program", files)
+	}
+	_, err = onMachine()
+	w.wantError(err, "/org/test 1.0.0 is not installed for plan9_mips: run tofa init -platform=plan9_mips")
+
+	w.onMachine = true
+	said := w.mustInstall(forMachines, "1.0.0")
+	if !strings.Contains(said, "1.0.0: already installed\n") || !strings.Contains(said, "1.0.0 for plan9_mips: installed, signed by ") {
+		t.Errorf("got %q", said)
+	}
+	if text, err := onMachine(); err != nil || text != "program 1.0.0" {
+		t.Errorf("got %q and %v", text, err)
+	}
+	if hashes := w.lock().Hashes; len(hashes) != 4 {
+		t.Errorf("got %q, want the hashes of the files for both", hashes)
+	}
+
+	// The version is chosen once.
+	said = w.mustInstall(func(i *registry.Installer) {
+		forMachines(i)
+		i.Upgrade = true
+	}, "")
+	if text, err := onMachine(); err != nil || text != "program 1.1.0" || strings.Count(said, "1.1.0") != 4 {
+		t.Errorf("got %q and %v: %s", text, err, said)
+	}
+
+	// What is sent to the machine is checked as what runs here.
+	for _, path := range w.installed() {
+		if strings.Contains(path, "plan9_mips") && strings.HasSuffix(path, "_v1.1.0") {
+			if err := os.WriteFile(path, []byte("altered"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	_, err = onMachine()
+	w.wantError(err, "it was changed")
+	w.wantError(err, "Run tofa init -platform=plan9_mips, which checks it again")
+	if _, err := w.program(""); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestParsePlatform(t *testing.T) {
+	if got, err := registry.ParsePlatform("linux_arm64"); err != nil || got.String() != "linux_arm64" {
+		t.Errorf("got %v and %v", got, err)
+	}
+	for _, text := range []string{"", "linux", "linux_", "_arm64", "../x_y", "linux_arm64/..", "linux_x86_64", "Linux_arm64"} {
+		if got, err := registry.ParsePlatform(text); err == nil {
+			t.Errorf("%q: got %v, want an error", text, got)
+		}
 	}
 }
