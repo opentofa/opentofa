@@ -80,7 +80,7 @@ resource "check" "api" {
   command    = "${local.binary} kubectl get --raw /readyz"
   timeout    = 120
   privileged = true
-  depends_on = [service.k3s]
+  depends_on = [service.k3s, action.service_restart.k3s]
 }
 
 action "service_restart" "k3s" {

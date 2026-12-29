@@ -154,5 +154,5 @@ resource "check" "server" {
   command    = "echo state | socat -t 5 - UNIX-CONNECT:${local.socket} | grep -q CONNECTED,SUCCESS"
   timeout    = 15
   privileged = true
-  depends_on = [service.server, package.socat]
+  depends_on = [service.server, package.socat, action.service_restart.server]
 }
