@@ -57,5 +57,5 @@ module "ssh" {
 
 - After a reload, the module checks that sshd uses these settings. When it does
   not, or when no new connection succeeds, the former settings come back.
-- The removal of the module does not reload the server: apply it with
-  `settings = {}` first.
+- The removal of the module deletes its file, then reloads the server. That is
+  not undone if it prevents a new connection.

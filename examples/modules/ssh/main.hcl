@@ -20,7 +20,7 @@ resource "file" "settings" {
 
 # The reload checks the whole configuration. sshd -T then tells what it gives,
 # with one line for each value of some keywords: another file may have set one
-# first. The file is absent when the first change is undone.
+# first. The file is absent when the first change is undone, or after a removal.
 action "command" "reload" {
   host         = var.host
   command      = <<-EOT
@@ -39,4 +39,5 @@ action "command" "reload" {
   privileged   = true
   rollback     = var.rollback
   triggered_by = [file.settings]
+  on_delete    = true
 }
