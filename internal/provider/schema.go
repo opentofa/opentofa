@@ -6,10 +6,12 @@ package provider
 import (
 	"fmt"
 
+	"github.com/hashicorp/hcl/v2"
 	"github.com/zclconf/go-cty/cty"
 	ctyjson "github.com/zclconf/go-cty/cty/json"
 
 	"github.com/opentofa/opentofa/internal/provider/tfplugin5"
+	"github.com/opentofa/opentofa/internal/provider/tfplugin6"
 )
 
 // Schema describes the arguments and the values of a type of resource, or the
@@ -33,6 +35,10 @@ type Attribute struct {
 	Required, Optional, Computed bool
 	// Sensitive tells that the value must not be shown.
 	Sensitive bool
+	// Nested describes the objects of the value when each of their attributes has
+	// its own description, nil otherwise. They are written as values, not as
+	// blocks.
+	Nested *NestedBlock
 }
 
 // Nesting tells how many times a block is declared inside another one, and
@@ -68,66 +74,156 @@ func (b *Block) Type() cty.Type {
 		attributes[name] = attribute.Type
 	}
 	for name, nested := range b.Blocks {
-		object := nested.Type()
-		switch nested.Nesting {
-		case List, Map:
-			switch {
-			case object.HasDynamicTypes():
-				// The elements may have different types.
-				attributes[name] = cty.DynamicPseudoType
-			case nested.Nesting == List:
-				attributes[name] = cty.List(object)
-			default:
-				attributes[name] = cty.Map(object)
-			}
-		case Set:
-			attributes[name] = cty.Set(object)
-		default:
-			attributes[name] = object
-		}
+		attributes[name] = nested.valueType()
 	}
 	return cty.Object(attributes)
 }
 
-func readSchema(from *tfplugin5.Schema) (*Schema, error) {
-	if from == nil {
-		return &Schema{}, nil
+// valueType is the type of all the blocks with a name.
+func (n *NestedBlock) valueType() cty.Type {
+	object := n.Type()
+	switch {
+	case n.Nesting == Set:
+		return cty.Set(object)
+	case n.Nesting != List && n.Nesting != Map:
+		return object
+	case object.HasDynamicTypes():
+		// The elements may have different types.
+		return cty.DynamicPseudoType
+	case n.Nesting == List:
+		return cty.List(object)
 	}
-	block, err := readBlock(from.Block)
+	return cty.Map(object)
+}
+
+// attribute is what the two versions of the protocol tell of an attribute.
+type attribute interface {
+	GetName() string
+	GetType() []byte
+	GetRequired() bool
+	GetOptional() bool
+	GetComputed() bool
+	GetSensitive() bool
+}
+
+func readAttribute(from attribute, nested *NestedBlock) (*Attribute, error) {
+	one := &Attribute{Nested: nested, Required: from.GetRequired(), Optional: from.GetOptional(), Computed: from.GetComputed(), Sensitive: from.GetSensitive()}
+	if nested != nil {
+		one.Type = nested.valueType()
+		return one, nil
+	}
+	var err error
+	if one.Type, err = ctyjson.UnmarshalType(from.GetType()); err != nil {
+		return nil, fmt.Errorf("the type of %s: %w", from.GetName(), err)
+	}
+	return one, nil
+}
+
+// readSchemas reads what a provider tells of itself.
+func readSchemas[S any](read func(S) (*Schema, error), problems []*tfplugin5.Diagnostic, provider S, resources map[string]S) (*Schema, map[string]*Schema, hcl.Diagnostics, error) {
+	diags := diagnostics(problems)
+	if diags.HasErrors() {
+		return nil, nil, diags, nil
+	}
+	config, err := read(provider)
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("the schema of the provider: %w", err)
+	}
+	list := map[string]*Schema{}
+	for name, one := range resources {
+		if list[name], err = read(one); err != nil {
+			return nil, nil, nil, fmt.Errorf("the schema of %s: %w", name, err)
+		}
+	}
+	return config, list, diags, nil
+}
+
+func readSchema5(from *tfplugin5.Schema) (*Schema, error) {
+	block, err := readBlock5(from.GetBlock())
 	if err != nil {
 		return nil, err
 	}
-	return &Schema{Block: *block, Version: from.Version}, nil
+	return &Schema{Block: *block, Version: from.GetVersion()}, nil
 }
 
-func readBlock(from *tfplugin5.Schema_Block) (*Block, error) {
-	block := &Block{Attributes: map[string]*Attribute{}, Blocks: map[string]*NestedBlock{}}
-	for _, attribute := range from.GetAttributes() {
-		ty, err := ctyjson.UnmarshalType(attribute.Type)
-		if err != nil {
-			return nil, fmt.Errorf("the type of %s: %w", attribute.Name, err)
+func readBlock5(from *tfplugin5.Schema_Block) (*Block, error) {
+	block := newBlock()
+	for _, one := range from.GetAttributes() {
+		var err error
+		if block.Attributes[one.Name], err = readAttribute(one, nil); err != nil {
+			return nil, err
 		}
-		block.Attributes[attribute.Name] = &Attribute{
-			Type: ty, Required: attribute.Required, Optional: attribute.Optional, Computed: attribute.Computed, Sensitive: attribute.Sensitive,
-		}
-	}
-	nestings := map[tfplugin5.Schema_NestedBlock_NestingMode]Nesting{
-		tfplugin5.Schema_NestedBlock_SINGLE: Single,
-		tfplugin5.Schema_NestedBlock_GROUP:  Group,
-		tfplugin5.Schema_NestedBlock_LIST:   List,
-		tfplugin5.Schema_NestedBlock_SET:    Set,
-		tfplugin5.Schema_NestedBlock_MAP:    Map,
 	}
 	for _, nested := range from.GetBlockTypes() {
-		nesting, ok := nestings[nested.Nesting]
-		if !ok {
-			return nil, fmt.Errorf("the block %s has an unknown nesting, %s", nested.TypeName, nested.Nesting)
-		}
-		inside, err := readBlock(nested.Block)
+		inside, err := readBlock5(nested.Block)
 		if err != nil {
 			return nil, fmt.Errorf("the block %s: %w", nested.TypeName, err)
 		}
-		block.Blocks[nested.TypeName] = &NestedBlock{Block: *inside, Nesting: nesting, Min: nested.MinItems, Max: nested.MaxItems}
+		if err := block.add(nested.TypeName, inside, nested.Nesting.String(), nested.MinItems, nested.MaxItems); err != nil {
+			return nil, err
+		}
 	}
 	return block, nil
+}
+
+func readSchema6(from *tfplugin6.Schema) (*Schema, error) {
+	block, err := readBlock6(from.GetBlock())
+	if err != nil {
+		return nil, err
+	}
+	return &Schema{Block: *block, Version: from.GetVersion()}, nil
+}
+
+func readBlock6(from *tfplugin6.Schema_Block) (*Block, error) {
+	block := newBlock()
+	if err := block.addAttributes6(from.GetAttributes()); err != nil {
+		return nil, err
+	}
+	for _, nested := range from.GetBlockTypes() {
+		inside, err := readBlock6(nested.Block)
+		if err != nil {
+			return nil, fmt.Errorf("the block %s: %w", nested.TypeName, err)
+		}
+		if err := block.add(nested.TypeName, inside, nested.Nesting.String(), nested.MinItems, nested.MaxItems); err != nil {
+			return nil, err
+		}
+	}
+	return block, nil
+}
+
+func (b *Block) addAttributes6(from []*tfplugin6.Schema_Attribute) error {
+	for _, one := range from {
+		var nested *NestedBlock
+		if one.NestedType != nil {
+			nesting, ok := nestings[one.NestedType.Nesting.String()]
+			if !ok {
+				return fmt.Errorf("the attribute %s has an unknown nesting, %s", one.Name, one.NestedType.Nesting)
+			}
+			nested = &NestedBlock{Block: *newBlock(), Nesting: nesting}
+			if err := nested.addAttributes6(one.NestedType.Attributes); err != nil {
+				return fmt.Errorf("the attribute %s: %w", one.Name, err)
+			}
+		}
+		var err error
+		if b.Attributes[one.Name], err = readAttribute(one, nested); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func newBlock() *Block {
+	return &Block{Attributes: map[string]*Attribute{}, Blocks: map[string]*NestedBlock{}}
+}
+
+// nestings holds the nestings by the name that the protocol gives them.
+var nestings = map[string]Nesting{"SINGLE": Single, "GROUP": Group, "LIST": List, "SET": Set, "MAP": Map}
+
+func (b *Block) add(name string, inside *Block, nesting string, least, most int64) error {
+	known, ok := nestings[nesting]
+	if !ok {
+		return fmt.Errorf("the block %s has an unknown nesting, %s", name, nesting)
+	}
+	b.Blocks[name] = &NestedBlock{Block: *inside, Nesting: known, Min: least, Max: most}
+	return nil
 }

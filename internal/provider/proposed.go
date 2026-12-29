@@ -23,6 +23,8 @@ func proposed(block *Block, prior, declared cty.Value) cty.Value {
 		values[name] = declared.GetAttr(name)
 		if attribute.Computed && values[name].IsNull() {
 			values[name] = before(name, attribute.Type)
+		} else if attribute.Nested != nil {
+			values[name] = proposedNested(attribute.Nested, before(name, attribute.Type), values[name])
 		}
 	}
 	for name, nested := range block.Blocks {

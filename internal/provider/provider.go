@@ -20,7 +20,6 @@ import (
 	"github.com/zclconf/go-cty/cty"
 	ctyjson "github.com/zclconf/go-cty/cty/json"
 	"github.com/zclconf/go-cty/cty/msgpack"
-	"google.golang.org/grpc"
 	"google.golang.org/grpc/status"
 
 	"github.com/opentofa/opentofa/internal/provider/tfplugin5"
@@ -49,20 +48,7 @@ type Provider struct {
 	Resources map[string]*Schema
 
 	client *plugin.Client
-	rpc    tfplugin5.ProviderClient
-}
-
-// service gives the client of a connection to a provider.
-type service struct {
-	plugin.NetRPCUnsupportedPlugin
-}
-
-func (service) GRPCServer(*plugin.GRPCBroker, *grpc.Server) error {
-	return errors.New("this program is not a provider")
-}
-
-func (service) GRPCClient(_ context.Context, _ *plugin.GRPCBroker, connection *grpc.ClientConn) (any, error) {
-	return tfplugin5.NewProviderClient(connection), nil
+	rpc    wire
 }
 
 // Start runs a program and reads what it manages. The provider runs until it
@@ -71,7 +57,7 @@ func Start(ctx context.Context, program string) (_ *Provider, err error) {
 	messages := &tail{}
 	client := plugin.NewClient(&plugin.ClientConfig{
 		HandshakeConfig:  Handshake,
-		VersionedPlugins: map[int]plugin.PluginSet{5: {pluginName: service{}}},
+		VersionedPlugins: services,
 		AllowedProtocols: []plugin.Protocol{plugin.ProtocolGRPC},
 		AutoMTLS:         true,
 		Cmd:              exec.CommandContext(ctx, program),
@@ -94,21 +80,13 @@ func Start(ctx context.Context, program string) (_ *Provider, err error) {
 	if err != nil {
 		return nil, err
 	}
-	p := &Provider{client: client, rpc: dispensed.(tfplugin5.ProviderClient), Resources: map[string]*Schema{}}
-	schema, err := p.rpc.GetSchema(ctx, &tfplugin5.GetProviderSchema_Request{})
-	if err != nil {
-		return nil, failure(err)
+	p := &Provider{client: client, rpc: dispensed.(wire)}
+	var diags hcl.Diagnostics
+	if p.Config, p.Resources, diags, err = p.rpc.schemas(ctx); err != nil {
+		return nil, err
 	}
-	if diags := diagnostics(schema.Diagnostics); diags.HasErrors() {
+	if diags.HasErrors() {
 		return nil, diags
-	}
-	if p.Config, err = readSchema(schema.Provider); err != nil {
-		return nil, fmt.Errorf("the schema of the provider: %w", err)
-	}
-	for name, one := range schema.ResourceSchemas {
-		if p.Resources[name], err = readSchema(one); err != nil {
-			return nil, fmt.Errorf("the schema of %s: %w", name, err)
-		}
 	}
 	return p, nil
 }

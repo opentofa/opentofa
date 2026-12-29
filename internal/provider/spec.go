@@ -13,7 +13,7 @@ import (
 func (b *Block) Spec() hcldec.Spec {
 	spec := hcldec.ObjectSpec{}
 	for name, attribute := range b.Attributes {
-		spec[name] = &hcldec.AttrSpec{Name: name, Type: attribute.Type, Required: attribute.Required}
+		spec[name] = &hcldec.AttrSpec{Name: name, Type: attribute.writtenType(), Required: attribute.Required}
 	}
 	for name, nested := range b.Blocks {
 		inside := nested.Spec()
@@ -44,6 +44,32 @@ func (b *Block) Spec() hcldec.Spec {
 		}
 	}
 	return spec
+}
+
+// writtenType is the type of an attribute as it is declared: what is not required
+// inside it can be left out.
+func (a *Attribute) writtenType() cty.Type {
+	if a.Nested == nil {
+		return a.Type
+	}
+	types := map[string]cty.Type{}
+	var optional []string
+	for name, inside := range a.Nested.Attributes {
+		types[name] = inside.writtenType()
+		if !inside.Required {
+			optional = append(optional, name)
+		}
+	}
+	object := cty.ObjectWithOptionalAttrs(types, optional)
+	switch a.Nested.Nesting {
+	case List:
+		return cty.List(object)
+	case Set:
+		return cty.Set(object)
+	case Map:
+		return cty.Map(object)
+	}
+	return object
 }
 
 // empty returns the value of a block that declares nothing.
@@ -81,6 +107,8 @@ func (b *Block) Unknown(declared cty.Value) cty.Value {
 	for name, attribute := range b.Attributes {
 		if attribute.Computed && values[name].IsNull() {
 			values[name] = cty.UnknownVal(attribute.Type)
+		} else if attribute.Nested != nil && attribute.Nested.computes() && !values[name].IsNull() {
+			values[name] = cty.UnknownVal(attribute.Type)
 		}
 	}
 	for name, nested := range b.Blocks {
@@ -97,7 +125,7 @@ func (b *Block) Unknown(declared cty.Value) cty.Value {
 // computes tells whether a part of the block is computed.
 func (b *Block) computes() bool {
 	for _, attribute := range b.Attributes {
-		if attribute.Computed {
+		if attribute.Computed || attribute.Nested != nil && attribute.Nested.computes() {
 			return true
 		}
 	}
@@ -117,7 +145,7 @@ func (b *Block) Mark(value cty.Value, mark any) cty.Value {
 	}
 	values := inside.AsValueMap()
 	for name, attribute := range b.Attributes {
-		if attribute.Sensitive {
+		if attribute.Sensitive || attribute.Nested != nil && attribute.Nested.sensitive() {
 			values[name] = values[name].Mark(mark)
 		}
 	}
@@ -138,7 +166,7 @@ func (b *Block) Mark(value cty.Value, mark any) cty.Value {
 // sensitive tells whether a part of the block is sensitive.
 func (b *Block) sensitive() bool {
 	for _, attribute := range b.Attributes {
-		if attribute.Sensitive {
+		if attribute.Sensitive || attribute.Nested != nil && attribute.Nested.sensitive() {
 			return true
 		}
 	}
