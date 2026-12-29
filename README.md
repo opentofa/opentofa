@@ -30,6 +30,7 @@ tofa init -migrate-state    # move the state to where the configuration keeps it
 tofa push                   # send a state that a former command could not send
 tofa force-unlock ID        # remove the lock of a command that was killed
 tofa plan -var NAME=VALUE   # give a value to a variable
+tofa plan -unit=NAME        # of a stack, work on one unit only
 tofa plan -ssh-config=FILE  # give a configuration file to ssh
 tofa -chdir=DIR plan        # go to a directory first, with any command
 tofa -version               # show the version
@@ -902,6 +903,74 @@ The other state is only read, without its lock, and needs the same key. An
 output that is sensitive there is sensitive here. `validate` and `test` do not
 read it: its outputs are unknown to them, as a variable without a value, so a
 test cannot check what depends on them.
+
+## Stacks
+
+A stack applies several configurations, its units, in the order of their
+dependencies. Each unit has its own state. A directory whose files have `unit`
+blocks is a stack:
+
+```hcl
+# live/prod/stack.hcl
+locals {
+  env = "prod"
+}
+
+state "s3" {
+  bucket = "my-states"
+  path   = "prod"
+  region = "eu-west-3"
+}
+
+unit "network" {
+  source = "../../units/network"
+  inputs = { env = local.env }
+}
+
+unit "web" {
+  source = "../../units/web"
+  inputs = {
+    env     = local.env
+    address = unit.network.address
+  }
+}
+```
+
+Another environment is another stack, `live/staging/stack.hcl`, with the same
+sources and other values.
+
+| Block | Arguments |
+| --- | --- |
+| `unit "NAME"` | `source`, the directory of a configuration, which starts with `./` or `../`; `inputs`, the values of its variables; `depends_on`, a list of units |
+| `locals` | values for the inputs, which can use functions and other locals |
+| `state "s3"` | as [in a configuration](#state-in-a-bucket): the state of a unit is at `PATH/NAME` |
+
+`unit.NAME.OUTPUT` is an output of another unit, which is then applied before.
+What is sensitive stays so: the variable that gets it needs `sensitive = true`.
+
+`validate`, `init`, `plan`, `apply`, `destroy` and `output` work on every unit,
+one after the other, and stop at the first failure. `destroy` goes backwards.
+`apply` shows the plan of each unit and asks for each one, unless `-auto-approve` is
+given: the plan of a unit depends on what the former ones gave. For the same
+reason, `plan` does not plan a unit whose dependencies were never applied, and
+tells when they have changes to make.
+
+`-unit=NAME` works on one unit only, and the other commands need it:
+
+```bash
+tofa -chdir=live/prod apply
+tofa -chdir=live/prod plan -unit=web -out=web.plan
+tofa -chdir=live/prod show -json -unit=web
+```
+
+A stack takes no `-var`; the variables of the environment, `TOFA_VAR_NAME`, go to
+the units that do not get a value for them. Without a `state` block, the states are
+in `.tofa/units`, next to the stack. The configuration of a unit has no `state`
+block. Two stacks must not have the same bucket and path: they would share their
+states.
+
+A unit that is no longer declared keeps what it manages. The commands warn about
+it on a computer that used it: put it back to destroy it.
 
 ## Hosts
 
