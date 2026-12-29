@@ -24,7 +24,11 @@ import (
 
 	"github.com/opentofa/opentofa/internal/provider"
 	"github.com/opentofa/opentofa/internal/provider/tfplugin5"
+	"github.com/opentofa/opentofa/internal/provider/tfplugin6"
 )
+
+// versionKey is the variable that chooses the version of the protocol.
+const versionKey = "PROVIDERTEST_PROTOCOL"
 
 // Main runs the tests, or the provider when the test program was started as
 // one. A package that uses the provider calls it in its TestMain.
@@ -39,9 +43,13 @@ func Serve() {
 	if os.Getenv(provider.Handshake.MagicCookieKey) != provider.Handshake.MagicCookieValue {
 		return
 	}
+	version := 5
+	if os.Getenv(versionKey) == "6" {
+		version = 6
+	}
 	plugin.Serve(&plugin.ServeConfig{
 		HandshakeConfig:  provider.Handshake,
-		VersionedPlugins: map[int]plugin.PluginSet{5: {"provider": service{}}},
+		VersionedPlugins: map[int]plugin.PluginSet{version: {"provider": service{version: version}}},
 		GRPCServer:       plugin.DefaultGRPCServer,
 	})
 	os.Exit(0)
@@ -65,15 +73,33 @@ func Link(t *testing.T, dir string) {
 	}
 }
 
+// Link6 puts the provider in a directory, under the same name. It then speaks the version 6 of the protocol, and its rules are an attribute
+// instead of blocks. A test that calls it is not parallel: another one could
+// start a program while this one is written, which Linux then refuses to run.
+func Link6(t *testing.T, dir string) string {
+	t.Helper()
+	path := filepath.Join(dir, "terraform-provider-test")
+	text := "#!/bin/sh\n" + versionKey + "=6 exec '" + Program(t) + "'\n"
+	if err := os.WriteFile(path, []byte(text), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
 // Path returns the file of the object with a name, in the directory given to
 // the provider.
 func Path(dir, name string) string { return filepath.Join(dir, name+".json") }
 
 type service struct {
 	plugin.NetRPCUnsupportedPlugin
+	version int
 }
 
-func (service) GRPCServer(_ *plugin.GRPCBroker, s *grpc.Server) error {
+func (one service) GRPCServer(_ *plugin.GRPCBroker, s *grpc.Server) error {
+	if one.version == 6 {
+		tfplugin6.RegisterProviderServer(s, &server6{server: &server{}})
+		return nil
+	}
 	tfplugin5.RegisterProviderServer(s, &server{})
 	return nil
 }

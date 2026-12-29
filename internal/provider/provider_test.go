@@ -19,10 +19,17 @@ func TestMain(m *testing.M) { providertest.Main(m) }
 
 const thing = "test_thing"
 
+// each runs a test with a provider of each version of the protocol.
+func each(t *testing.T, test func(t *testing.T, program string)) {
+	for version, program := range map[string]string{"version 5": providertest.Program(t), "version 6": providertest.Link6(t, t.TempDir())} {
+		t.Run(version, func(t *testing.T) { test(t, program) })
+	}
+}
+
 // start returns a provider that keeps its objects in a directory.
-func start(t *testing.T) (*provider.Provider, string) {
+func start(t *testing.T, program string) (*provider.Provider, string) {
 	t.Helper()
-	p, err := provider.Start(t.Context(), providertest.Program(t))
+	p, err := provider.Start(t.Context(), program)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,19 +77,26 @@ func create(t *testing.T, p *provider.Provider, declared cty.Value) provider.Obj
 	return made
 }
 
-func TestSchema(t *testing.T) {
-	p, _ := start(t)
+func TestSchema(t *testing.T) { each(t, testSchema) }
+
+func testSchema(t *testing.T, program string) {
+	p, _ := start(t, program)
 	schema := p.Resources[thing]
 	if schema.Version != 1 || !schema.Attributes["secret"].Sensitive || !schema.Attributes["name"].Required || !schema.Attributes["id"].Computed {
 		t.Errorf("got %+v", schema)
+	}
+	if _, ok := schema.Attributes["rule"]; ok != (program != providertest.Program(t)) {
+		t.Errorf("the rules are an attribute: %v", ok)
 	}
 	if got := schema.Type().AttributeType("rule"); !got.IsListType() {
 		t.Errorf("got %#v, want a list of blocks", got)
 	}
 }
 
-func TestObjectLifeCycle(t *testing.T) {
-	p, dir := start(t)
+func TestObjectLifeCycle(t *testing.T) { each(t, testObjectLifeCycle) }
+
+func testObjectLifeCycle(t *testing.T, program string) {
+	p, dir := start(t, program)
 	ctx := t.Context()
 	none := provider.Object{Value: cty.NullVal(p.Resources[thing].Type())}
 	declared := declare("a", cty.NumberIntVal(1), 80)
@@ -131,8 +145,10 @@ func TestObjectLifeCycle(t *testing.T) {
 	}
 }
 
-func TestUpgradeOfASavedObject(t *testing.T) {
-	p, _ := start(t)
+func TestUpgradeOfASavedObject(t *testing.T) { each(t, testUpgradeOfASavedObject) }
+
+func testUpgradeOfASavedObject(t *testing.T, program string) {
+	p, _ := start(t, program)
 	value, diags := p.Upgrade(t.Context(), thing, 0, []byte(`{"title":"a","size":null,"id":"x","secret":"y","rule":[]}`))
 	check(t, diags)
 	if !value.GetAttr("name").RawEquals(cty.StringVal("a")) {
@@ -140,8 +156,10 @@ func TestUpgradeOfASavedObject(t *testing.T) {
 	}
 }
 
-func TestErrorsOfAProvider(t *testing.T) {
-	p, dir := start(t)
+func TestErrorsOfAProvider(t *testing.T) { each(t, testErrorsOfAProvider) }
+
+func testErrorsOfAProvider(t *testing.T, program string) {
+	p, dir := start(t, program)
 	wantError(t, p.Validate(t.Context(), thing, declare("a", cty.NumberIntVal(-1))), "size: A size is 0 or more.")
 
 	none := provider.Object{Value: cty.NullVal(p.Resources[thing].Type())}
@@ -157,8 +175,10 @@ func TestErrorsOfAProvider(t *testing.T) {
 	wantError(t, p.Configure(t.Context(), cty.ObjectVal(map[string]cty.Value{"dir": cty.StringVal(dir + "/none")})), "dir: The directory does not exist.")
 }
 
-func TestSensitiveValuesReachTheProvider(t *testing.T) {
-	p, _ := start(t)
+func TestSensitiveValuesReachTheProvider(t *testing.T) { each(t, testSensitiveValuesReachTheProvider) }
+
+func testSensitiveValuesReachTheProvider(t *testing.T, program string) {
+	p, _ := start(t, program)
 	made := create(t, p, declare("a", cty.NumberIntVal(1).Mark("sensitive")))
 	if !made.Value.GetAttr("size").RawEquals(cty.NumberIntVal(1)) {
 		t.Errorf("got %#v", made.Value)
