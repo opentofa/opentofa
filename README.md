@@ -871,7 +871,9 @@ resource "file" "site" {
 - A [data source](#data-sources) can have both. It is not read before its `precondition` is true.
 - An `output` can have `precondition` blocks, without `lifecycle`. The value is not saved when one is false.
 
-`lifecycle` has no other setting.
+`lifecycle` has no other setting. What `action_trigger` does in Terraform is in the
+[`action` blocks](#actions): `triggered_by` for what follows a creation or a change, and `on_delete` for
+what follows a removal. An action has no condition of its own.
 
 ## Existing machines
 
