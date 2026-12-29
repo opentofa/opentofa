@@ -540,19 +540,6 @@ output "messages" {
   `module.motd["web1"].file.motd`. A resource that moves into a module, or out of
   one, keeps what it manages: only the state changes.
 
-`examples/modules/nginx/` is a complete one: it installs nginx on a machine of
-the Debian or Red Hat family, serves a page and reloads the server when the
-site changes. `lab/config/` uses it.
-
-| Variable | Meaning |
-| --- | --- |
-| `host` | machine to serve the site from |
-| `page` | page of the site, in HTML |
-| `name` | name of the site, unique on the machine, `"site"` by default |
-| `port` | port to listen on, `8080` by default |
-
-Its output `url` is the address of the site.
-
 ## Tests of a configuration
 
 `tofa test` checks what a configuration or a module gives for some
@@ -603,6 +590,26 @@ run "wrong_text" {
 - `expect_error` is a part of the error that the configuration must have. Such
   a test has no `assert`.
 - The command exits with 1 when a test fails, or when there is none.
+
+## Example modules
+
+These modules can be used as they are or copied. They refuse a wrong value before
+a machine is reached, and have tests.
+
+### Site served by nginx
+
+`examples/modules/nginx/` installs nginx on a machine of the Debian or Red Hat
+family, serves a page and reloads the server when the site changes.
+`lab/config/` uses it.
+
+| Variable | Meaning |
+| --- | --- |
+| `host` | machine to serve the site from |
+| `page` | page of the site, in HTML |
+| `name` | name of the site, unique on the machine, `"site"` by default |
+| `port` | port to listen on, `8080` by default |
+
+Its output `url` is the address of the site.
 
 ## Actions
 
