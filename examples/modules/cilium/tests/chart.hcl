@@ -28,3 +28,37 @@ run "default" {
     error_message = "The Gateway API must not be installed, unless asked."
   }
 }
+
+run "gateway_api" {
+  variables {
+    values      = { gatewayAPI = { enabled = true } }
+    gateway_api = { release = "v1.6.3", sha256 = "356c2b8e286a964dc20995435659ad1095386329974793af10bbfe3eff977fe5" }
+  }
+  assert {
+    condition = file.values.content == "{\"gatewayAPI\":{\"enabled\":true}}\n"
+  }
+  assert {
+    condition = strcontains(command.gateway_api[0].create, download.gateway_api[0].path)
+  }
+}
+
+run "wrong_sum" {
+  variables {
+    sha256 = "f703"
+  }
+  expect_error = "has 64 digits"
+}
+
+run "gateway_api_without_sum" {
+  variables {
+    gateway_api = { release = "v1.6.3" }
+  }
+  expect_error = "\"sha256\" is required"
+}
+
+run "wrong_release" {
+  variables {
+    release = "v1.20.6"
+  }
+  expect_error = "A release looks like 1.2.3."
+}
