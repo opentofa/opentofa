@@ -829,6 +829,42 @@ Its output `release` is the one that a cluster without Cilium gets. A Cilium tha
 is there is left as it is: something else, such as Flux, can upgrade it, with the
 same values. The removal of the module leaves it in the cluster.
 
+### Cluster that follows a Git repository
+
+`examples/modules/flux/` installs Flux in a cluster that does not have it, and
+makes it apply a directory of a public repository. Flux refuses the commits that
+none of the given keys signed.
+
+```hcl
+module "flux" {
+  source     = "./modules/flux"
+  host       = host.web
+  kubectl    = module.k3s.kubectl
+  depends_on = [module.cilium]
+  repository = {
+    url         = "https://github.com/example/cluster"
+    path        = "clusters/one"
+    public_keys = [file("signer.asc")]
+  }
+}
+```
+
+| Variable | Meaning |
+| --- | --- |
+| `host` | machine of the cluster |
+| `kubectl` | command that acts on the cluster, from the machine |
+| `release` | release of Flux to install |
+| `sha256` | sum of the `install.yaml` file of this release |
+| `patches` | Kustomize patches to apply to this file, none by default |
+| `repository` | `url`, `path`, `public_keys`, and `branch` (`"main"` by default) or `tag`; none by default |
+
+- `public_keys = []` accepts commits that are not signed.
+- A Flux that is there is left as it is: it can upgrade itself. When it does not
+  work any more, `tofa run module.flux.action.command.repair` installs the
+  given release again.
+- What it follows is compared with the cluster at each plan. The removal of the
+  module leaves Flux and what it applied in the cluster.
+
 ## Actions
 
 An action is an operation, not a state: it is done once the resources of its
