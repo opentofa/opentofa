@@ -4,6 +4,7 @@
 package config
 
 import (
+	"encoding/base64"
 	"fmt"
 	"maps"
 	"os"
@@ -24,32 +25,33 @@ import (
 // relative to the directory of the configuration.
 func functions(dir string) map[string]function.Function {
 	all := map[string]function.Function{
-		"file":        readFile(dir),
-		"alltrue":     allTrue,
-		"can":         tryfunc.CanFunc,
-		"concat":      stdlib.ConcatFunc,
-		"contains":    stdlib.ContainsFunc,
-		"format":      stdlib.FormatFunc,
-		"join":        stdlib.JoinFunc,
-		"jsonencode":  stdlib.JSONEncodeFunc,
-		"keys":        stdlib.KeysFunc,
-		"length":      length,
-		"lookup":      stdlib.LookupFunc,
-		"lower":       stdlib.LowerFunc,
-		"merge":       stdlib.MergeFunc,
-		"range":       stdlib.RangeFunc,
-		"regex":       stdlib.RegexFunc,
-		"replace":     stdlib.ReplaceFunc,
-		"split":       stdlib.SplitFunc,
-		"strcontains": contains,
-		"tolist":      stdlib.MakeToFunc(cty.List(cty.DynamicPseudoType)),
-		"tomap":       stdlib.MakeToFunc(cty.Map(cty.DynamicPseudoType)),
-		"tonumber":    stdlib.MakeToFunc(cty.Number),
-		"toset":       stdlib.MakeToFunc(cty.Set(cty.DynamicPseudoType)),
-		"tostring":    stdlib.MakeToFunc(cty.String),
-		"trimspace":   stdlib.TrimSpaceFunc,
-		"upper":       stdlib.UpperFunc,
-		"values":      stdlib.ValuesFunc,
+		"file":         readFile(dir),
+		"alltrue":      allTrue,
+		"base64encode": base64Encode,
+		"can":          tryfunc.CanFunc,
+		"concat":       stdlib.ConcatFunc,
+		"contains":     stdlib.ContainsFunc,
+		"format":       stdlib.FormatFunc,
+		"join":         stdlib.JoinFunc,
+		"jsonencode":   stdlib.JSONEncodeFunc,
+		"keys":         stdlib.KeysFunc,
+		"length":       length,
+		"lookup":       stdlib.LookupFunc,
+		"lower":        stdlib.LowerFunc,
+		"merge":        stdlib.MergeFunc,
+		"range":        stdlib.RangeFunc,
+		"regex":        stdlib.RegexFunc,
+		"replace":      stdlib.ReplaceFunc,
+		"split":        stdlib.SplitFunc,
+		"strcontains":  contains,
+		"tolist":       stdlib.MakeToFunc(cty.List(cty.DynamicPseudoType)),
+		"tomap":        stdlib.MakeToFunc(cty.Map(cty.DynamicPseudoType)),
+		"tonumber":     stdlib.MakeToFunc(cty.Number),
+		"toset":        stdlib.MakeToFunc(cty.Set(cty.DynamicPseudoType)),
+		"tostring":     stdlib.MakeToFunc(cty.String),
+		"trimspace":    stdlib.TrimSpaceFunc,
+		"upper":        stdlib.UpperFunc,
+		"values":       stdlib.ValuesFunc,
 	}
 	// A template cannot read another one.
 	all["templatefile"] = templateFile(dir, maps.Clone(all))
@@ -72,6 +74,15 @@ var allTrue = function.New(&function.Spec{
 			}
 		}
 		return cty.True, nil
+	},
+})
+
+// base64Encode encodes a text in base64.
+var base64Encode = function.New(&function.Spec{
+	Params: []function.Parameter{{Name: "text", Type: cty.String}},
+	Type:   function.StaticReturnType(cty.String),
+	Impl: func(args []cty.Value, _ cty.Type) (cty.Value, error) {
+		return cty.StringVal(base64.StdEncoding.EncodeToString([]byte(args[0].AsString()))), nil
 	},
 })
 
