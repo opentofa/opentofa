@@ -39,14 +39,19 @@ func validate(args []string, stdout, stderr io.Writer) int {
 		}
 		configuration, code := validateOne(from, stdout, stderr)
 		if from.unit != nil && code == ExitOK {
-			given := map[string]config.RemoteOutput{}
-			for output, declared := range configuration.Outputs {
-				given[output] = config.RemoteOutput{Value: cty.UnknownVal(declared.Value.Type()), Sensitive: declared.Sensitive}
-			}
-			outputs[from.unit.Name] = given
+			outputs[from.unit.Name] = unknownOutputs(configuration)
 		}
 		return code
 	})
+}
+
+// unknownOutputs returns the outputs of a configuration without their values.
+func unknownOutputs(configuration *config.Config) map[string]config.RemoteOutput {
+	given := map[string]config.RemoteOutput{}
+	for output, declared := range configuration.Outputs {
+		given[output] = config.RemoteOutput{Value: cty.UnknownVal(declared.Value.Type()), Sensitive: declared.Sensitive}
+	}
+	return given
 }
 
 func validateOne(from source, stdout, stderr io.Writer) (*config.Config, int) {
