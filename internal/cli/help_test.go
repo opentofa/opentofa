@@ -49,6 +49,23 @@ func TestHelpTellsEveryOption(t *testing.T) {
 	}
 }
 
+func TestHelpTellsEveryGlobalOption(t *testing.T) {
+	defer func() { whenParsed = nil }()
+	parsed, told := []string{"help"}, []string{}
+	whenParsed = func(flags *flagSet) {
+		parsed = append(parsed, flags.names()...)
+	}
+	run(t, ExitOK, "", "-help")
+	for _, option := range globalOptions() {
+		told = append(told, option.name)
+	}
+	slices.Sort(parsed)
+	slices.Sort(told)
+	if !slices.Equal(parsed, told) {
+		t.Errorf("tofa has the options %q, and its help tells %q", parsed, told)
+	}
+}
+
 func TestCommandsAreDescribed(t *testing.T) {
 	seen := map[string]bool{}
 	for _, one := range allCommands() {

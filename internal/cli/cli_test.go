@@ -6,6 +6,8 @@ package cli
 import (
 	"bytes"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -58,4 +60,23 @@ func TestRunReportsFailedWrite(t *testing.T) {
 func helpOf(name string) string {
 	found, _ := findIn(commands(), strings.Fields(name))
 	return found.help()
+}
+
+func TestChdir(t *testing.T) {
+	dir, path := managed(t)
+	parent := filepath.Dir(dir)
+	t.Chdir(parent)
+	run(t, ExitOK, "", "-chdir", filepath.Base(dir), "apply", "-auto-approve")
+	wantText(t, path, "hello\n")
+	if _, err := os.Stat(filepath.Join(dir, ".tofa")); err != nil {
+		t.Errorf("got %v, want the state next to the configuration", err)
+	}
+
+	// The argument starts from the directory of the option.
+	t.Chdir(filepath.Dir(parent))
+	stdout, _ := run(t, ExitOK, "", "-chdir="+filepath.Base(parent), "fmt", filepath.Base(dir))
+	wantContains(t, stdout, filepath.Join(filepath.Base(dir), "main.hcl"))
+
+	_, stderr := run(t, ExitError, "", "-chdir", filepath.Join(dir, "absent"), "plan")
+	wantContains(t, stderr, "absent: no such file")
 }
