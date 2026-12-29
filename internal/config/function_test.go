@@ -121,6 +121,9 @@ func TestFunctions(t *testing.T) {
 		{"coalesce no list", "coalescelist()", "", "at least one argument"},
 		{"coalesce a set", "coalescelist(toset([\"a\"]))", "", "must be lists or tuples"},
 		{"first in a template", "templatefile(\"first.tpl\", { v = {} })", "none a b", ""},
+		{"nonsensitive", "nonsensitive(\"a\")", "a", ""},
+		{"nonsensitive null", "tostring(nonsensitive(null) == null)", "true", ""},
+		{"shown in a template", "templatefile(\"shown.tpl\", { t = \"a\" })", "a", ""},
 		{"unknown", "nope()", "", "no function named"},
 	}
 	for _, tt := range tests {
@@ -133,6 +136,7 @@ func TestFunctions(t *testing.T) {
 				os.WriteFile(filepath.Join(dir, "lists.tpl"), []byte(`${join("", distinct(compact(flatten([l, l, ""]))))} ${element(l, 2)} ${one(slice(l, 1, 2))}`), 0o600),
 				os.WriteFile(filepath.Join(dir, "start.tpl"), []byte(`${startswith(t, "a")}`), 0o600),
 				os.WriteFile(filepath.Join(dir, "first.tpl"), []byte(`${try(v.none, "none")} ${coalesce("", "a")} ${coalescelist([], ["b"])[0]}`), 0o600),
+				os.WriteFile(filepath.Join(dir, "shown.tpl"), []byte(`${nonsensitive(t)}`), 0o600),
 				os.WriteFile(filepath.Join(dir, "nested.tpl"), []byte("${templatefile(\"motd\", {})}"), 0o600),
 				os.WriteFile(filepath.Join(dir, "binary"), []byte{0xff}, 0o600),
 				os.WriteFile(filepath.Join(dir, "main.hcl"), []byte("locals { x = "+tt.expr+" }\n"), 0o600)); err != nil {
@@ -289,6 +293,14 @@ variable "later_secret_any" { sensitive = true }
 		{"coalescelist([], var.later_list)", cty.DynamicVal, false},
 		{"coalescelist([], var.later_secrets)", cty.DynamicVal, true},
 		{"coalescelist([\"a\"], var.later_list)", cty.TupleVal([]cty.Value{cty.StringVal("a")}), false},
+		{"nonsensitive(var.secret)", cty.StringVal("hunter2"), false},
+		{"nonsensitive(\"${var.secret}!\")", cty.StringVal("hunter2!"), false},
+		{"nonsensitive(var.later_secret)", cty.UnknownVal(cty.String), false},
+		{"nonsensitive(var.later_secret_any)", cty.DynamicVal, false},
+		{"nonsensitive(var.later)", cty.UnknownVal(cty.String), false},
+		{"nonsensitive([var.secret])", cty.TupleVal([]cty.Value{cty.StringVal("hunter2")}), true},
+		{"nonsensitive([var.secret][0])", cty.StringVal("hunter2"), false},
+		{"try(nonsensitive(var.later_secret), \"a\")", cty.DynamicVal, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.expr, func(t *testing.T) {
@@ -315,10 +327,21 @@ func TestFunctionErrorsHideSensitiveValues(t *testing.T) {
 		"compact(var.secret)", "distinct(var.secret)", "element(var.secret, 0)", "element([\"a\"], var.secret)", "flatten(var.secret)", "one(var.secret)", "one([var.secret, var.secret])", "slice(var.secret, 0, 1)", "slice([\"a\"], 0, var.secret)",
 		"startswith([var.secret], \"a\")",
 		"try(var.secret.none, var.secret + 1)", "coalesce({}, var.secret)", "coalescelist(var.secret)",
+		"nonsensitive(var.secret, 1)",
 	} {
 		_, diags := load(t, map[string]string{"main.hcl": "variable \"secret\" {\n  default = \"hunter2\"\n  sensitive = true\n}\nlocals { x = " + expr + " }\n"})
 		if !diags.HasErrors() || strings.Contains(diags.Error(), "hunter2") {
 			t.Errorf("%s: got %v, want an error without the value", expr, diags)
 		}
+	}
+}
+
+// TestMarksOfNonsensitive checks that only the mark of what is sensitive is
+// removed.
+func TestMarksOfNonsensitive(t *testing.T) {
+	const other = mark("other")
+	got, err := nonsensitive.Call([]cty.Value{cty.True.WithMarks(cty.NewValueMarks(sensitive, other))})
+	if err != nil || !got.RawEquals(cty.True.Mark(other)) {
+		t.Errorf("got %#v and %v, want the other mark", got, err)
 	}
 }
