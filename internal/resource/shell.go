@@ -47,9 +47,24 @@ func (Shell) Object(arguments map[string]string) *Object {
 	return &Object{Attributes: map[string]string{"unless": test}, Options: copySet(arguments, map[string]string{}, "create", "delete")}
 }
 
-// Read returns the command when it is already done, nil otherwise.
+// unanswered is the exit code of a command that cannot tell whether something is
+// done: the one of a temporary failure in sysexits.h.
+const unanswered = 75
+
+// Unanswered reports that the machine cannot tell for now whether an object is
+// there.
+type Unanswered struct{ Reason string }
+
+func (u *Unanswered) Error() string { return "cannot tell whether it is done: " + u.Reason }
+
+// Read returns the command when it is already done, nil otherwise. The error is
+// an *Unanswered when the machine cannot tell.
 func (Shell) Read(root, test string) (*Object, error) {
 	if err := succeeds(root, test); err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && (exit.ExitCode() == unanswered || !exit.Exited()) {
+			return nil, &Unanswered{err.Error()}
+		}
 		return nil, notRun(err)
 	}
 	return &Object{Attributes: map[string]string{"unless": test}}, nil
@@ -61,7 +76,7 @@ func succeeds(root, command string) error {
 	defer cancel()
 	_, err := outputContext(ctx, root, "sh", "-c", command)
 	if ctx.Err() != nil {
-		return fmt.Errorf("the command lasted more than %s: %s", testTimeout, command)
+		return &Unanswered{fmt.Sprintf("the command lasted more than %s: %s", testTimeout, command)}
 	}
 	return err
 }

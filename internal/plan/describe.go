@@ -30,6 +30,8 @@ type changeDescription struct {
 	Action  Action `json:"action"`
 	Former  string `json:"former,omitempty"`
 	Drifted bool   `json:"drifted"`
+	// Unanswered tells that the apply has to look whether it is done.
+	Unanswered bool `json:"unanswered,omitempty"`
 	// TriggeredBy holds the changes that trigger an action.
 	TriggeredBy []string           `json:"triggered_by,omitempty"`
 	Before      *objectDescription `json:"before"`
@@ -57,10 +59,10 @@ type outputDescription struct {
 func (p *Plan) describe(madeAt time.Time) ([]byte, error) {
 	shown := description{Format: savedFormat, MadeAt: madeAt, Changes: []changeDescription{}, Outputs: map[string]outputDescription{}}
 	for _, change := range p.Changes {
-		if change.Action == None {
+		if change.Action == None && change.unanswered == nil {
 			continue
 		}
-		one := changeDescription{Address: change.Address, Host: change.Host, Action: change.Action, Former: change.Former, Drifted: change.Drifted, TriggeredBy: change.causes}
+		one := changeDescription{Address: change.Address, Host: change.Host, Action: change.Action, Former: change.Former, Drifted: change.Drifted, Unanswered: change.unanswered != nil, TriggeredBy: change.causes}
 		var err error
 		if one.Before, one.After, err = change.describe(); err != nil {
 			return nil, err

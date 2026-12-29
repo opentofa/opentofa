@@ -26,7 +26,7 @@ const maxDiff = 256 * 1024
 func (p *Plan) Show(w io.Writer) error {
 	var text strings.Builder
 	for _, change := range p.Changes {
-		if change.Action != None {
+		if change.Action != None || change.unanswered != nil {
 			change.show(&text)
 		}
 	}
@@ -63,7 +63,14 @@ func (c *Change) show(text *strings.Builder) {
 		c.showObject(text)
 		return
 	}
-	fmt.Fprintf(text, "%s on %s: %s\n", c.Address, c.Host, c.Action)
+	action := string(c.Action)
+	if c.unanswered != nil && c.Action == None {
+		action = "to check"
+	}
+	fmt.Fprintf(text, "%s on %s: %s\n", c.Address, c.Host, action)
+	if c.unanswered != nil {
+		fmt.Fprintf(text, "  %s\n  the apply looks again, and only does it if it is not done\n", printable(c.unanswered.Error()))
+	}
 	if c.Former != "" {
 		fmt.Fprintf(text, "  was %s\n", c.Former)
 	}

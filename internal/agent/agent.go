@@ -64,6 +64,9 @@ type Response struct {
 	// or a prune, it only tells what came with the object or what is left.
 	Object *resource.Object `json:"object,omitempty"`
 	Error  string           `json:"error,omitempty"`
+	// Unanswered is the reason why the machine cannot tell whether the object
+	// is there.
+	Unanswered string `json:"unanswered,omitempty"`
 }
 
 // hello is the first message of an agent.
@@ -180,6 +183,10 @@ func (s *Server) Serve(in io.Reader, out io.Writer) error {
 		response := Response{Object: object}
 		if err != nil {
 			response.Error = err.Error()
+			var unanswered *resource.Unanswered
+			if errors.As(err, &unanswered) {
+				response.Unanswered = unanswered.Reason
+			}
 		}
 		if err := responses.Encode(response); err != nil {
 			return err

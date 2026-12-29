@@ -102,6 +102,9 @@ func (c *Client) Do(request Request) (*resource.Object, error) {
 		}
 		return nil, fmt.Errorf("the agent stopped: %w", err)
 	}
+	if response.Unanswered != "" {
+		return nil, &resource.Unanswered{Reason: response.Unanswered}
+	}
 	if response.Error != "" {
 		return nil, errors.New(response.Error)
 	}

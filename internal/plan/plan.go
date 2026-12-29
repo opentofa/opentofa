@@ -87,6 +87,9 @@ type Change struct {
 	// optionsChanged tells that the object will be written or deleted another way.
 	optionsChanged bool
 	undo           []agent.Request
+	// unanswered tells why the machine cannot tell yet whether the object is
+	// there, nil when it can: the apply reads it again.
+	unanswered *resource.Unanswered
 	// unprotected tells that nothing can be undone for an action that asks for
 	// it.
 	unprotected bool
@@ -232,6 +235,9 @@ func New(configuration *config.Config, store *state.Store, connect Connect) (_ *
 		diags = append(diags, failure("Cannot plan the actions", err, nil))
 		return nil, diags
 	}
+	for _, change := range plan.unexplained() {
+		diags = append(diags, failure("Cannot read "+change.Address, change.unanswered, configuration.Resources[change.Address].Range.Ptr()))
+	}
 	return plan, diags
 }
 
@@ -308,7 +314,7 @@ func (p *Plan) compare(configuration *config.Config, t target, claimed map[strin
 		change.brought = r.Brought
 	}
 	actual, err := at.read(key, change.brought)
-	if err != nil {
+	if err != nil && !errors.As(err, &change.unanswered) {
 		return nil, err
 	}
 	change.Actual = actual
@@ -345,6 +351,13 @@ func (p *Plan) compare(configuration *config.Config, t target, claimed map[strin
 		}
 		return change, p.drift(change, change.Previous)
 	}
+	if change.unanswered != nil {
+		change.Action = None
+		if change.Former != "" {
+			change.Action = Rename
+		}
+		return change, nil
+	}
 	switch {
 	case actual == nil:
 		change.Action = Create
@@ -373,6 +386,26 @@ func (p *Plan) compare(configuration *config.Config, t target, claimed map[strin
 		change.Action = Rename
 	}
 	return change, nil
+}
+
+// unexplained returns the changes whose machine cannot tell whether their
+// object is there, although nothing that they depend on changes.
+func (p *Plan) unexplained() []*Change {
+	var list []*Change
+	changing := make([]bool, len(p.Changes))
+	for i, change := range p.Changes {
+		for j, other := range p.Changes[:i] {
+			changing[i] = changing[i] || changing[j] && change.follows(other)
+		}
+		if change.unanswered != nil && !changing[i] {
+			list = append(list, change)
+		}
+		switch change.Action {
+		case Create, Update, Replace, Delete:
+			changing[i] = changing[i] || change.unanswered == nil
+		}
+	}
+	return list
 }
 
 // formerOwner returns the resource of the state, under any other address, that

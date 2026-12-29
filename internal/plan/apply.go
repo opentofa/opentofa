@@ -64,7 +64,7 @@ func (p *Plan) Apply(done func(*Change)) error {
 		slots <- struct{}{}
 		defer func() { <-slots }()
 		change := p.Changes[i]
-		if err := p.apply(change, touched[i], done); err != nil {
+		if err := p.apply(change, touched[i] || change.unanswered != nil, done); err != nil {
 			errs[i] = fmt.Errorf("%s: %w", change.Address, err)
 			stopped[i] = true
 		}
@@ -236,6 +236,9 @@ func (c *Change) run(machines *machines, expected bool) (*resource.Object, error
 	}
 	if !expected && !current.Equal(c.Actual) {
 		return nil, changed(key)
+	}
+	if c.unanswered != nil && c.Recorded == nil {
+		c.foreign = current != nil
 	}
 	if c.Previous == nil && (current.Satisfies(c.Desired) || c.createOnly && current != nil) {
 		return current, nil

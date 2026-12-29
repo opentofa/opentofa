@@ -106,6 +106,9 @@ func (p *Plan) settle(change *Change, expected bool) error {
 	if err != nil {
 		return err
 	}
+	if now.unanswered != nil {
+		return now.unanswered
+	}
 	switch {
 	case change.deferred.placed:
 		if !expected && !now.Actual.Equal(change.Actual) {

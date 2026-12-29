@@ -210,7 +210,7 @@ func (c *Change) sum() (string, error) {
 		Actual, Previous, Desired                        *resource.Object
 		Privileged, Drifted, Foreign, Sensitive          bool
 		CreateOnly, OptionsChanged, Pending, Unprotected bool
-		Deferred, Placed                                 bool
+		Deferred, Placed, Unanswered                     bool
 		Rollback                                         int
 		Causes, DependsOn, Triggers                      []string
 		Values                                           map[string][]byte
@@ -221,7 +221,8 @@ func (c *Change) sum() (string, error) {
 		Privileged: c.at.privileged, Drifted: c.Drifted, Foreign: c.foreign, Sensitive: c.sensitive,
 		CreateOnly: c.createOnly, OptionsChanged: c.optionsChanged, Pending: c.pending, Unprotected: c.unprotected,
 		Deferred: c.deferred != nil, Placed: c.deferred != nil && c.deferred.placed, Rollback: c.rollback,
-		Causes: c.causes, DependsOn: c.dependsOn,
+		Unanswered: c.unanswered != nil,
+		Causes:     c.causes, DependsOn: c.dependsOn,
 	}
 	if c.operation != nil {
 		covered.Triggers = c.operation.Triggers
