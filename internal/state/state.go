@@ -14,6 +14,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/opentofa/opentofa/internal/agent"
 )
 
 // Directory is the name of the directory of the state, next to the
@@ -43,8 +45,18 @@ type State struct {
 	Resources map[string]*Resource `json:"resources"`
 	// Pending holds the actions that were triggered and are not done yet.
 	Pending map[string]bool `json:"pending,omitempty"`
+	// Undo holds, by action that can be undone, what undoes the changes made
+	// since it was last done, the oldest first.
+	Undo map[string][]Undo `json:"undo,omitempty"`
 	// Outputs holds the outputs of the last apply by name.
 	Outputs map[string]*Output `json:"outputs,omitempty"`
+}
+
+// Undo is what puts a machine back as it was before a change.
+type Undo struct {
+	// Machine is the endpoint of the machine.
+	Machine  string          `json:"machine"`
+	Requests []agent.Request `json:"requests"`
 }
 
 // Output is a value that the configuration gives.
