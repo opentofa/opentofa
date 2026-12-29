@@ -21,6 +21,7 @@ tofa plan                         # show the changes to make
 tofa apply                        # show the changes, then make them once confirmed
 tofa apply -auto-approve          # make them without asking
 tofa plan -out=FILE               # save the plan
+tofa plan -json                   # show the changes to another program
 tofa show FILE                    # show a saved plan
 tofa apply FILE                   # make its changes, without asking
 tofa destroy                      # remove all that is managed, once confirmed
@@ -1308,8 +1309,10 @@ These rules are the same for what this section describes:
 
 ### JSON of a plan
 
-`tofa show -json FILE` writes a [saved plan](#saved-plan). It needs its key, but no
-machine.
+`tofa plan -json` writes the plan instead of showing it, and `tofa show -json
+FILE` writes a [saved plan](#saved-plan), which needs its key, but no machine. With
+`-out` too, `plan` saves the same plan. Of a stack, `plan -json` needs `-unit`.
+When `plan` fails, nothing is on the standard output.
 
 ```bash
 # What would be deleted, or deleted and made again?
