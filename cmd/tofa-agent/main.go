@@ -17,10 +17,16 @@ import (
 func main() {
 	root := flag.String("root", "/", "directory the resources are under")
 	guard := flag.String("guard", "", "directory of the change to undo without a confirmation")
+	restarted := flag.Bool("restarted", false, "the machine restarted before the confirmation")
 	flag.Parse()
 
 	if *guard != "" {
-		if err := agent.Guard(*guard); err != nil {
+		wait := agent.Guard
+		if *restarted {
+			wait = agent.Restarted
+		}
+		if err := wait(*guard); err != nil {
+			fmt.Fprintf(os.Stderr, "tofa-agent: %s\n", err)
 			os.Exit(1)
 		}
 		return
