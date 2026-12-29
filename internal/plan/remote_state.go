@@ -53,18 +53,27 @@ func (e *Engine) RemoteOutputs(source *config.RemoteState) (map[string]config.Re
 	if err != nil {
 		return nil, false, err
 	}
+	outputs, err := OutputValues(saved)
+	if err != nil {
+		return nil, false, err
+	}
+	e.remote.known[place], e.remote.saved[place] = outputs, saved
+	return outputs, true, nil
+}
+
+// OutputValues returns the outputs of a state as values.
+func OutputValues(saved map[string]*state.Output) (map[string]config.RemoteOutput, error) {
 	outputs := map[string]config.RemoteOutput{}
 	for name, output := range saved {
 		ty, err := ctyjson.UnmarshalType(output.Type)
 		if err != nil {
-			return nil, false, fmt.Errorf("output %s: %w", name, err)
+			return nil, fmt.Errorf("output %s: %w", name, err)
 		}
 		value, err := ctyjson.Unmarshal(output.Value, ty)
 		if err != nil {
-			return nil, false, fmt.Errorf("output %s: %w", name, err)
+			return nil, fmt.Errorf("output %s: %w", name, err)
 		}
 		outputs[name] = config.RemoteOutput{Value: value, Sensitive: output.Sensitive}
 	}
-	e.remote.known[place], e.remote.saved[place] = outputs, saved
-	return outputs, true, nil
+	return outputs, nil
 }
