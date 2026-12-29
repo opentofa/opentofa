@@ -693,6 +693,8 @@ To see what the next apply will change, run tofa plan.
   types and does not import them.
 - An ID can be a secret, such as a password. `tofa` does not show the one that it is
   given, but the shell may keep it in its history.
+- A provider that uses a [tunnel](#tunnels) finds the object through it. The command
+  then takes `-ssh-config`, as `apply` does.
 - What is on a machine needs no import: `apply` manages what is already there.
 
 ### Data sources
