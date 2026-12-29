@@ -75,6 +75,7 @@ resource "file" "motd" {
 | `output "NAME"` | `value`, optionally `description` and `sensitive` | |
 | `module "NAME"` | `source`, optionally `depends_on`, and the variables of the module | `module.NAME` |
 | `remote_state "NAME"` | `source` or a `state` block: see [Outputs of another configuration](#outputs-of-another-configuration) | `remote_state.NAME` |
+| `tunnel "NAME"` | `host`, `address`: see [Tunnels](#tunnels) | `tunnel.NAME`, in a `provider` block only |
 | `state "s3"` | `bucket`, `path`, `region`, optionally `endpoint`: see [State in a bucket](#state-in-a-bucket) | |
 
 `-var` gives a variable a value that replaces its default, for `validate`,
@@ -720,6 +721,61 @@ resource "file" "license" {
   those of a provider: a data source cannot wait for a change on a machine.
 - `validate` and `test` do not read it: its value is not known there.
 - `destroy` and `run` go on, with a warning, when it can no longer be read.
+
+### Tunnels
+
+A provider runs on this computer, and some of the APIs that it manages can only be
+reached from their machine, such as the one of a k3s cluster. A tunnel leads to
+them through the SSH connection of a host:
+
+```hcl
+tunnel "k3s" {
+  host    = host.server
+  address = "127.0.0.1:6443"
+}
+
+provider "kubernetes" {
+  config_path = "~/.config/app/k3s.yaml"
+  host        = "https://${tunnel.k3s.address}"
+}
+
+provider "helm" {
+  kubernetes = {
+    config_path = "~/.config/app/k3s.yaml"
+    host        = "https://${tunnel.k3s.address}"
+  }
+}
+```
+
+- `address` is a name or an IP address and a port, as the host sees them.
+- `tunnel.NAME.host` is `127.0.0.1`, `tunnel.NAME.port` a free port that is another
+  one at each run, and `tunnel.NAME.address` both, as `127.0.0.1:PORT`. Only a
+  `provider` block can use them, directly: elsewhere they would be a change each
+  time. For the same reason, they are neither in the state nor in what a saved plan
+  compares.
+- `ssh` reaches the host with the same options and the same checks as for the
+  [resources of the host](#hosts), when a provider first connects to the tunnel. The
+  connection serves all the providers that use the tunnel, and is closed at the end
+  of the command, also after an error or an interruption.
+- The port only listens on `127.0.0.1`, but any program of this computer can connect
+  to it during the command. The API still asks for its credentials.
+- When a provider fails, the error also tells what the tunnel met: a host that
+  cannot be reached, an SSH server that refuses (`AllowTcpForwarding no`), or nothing
+  that listens at the address. A connection that is lost is not opened again.
+- For a host whose connection is `"local"`, there is no tunnel: the values are those
+  of `address`.
+- `validate` and `test` open none: the values are not known there.
+- Only the configuration that is applied has tunnels, not the modules.
+
+The certificate of the API must be valid for `127.0.0.1`, as the one of k3s is, or
+the provider needs the name to expect, such as `tls_server_name`.
+
+`tofa` does not fetch the credentials of the API. In this example, the kubeconfig
+of k3s, `/etc/rancher/k3s/k3s.yaml` on the machine, was copied to this computer,
+where only its user can read it: it gives all the rights on the cluster. The same
+credentials can also be given to the providers by sensitive variables. As they only
+exist once the cluster runs, install it with a former `apply`, or in another unit of
+a [stack](#stacks).
 
 ### Installation of the providers
 
