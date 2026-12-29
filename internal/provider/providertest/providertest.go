@@ -7,10 +7,12 @@
 package providertest
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -30,6 +32,9 @@ import (
 
 // versionKey is the variable that chooses the version of the protocol.
 const versionKey = "PROVIDERTEST_PROTOCOL"
+
+// nameKey is the variable that gives another name to the provider.
+const nameKey = "PROVIDERTEST_NAME"
 
 // Main runs the tests, or the provider when the test program was started as
 // one. A package that uses the provider calls it in its TestMain.
@@ -79,8 +84,21 @@ func Link(t *testing.T, dir string) {
 // start a program while this one is written, which Linux then refuses to run.
 func Link6(t *testing.T, dir string) string {
 	t.Helper()
-	path := filepath.Join(dir, "terraform-provider-test")
-	text := "#!/bin/sh\n" + versionKey + "=6 exec '" + Program(t) + "'\n"
+	return script(t, dir, "test", versionKey+"=6")
+}
+
+// LinkAs puts the provider in a directory with another name, which its types then
+// start with. A test that calls it is not parallel either.
+func LinkAs(t *testing.T, dir, name string) {
+	t.Helper()
+	script(t, dir, name, nameKey+"="+name)
+}
+
+// script writes a program that starts the provider with a variable.
+func script(t *testing.T, dir, name, variable string) string {
+	t.Helper()
+	path := filepath.Join(dir, "terraform-provider-"+name)
+	text := "#!/bin/sh\n" + variable + " exec '" + Program(t) + "'\n"
 	if err := os.WriteFile(path, []byte(text), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +131,7 @@ func (service) GRPCClient(context.Context, *plugin.GRPCBroker, *grpc.ClientConn)
 // object that has a name. Its name cannot change, its size can. Its
 // id, its secret and the labels of its rules are computed.
 var (
-	configType = cty.Object(map[string]cty.Type{"dir": cty.String})
+	configType = cty.Object(map[string]cty.Type{"dir": cty.String, "api": cty.String})
 	ruleType   = cty.Object(map[string]cty.Type{"port": cty.Number, "label": cty.String})
 	thingType  = cty.Object(map[string]cty.Type{
 		"name": cty.String, "size": cty.Number, "id": cty.String, "secret": cty.String, "rule": cty.List(ruleType),
@@ -121,10 +139,10 @@ var (
 	dataType = cty.Object(map[string]cty.Type{"name": cty.String, "size": cty.Number, "id": cty.String, "secret": cty.String})
 )
 
-const (
-	typeName = "test_thing"
-	version  = 1
-)
+const version = 1
+
+// typeName starts with the name of the provider.
+var typeName = cmp.Or(os.Getenv(nameKey), "test") + "_thing"
 
 func attribute(name string, ty cty.Type, set func(*tfplugin5.Schema_Attribute)) *tfplugin5.Schema_Attribute {
 	text, err := ctyjson.MarshalType(ty)
@@ -143,11 +161,14 @@ func computed(a *tfplugin5.Schema_Attribute) { a.Computed = true }
 type server struct {
 	tfplugin5.UnimplementedProviderServer
 	dir string
+	// api is an address that must answer before an object is read or changed,
+	// empty for none.
+	api string
 }
 
 func (*server) GetSchema(context.Context, *tfplugin5.GetProviderSchema_Request) (*tfplugin5.GetProviderSchema_Response, error) {
 	return &tfplugin5.GetProviderSchema_Response{
-		Provider: &tfplugin5.Schema{Block: &tfplugin5.Schema_Block{Attributes: []*tfplugin5.Schema_Attribute{attribute("dir", cty.String, required)}}},
+		Provider: &tfplugin5.Schema{Block: &tfplugin5.Schema_Block{Attributes: []*tfplugin5.Schema_Attribute{attribute("dir", cty.String, required), attribute("api", cty.String, optional)}}},
 		ResourceSchemas: map[string]*tfplugin5.Schema{typeName: {
 			Version: version,
 			Block: &tfplugin5.Schema_Block{
@@ -197,6 +218,9 @@ func (s *server) ReadDataSource(_ context.Context, r *tfplugin5.ReadDataSource_R
 	if err != nil {
 		return nil, err
 	}
+	if err := s.ask(); err != nil {
+		return &tfplugin5.ReadDataSource_Response{Diagnostics: problem("No answer", err.Error(), "name")}, nil
+	}
 	data, err := os.ReadFile(Path(s.dir, declared.GetAttr("name").AsString()))
 	if errors.Is(err, fs.ErrNotExist) {
 		return &tfplugin5.ReadDataSource_Response{Diagnostics: problem("No such object", "No object has this name.", "name")}, nil
@@ -223,10 +247,25 @@ func (s *server) Configure(_ context.Context, r *tfplugin5.Configure_Request) (*
 		return nil, err
 	}
 	s.dir = config.GetAttr("dir").AsString()
+	if api := config.GetAttr("api"); !api.IsNull() {
+		s.api = api.AsString()
+	}
 	if _, err := os.Stat(s.dir); err != nil {
 		return &tfplugin5.Configure_Response{Diagnostics: problem("No directory", "The directory does not exist.", "dir")}, nil
 	}
 	return &tfplugin5.Configure_Response{}, nil
+}
+
+// ask makes a request to the address given to the provider, if there is one.
+func (s *server) ask() error {
+	if s.api == "" {
+		return nil
+	}
+	response, err := http.Get("http://" + s.api)
+	if err != nil {
+		return err
+	}
+	return response.Body.Close()
 }
 
 func (*server) ValidateResourceTypeConfig(_ context.Context, r *tfplugin5.ValidateResourceTypeConfig_Request) (*tfplugin5.ValidateResourceTypeConfig_Response, error) {
@@ -262,6 +301,9 @@ func (s *server) ReadResource(_ context.Context, r *tfplugin5.ReadResource_Reque
 	current, err := read(r.CurrentState)
 	if err != nil {
 		return nil, err
+	}
+	if err := s.ask(); err != nil {
+		return &tfplugin5.ReadResource_Response{NewState: r.CurrentState, Diagnostics: problem("No answer", err.Error(), "name")}, nil
 	}
 	data, err := os.ReadFile(Path(s.dir, current.GetAttr("name").AsString()))
 	found := cty.NullVal(thingType)
@@ -355,6 +397,9 @@ func (s *server) ApplyResourceChange(_ context.Context, r *tfplugin5.ApplyResour
 	planned, err := read(r.PlannedState)
 	if err != nil {
 		return nil, err
+	}
+	if err := s.ask(); err != nil {
+		return &tfplugin5.ApplyResourceChange_Response{NewState: r.PriorState, Diagnostics: problem("No answer", err.Error(), "name")}, nil
 	}
 	if planned.IsNull() {
 		prior, err := read(r.PriorState)

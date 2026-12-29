@@ -35,7 +35,7 @@ func start(t *testing.T, program string) (*provider.Provider, string) {
 	}
 	t.Cleanup(p.Close)
 	dir := t.TempDir()
-	check(t, p.Configure(t.Context(), cty.ObjectVal(map[string]cty.Value{"dir": cty.StringVal(dir)})))
+	check(t, p.Configure(t.Context(), cty.ObjectVal(map[string]cty.Value{"dir": cty.StringVal(dir), "api": cty.NullVal(cty.String)})))
 	return p, dir
 }
 
@@ -172,7 +172,7 @@ func testErrorsOfAProvider(t *testing.T, program string) {
 			t.Errorf("%s: got %#v and %v", name, made.Value, diags)
 		}
 	}
-	wantError(t, p.Configure(t.Context(), cty.ObjectVal(map[string]cty.Value{"dir": cty.StringVal(dir + "/none")})), "dir: The directory does not exist.")
+	wantError(t, p.Configure(t.Context(), cty.ObjectVal(map[string]cty.Value{"dir": cty.StringVal(dir + "/none"), "api": cty.NullVal(cty.String)})), "dir: The directory does not exist.")
 }
 
 func TestSensitiveValuesReachTheProvider(t *testing.T) { each(t, testSensitiveValuesReachTheProvider) }
