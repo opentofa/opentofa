@@ -30,3 +30,42 @@ run "default" {
     condition = output.kubectl == "/usr/local/bin/k3s kubectl" && output.kubeconfig == "/etc/rancher/k3s/k3s.yaml"
   }
 }
+
+run "api_names" {
+  variables {
+    api_names = ["k3s.example.org", "192.0.2.10"]
+  }
+  assert {
+    condition = strcontains(file.config.content, "tls-san: [\"k3s.example.org\",\"192.0.2.10\"]\n")
+  }
+}
+
+run "delete_data" {
+  variables {
+    delete_data = true
+  }
+  assert {
+    condition = strcontains(command.cluster.delete, "rm -rf --one-file-system /var/lib/rancher/k3s ")
+  }
+}
+
+run "wrong_sum" {
+  variables {
+    sha256 = "sha256:ad6b"
+  }
+  expect_error = "has 64 digits"
+}
+
+run "wrong_release" {
+  variables {
+    release = "1.37.4"
+  }
+  expect_error = "A release looks like v1.2.3+k3s1."
+}
+
+run "wrong_name" {
+  variables {
+    api_names = ["k3s.example.org", "a\nb"]
+  }
+  expect_error = "not a list of names"
+}
