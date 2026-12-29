@@ -890,7 +890,19 @@ action "service_reload" "nginx" {
 | `command` | `command` | runs a command with `sh` |
 
 The plan shows the actions to do. They come after all the changes of their
-machine. An action that fails, or that a failure prevents, stays to do for the
+machine, except those that something waits for with `depends_on`, which come
+before it. A `check` then tells whether the service still works:
+
+```hcl
+resource "check" "nginx" {
+  host       = host.web1
+  command    = "curl -fs http://localhost/ > /dev/null"
+  depends_on = [action.service_reload.nginx]
+}
+```
+
+When the action is done, `apply` waits for the check, even if the plan had nothing
+to show for it, and stops there if it fails. An action that fails, or that a failure prevents, stays to do for the
 next `apply`. `tofa run action.TYPE.NAME` does one on demand, once
 confirmed.
 
