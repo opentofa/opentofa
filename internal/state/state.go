@@ -150,6 +150,8 @@ type Store struct {
 	mutex sync.Mutex
 	keys  *keys
 	salt  []byte
+	// locked is called once the state is locked, nil for nothing.
+	locked func() error
 	// clear tells that the state found was not encrypted.
 	clear bool
 }
@@ -164,7 +166,15 @@ func NewStore(configuration, keyFile string) *Store {
 
 // Lock keeps other commands from changing the state until the returned function
 // is called.
-func (s *Store) Lock() (unlock func() error, err error) { return s.files.lock() }
+func (s *Store) Lock() (unlock func() error, err error) {
+	unlock, err = s.files.lock()
+	if err == nil && s.locked != nil {
+		if err := s.locked(); err != nil {
+			return nil, errors.Join(err, unlock())
+		}
+	}
+	return unlock, err
+}
 
 // Read returns the state, empty when nothing was applied yet.
 func (s *Store) Read() (*State, error) {

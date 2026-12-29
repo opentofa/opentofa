@@ -68,6 +68,8 @@ type bucketFiles struct {
 	// seal and open encrypt and decrypt the lock.
 	seal func(text []byte) ([]byte, error)
 	open func(name string, text []byte) ([]byte, error)
+	// direct tells that a move writes: a failure leaves nothing here.
+	direct bool
 
 	// mutex protects what follows.
 	mutex sync.Mutex
@@ -265,6 +267,11 @@ func (b *bucketFiles) read(name string) ([]byte, error) {
 		return b.unsent().read(name)
 	}
 	content, tag, err := b.get(name)
+	if name == fileName && errors.Is(err, fs.ErrNotExist) && !b.direct {
+		if moved := b.errMoved(); moved != nil {
+			return nil, moved
+		}
+	}
 	if name == fileName && (err == nil || errors.Is(err, fs.ErrNotExist)) {
 		b.mutex.Lock()
 		b.tag = tag

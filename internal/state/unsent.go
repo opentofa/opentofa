@@ -107,6 +107,9 @@ func (b *bucketFiles) forget() error {
 func (b *bucketFiles) writeState(content []byte) error {
 	b.mutex.Lock()
 	defer b.mutex.Unlock()
+	if b.direct {
+		return b.sendState(content)
+	}
 	keepErr := b.keep(content)
 	err := b.sendState(content)
 	if err == nil {
@@ -160,8 +163,8 @@ func (b *bucketFiles) writeContent(name string, content []byte) error {
 	ctx, cancel := context.WithTimeout(context.Background(), patience)
 	defer cancel()
 	_, err := b.send(ctx, name, content, always)
-	if err == nil {
-		return nil
+	if err == nil || b.direct {
+		return err
 	}
 	b.mutex.Lock()
 	defer b.mutex.Unlock()
