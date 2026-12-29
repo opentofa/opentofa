@@ -660,6 +660,32 @@ module "sysctl" {
 
 Its output `parameters` holds all the parameters that are set.
 
+### Closed ports
+
+`examples/modules/firewall/` closes every port of a machine but the given ones,
+over IPv4 and IPv6, in its own table of nftables. Rules that cut the access over
+SSH are undone.
+
+```hcl
+module "firewall" {
+  source             = "./modules/firewall"
+  host               = host.web
+  tcp_ports          = [22, 443]
+  trusted_interfaces = ["tun*"]
+}
+```
+
+| Variable | Meaning |
+| --- | --- |
+| `host` | machine to protect |
+| `tcp_ports` | TCP ports open to everyone, `[22]` by default; keep the one of SSH |
+| `udp_ports` | UDP ports open to everyone, none by default |
+| `trusted_interfaces` | interfaces whose traffic is not filtered, none by default; they may not exist yet, and a final `*` matches every name that starts the same way |
+| `rollback` | seconds to wait for a new connection, `60` by default |
+
+Its output `table` is the name of the table. What comes from an interface that is
+not trusted is not routed to another one.
+
 ## Actions
 
 An action is an operation, not a state: it is done once the resources of its
