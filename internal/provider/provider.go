@@ -46,6 +46,8 @@ type Provider struct {
 	Config *Schema
 	// Resources holds the schema of each type of resource.
 	Resources map[string]*Schema
+	// Data holds the schema of each type of data source.
+	Data map[string]*Schema
 
 	client *plugin.Client
 	rpc    wire
@@ -82,7 +84,7 @@ func Start(ctx context.Context, program string) (_ *Provider, err error) {
 	}
 	p := &Provider{client: client, rpc: dispensed.(wire)}
 	var diags hcl.Diagnostics
-	if p.Config, p.Resources, diags, err = p.rpc.schemas(ctx); err != nil {
+	if p.Config, p.Resources, p.Data, diags, err = p.rpc.schemas(ctx); err != nil {
 		return nil, err
 	}
 	if diags.HasErrors() {
@@ -124,6 +126,46 @@ func (p *Provider) Validate(ctx context.Context, typeName string, declared cty.V
 		return failed(err)
 	}
 	response, err := p.rpc.ValidateResourceTypeConfig(ctx, &tfplugin5.ValidateResourceTypeConfig_Request{TypeName: typeName, Config: value})
+	if err != nil {
+		return failed(failure(err))
+	}
+	return diagnostics(response.Diagnostics)
+}
+
+// ReadData returns the value of a data source, given what is declared, which is
+// known.
+func (p *Provider) ReadData(ctx context.Context, typeName string, declared cty.Value) (cty.Value, hcl.Diagnostics) {
+	ty := p.Data[typeName].Type()
+	config, err := encode(declared, ty)
+	if err != nil {
+		return cty.NilVal, failed(err)
+	}
+	response, err := p.rpc.ReadDataSource(ctx, &tfplugin5.ReadDataSource_Request{TypeName: typeName, Config: config})
+	if err != nil {
+		return cty.NilVal, failed(failure(err))
+	}
+	diags := diagnostics(response.Diagnostics)
+	if diags.HasErrors() {
+		return cty.NilVal, diags
+	}
+	value, err := decode(response.State, ty)
+	if err == nil && (value.IsNull() || !value.IsWhollyKnown()) {
+		err = errors.New("the provider gave no whole value")
+	}
+	if err != nil {
+		return cty.NilVal, append(diags, failed(err)...)
+	}
+	return value, diags
+}
+
+// ValidateData checks the declaration of a data source. Some values may be
+// unknown.
+func (p *Provider) ValidateData(ctx context.Context, typeName string, declared cty.Value) hcl.Diagnostics {
+	config, err := encode(declared, p.Data[typeName].Type())
+	if err != nil {
+		return failed(err)
+	}
+	response, err := p.rpc.ValidateDataSourceConfig(ctx, &tfplugin5.ValidateDataSourceConfig_Request{TypeName: typeName, Config: config})
 	if err != nil {
 		return failed(failure(err))
 	}

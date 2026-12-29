@@ -120,22 +120,28 @@ func readAttribute(from attribute, nested *NestedBlock) (*Attribute, error) {
 }
 
 // readSchemas reads what a provider tells of itself.
-func readSchemas[S any](read func(S) (*Schema, error), problems []*tfplugin5.Diagnostic, provider S, resources map[string]S) (*Schema, map[string]*Schema, hcl.Diagnostics, error) {
+func readSchemas[S any](read func(S) (*Schema, error), problems []*tfplugin5.Diagnostic, provider S, resources, data map[string]S) (*Schema, map[string]*Schema, map[string]*Schema, hcl.Diagnostics, error) {
 	diags := diagnostics(problems)
 	if diags.HasErrors() {
-		return nil, nil, diags, nil
+		return nil, nil, nil, diags, nil
 	}
 	config, err := read(provider)
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("the schema of the provider: %w", err)
+		return nil, nil, nil, nil, fmt.Errorf("the schema of the provider: %w", err)
 	}
-	list := map[string]*Schema{}
-	for name, one := range resources {
-		if list[name], err = read(one); err != nil {
-			return nil, nil, nil, fmt.Errorf("the schema of %s: %w", name, err)
+	all := func(from map[string]S) map[string]*Schema {
+		list := map[string]*Schema{}
+		for name, one := range from {
+			schema, readErr := read(one)
+			if readErr != nil {
+				err = fmt.Errorf("the schema of %s: %w", name, readErr)
+			}
+			list[name] = schema
 		}
+		return list
 	}
-	return config, list, diags, nil
+	resourceSchemas, dataSchemas := all(resources), all(data)
+	return config, resourceSchemas, dataSchemas, diags, err
 }
 
 func readSchema5(from *tfplugin5.Schema) (*Schema, error) {

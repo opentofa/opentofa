@@ -24,13 +24,16 @@ type calls interface {
 	ReadResource(context.Context, *tfplugin5.ReadResource_Request, ...grpc.CallOption) (*tfplugin5.ReadResource_Response, error)
 	PlanResourceChange(context.Context, *tfplugin5.PlanResourceChange_Request, ...grpc.CallOption) (*tfplugin5.PlanResourceChange_Response, error)
 	ApplyResourceChange(context.Context, *tfplugin5.ApplyResourceChange_Request, ...grpc.CallOption) (*tfplugin5.ApplyResourceChange_Response, error)
+	ValidateDataSourceConfig(context.Context, *tfplugin5.ValidateDataSourceConfig_Request, ...grpc.CallOption) (*tfplugin5.ValidateDataSourceConfig_Response, error)
+	ReadDataSource(context.Context, *tfplugin5.ReadDataSource_Request, ...grpc.CallOption) (*tfplugin5.ReadDataSource_Response, error)
 }
 
 // wire is a connection to a provider, in one version of the protocol.
 type wire interface {
 	calls
-	// schemas returns those of the provider and of its resources.
-	schemas(context.Context) (config *Schema, resources map[string]*Schema, diags hcl.Diagnostics, err error)
+	// schemas returns those of the provider, of its resources and of its data
+	// sources.
+	schemas(context.Context) (config *Schema, resources, data map[string]*Schema, diags hcl.Diagnostics, err error)
 }
 
 // service gives the client of a connection to a provider.
@@ -62,12 +65,12 @@ type wire5 struct {
 	client tfplugin5.ProviderClient
 }
 
-func (w wire5) schemas(ctx context.Context) (config *Schema, resources map[string]*Schema, diags hcl.Diagnostics, err error) {
+func (w wire5) schemas(ctx context.Context) (config *Schema, resources, data map[string]*Schema, diags hcl.Diagnostics, err error) {
 	response, err := w.client.GetSchema(ctx, &tfplugin5.GetProviderSchema_Request{})
 	if err != nil {
-		return nil, nil, nil, failure(err)
+		return nil, nil, nil, nil, failure(err)
 	}
-	return readSchemas(readSchema5, response.Diagnostics, response.Provider, response.ResourceSchemas)
+	return readSchemas(readSchema5, response.Diagnostics, response.Provider, response.ResourceSchemas, response.DataSourceSchemas)
 }
 
 // wire6 speaks the version 6. Its calls have other names, but what tofa sends
@@ -75,16 +78,16 @@ func (w wire5) schemas(ctx context.Context) (config *Schema, resources map[strin
 // schemas differ.
 type wire6 struct{ connection *grpc.ClientConn }
 
-func (w wire6) schemas(ctx context.Context) (config *Schema, resources map[string]*Schema, diags hcl.Diagnostics, err error) {
+func (w wire6) schemas(ctx context.Context) (config *Schema, resources, data map[string]*Schema, diags hcl.Diagnostics, err error) {
 	response, err := tfplugin6.NewProviderClient(w.connection).GetProviderSchema(ctx, &tfplugin6.GetProviderSchema_Request{})
 	if err != nil {
-		return nil, nil, nil, failure(err)
+		return nil, nil, nil, nil, failure(err)
 	}
 	var problems []*tfplugin5.Diagnostic
 	for _, one := range response.Diagnostics {
 		problems = append(problems, &tfplugin5.Diagnostic{Severity: tfplugin5.Diagnostic_Severity(one.Severity), Summary: one.Summary, Detail: one.Detail})
 	}
-	return readSchemas(readSchema6, problems, response.Provider, response.ResourceSchemas)
+	return readSchemas(readSchema6, problems, response.Provider, response.ResourceSchemas, response.DataSourceSchemas)
 }
 
 func invoke[Response any](ctx context.Context, w wire6, method string, request any, options []grpc.CallOption) (*Response, error) {
@@ -121,4 +124,12 @@ func (w wire6) PlanResourceChange(ctx context.Context, request *tfplugin5.PlanRe
 
 func (w wire6) ApplyResourceChange(ctx context.Context, request *tfplugin5.ApplyResourceChange_Request, options ...grpc.CallOption) (*tfplugin5.ApplyResourceChange_Response, error) {
 	return invoke[tfplugin5.ApplyResourceChange_Response](ctx, w, tfplugin6.Provider_ApplyResourceChange_FullMethodName, request, options)
+}
+
+func (w wire6) ValidateDataSourceConfig(ctx context.Context, request *tfplugin5.ValidateDataSourceConfig_Request, options ...grpc.CallOption) (*tfplugin5.ValidateDataSourceConfig_Response, error) {
+	return invoke[tfplugin5.ValidateDataSourceConfig_Response](ctx, w, tfplugin6.Provider_ValidateDataResourceConfig_FullMethodName, request, options)
+}
+
+func (w wire6) ReadDataSource(ctx context.Context, request *tfplugin5.ReadDataSource_Request, options ...grpc.CallOption) (*tfplugin5.ReadDataSource_Response, error) {
+	return invoke[tfplugin5.ReadDataSource_Response](ctx, w, tfplugin6.Provider_ReadDataSource_FullMethodName, request, options)
 }
