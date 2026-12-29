@@ -100,6 +100,10 @@ func (k *keyring) read(path string) error {
 		if err != nil {
 			return fmt.Errorf("this is not an OpenPGP key: %w", err)
 		}
+		if len(entities) == 0 {
+			// GitHub gives such a file for somebody who has no key there.
+			return errors.New("the file has no key")
+		}
 		if blocks > 1 {
 			return errors.New("only the first key of this file would be read: put each one in its file")
 		}

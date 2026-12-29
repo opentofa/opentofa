@@ -215,6 +215,7 @@ func TestKeyFiles(t *testing.T) {
 	ssh := moduletest.NewSSH(t).Public()
 	for _, tt := range []struct{ name, text, want string }{
 		{"empty", "\n# nothing\n", "has no key"},
+		{"empty block", "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\n=twTO\n-----END PGP PUBLIC KEY BLOCK-----\n", "has no key"},
 		{"private key", private.String(), "is a private key"},
 		{"private key of SSH", "-----BEGIN OPENSSH PRIVATE KEY-----\n", "is a private key"},
 		{"two keys", key.Public() + "\n" + moduletest.NewPGP(t).Public(), "put each one in its file"},
