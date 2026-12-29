@@ -89,7 +89,7 @@ message has it: it may be a secret given by mistake. `can(regex("^[a-z]+$", var.
 true when a text has a form, and `alltrue([for name in var.names : ...])` when
 all the elements of a list are right.
 
-An expression can call these functions: `alltrue`, `can`, `concat`, `contains`, `file` (the
+An expression can call these functions: `alltrue`, `base64encode`, `can`, `concat`, `contains`, `file` (the
 content of a text file, whose path starts from the directory of the
 configuration, or of the module that calls it), `format`, `join`, `jsonencode`, `keys`, `length`, `lookup`,
 `lower`, `merge`, `range`, `regex`, `replace`, `split`, `strcontains`, `templatefile`, `tolist`, `tomap`, `tonumber`,
