@@ -59,12 +59,13 @@ func (p *Plan) Apply(done func(*Change)) error {
 		if stopped[i] {
 			return
 		}
+		slots <- struct{}{}
+		defer func() { <-slots }()
+		// It may have waited for its turn since.
 		if p.engine != nil && p.engine.interrupted.Load() {
 			stopped[i] = true
 			return
 		}
-		slots <- struct{}{}
-		defer func() { <-slots }()
 		change, start := p.Changes[i], time.Now()
 		host := change.Host
 		if change.object != nil {
