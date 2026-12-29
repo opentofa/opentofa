@@ -43,3 +43,6 @@ func (a Address) String() string { return a.Host + "/" + a.Namespace + "/" + a.T
 
 // Short returns the address without the default registry.
 func (a Address) Short() string { return strings.TrimPrefix(a.String(), DefaultHost+"/") }
+
+// program is the start of the names of the program and of the archives.
+func (a Address) program() string { return "terraform-provider-" + a.Type }
