@@ -17,7 +17,7 @@ func push(args []string, stdout, stderr io.Writer) int {
 	if !ok {
 		return code
 	}
-	saved, _, err := store(from.dir)
+	saved, err := storeOf(from)
 	if err != nil {
 		return failure(stderr, err)
 	}
@@ -27,18 +27,18 @@ func push(args []string, stdout, stderr io.Writer) int {
 	return printTo(stdout, "The state is sent.\n")
 }
 
-// migrateState moves the state of a configuration from where the last command
+// migrateState moves the state of a configuration, or of a unit, from where the last command
 // had it to where the configuration keeps it. It is no mistake if it is already there.
 func migrateState(from source, stdout, stderr io.Writer) int {
 	key, err := keyFile()
 	if err != nil {
 		return failure(stderr, err)
 	}
-	bucket, err := place(from.dir)
+	home, bucket, err := placeOf(from)
 	if err != nil {
 		return failure(stderr, err)
 	}
-	saved, former, err := state.Move(from.dir, key, bucket)
+	saved, former, err := state.Move(home, key, bucket)
 	var there *state.AlreadyError
 	if errors.As(err, &there) {
 		return printTo(stdout, "The state is where the configuration keeps it: it is not moved.\n")
@@ -52,16 +52,15 @@ func migrateState(from source, stdout, stderr io.Writer) int {
 
 // forceUnlock removes the lock of a command that no longer runs.
 func forceUnlock(args []string, stdout, stderr io.Writer) int {
-	flags := newFlags("force-unlock")
-	code, ok := parseArguments(flags, args, 1, 1, "force-unlock needs the ID of the lock, which the command that finds it shows", stdout, stderr)
+	name, from, code, ok := parseNamed(newFlags("force-unlock"), args, "force-unlock needs the ID of the lock, which the command that finds it shows", stdout, stderr)
 	if !ok {
 		return code
 	}
-	saved, _, err := store(".")
+	saved, err := storeOf(from)
 	if err != nil {
 		return failure(stderr, err)
 	}
-	if err := saved.Unlock(flags.Arg(0)); err != nil {
+	if err := saved.Unlock(name); err != nil {
 		return failure(stderr, err)
 	}
 	return printTo(stdout, "The state is unlocked.\n")

@@ -15,12 +15,16 @@ import (
 )
 
 // savePlan puts a plan in a file, and tells how to apply it.
-func savePlan(changes *plan.Plan, sum string, locks registry.Locks, path string, stdout, stderr io.Writer) error {
+func savePlan(changes *plan.Plan, from source, sum string, locks registry.Locks, path string, stdout, stderr io.Writer) error {
 	key, err := keyFile()
 	if err != nil {
 		return err
 	}
-	saved, err := changes.Save(sum, locks)
+	home := from.home
+	if home == "" {
+		home = from.dir
+	}
+	saved, err := changes.Save(home, sum, locks)
 	if err != nil {
 		return err
 	}
@@ -55,7 +59,7 @@ func applySaved(from source, path string, wave int, stdout, stderr io.Writer) in
 		return failure(stderr, err)
 	}
 	from.saved, from.dir = planned, planned.Configuration.Dir
-	store, err := state.Open(from.dir, key, planned.Bucket)
+	store, err := state.Open(planned.Home, key, planned.Bucket)
 	if err != nil {
 		return failure(stderr, err)
 	}
@@ -79,6 +83,8 @@ func isHere(planned *plan.Saved) error {
 func show(args []string, stdout, stderr io.Writer) int {
 	flags := newFlags("show")
 	asJSON := flags.Bool("json", false)
+	from := newSource(".")
+	flags.StringVar(&from.unitName, "unit")
 	if code, ok := parseArguments(flags, args, 0, 1, "", stdout, stderr); !ok {
 		return code
 	}
@@ -87,9 +93,12 @@ func show(args []string, stdout, stderr io.Writer) int {
 	case flags.NArg() == 0 && !*asJSON:
 		return usageError(stderr, "show needs the file of a saved plan, or -json to show the state")
 	case flags.NArg() == 0:
-		return showState(source{dir: "."}, stdout, stderr)
+		return showState(from, stdout, stderr)
 	case isDirectory(path):
 		return usageError(stderr, givenDirectory(flags, path))
+	}
+	if from.unitName != "" {
+		return usageError(stderr, "a saved plan is already the one of a unit: show takes no -unit with it")
 	}
 	saved, _, err := readPlan(path)
 	if err != nil {

@@ -5,6 +5,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"io"
 
 	"github.com/hashicorp/hcl/v2"
@@ -26,13 +27,46 @@ func showPlan(args []string, stdout, stderr io.Writer) int {
 		return code
 	}
 	from.sshConfig, from.out = *sshConfig, *out
-	saved, _, err := store(from.dir)
+	if from.out != "" {
+		var err error
+		if from, err = one(from); err != nil {
+			return failure(stderr, err)
+		}
+		return planOne(from, stdout, stderr, map[string]bool{})
+	}
+	changing := map[string]bool{}
+	return eachUnit(from, false, stdout, stderr, func(from source) int { return planOne(from, stdout, stderr, changing) })
+}
+
+// planOne shows the plan of a configuration, or of a unit. The units that have
+// changes to make are changing.
+func planOne(from source, stdout, stderr io.Writer, changing map[string]bool) int {
+	var missing *errNotApplied
+	if err := from.fill(); errors.As(err, &missing) && from.out == "" {
+		changing[from.unit.Name] = true
+		return printTo(stdout, "Not planned: "+missing.Error()+".\n")
+	} else if err != nil {
+		return failure(stderr, err)
+	}
+	if from.unit != nil {
+		for _, name := range from.unit.Dependencies {
+			if changing[name] {
+				if code := printTo(stdout, "Planned with the outputs of the last apply of unit."+name+", which has changes to make.\n"); code != ExitOK {
+					return code
+				}
+			}
+		}
+	}
+	saved, _, err := store(from)
 	if err != nil {
 		return failure(stderr, err)
 	}
 	changes, code := makePlan(plan.New, false, from, saved, stdout, stderr)
 	if code != ExitOK {
 		return code
+	}
+	if from.unit != nil && !changes.Empty() {
+		changing[from.unit.Name] = true
 	}
 	if err := changes.Close(); err != nil {
 		return failure(stderr, err)
@@ -91,7 +125,7 @@ func makePlan(planned planner, recall bool, from source, store *state.Store, std
 		err = changes.Show(stdout)
 	}
 	if err == nil && from.out != "" {
-		err = savePlan(changes, sum, installed.Locks(), from.out, stdout, stderr)
+		err = savePlan(changes, from, sum, installed.Locks(), from.out, stdout, stderr)
 	}
 	if err != nil {
 		_ = changes.Close()

@@ -45,12 +45,20 @@ func initialize(args []string, stdout, stderr io.Writer) int {
 	if len(from.inputs) > 0 {
 		return usageError(stderr, "init has no -var: it needs no value")
 	}
-	if *migrate {
-		if code := migrateState(from, stdout, stderr); code != ExitOK {
-			return code
+	// Several units can have the same configuration.
+	done := map[string]bool{}
+	return eachUnit(from, false, stdout, stderr, func(from source) int {
+		if *migrate {
+			if code := migrateState(from, stdout, stderr); code != ExitOK {
+				return code
+			}
 		}
-	}
-	return install(from, *upgrade, unsigned, nil, stdout, stderr)
+		if done[from.dir] {
+			return printTo(stdout, "Same configuration as a former unit.\n")
+		}
+		done[from.dir] = true
+		return install(from, *upgrade, unsigned, nil, stdout, stderr)
+	})
 }
 
 // installPlan installs the providers of a saved plan.

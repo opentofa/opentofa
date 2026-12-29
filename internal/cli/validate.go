@@ -7,6 +7,9 @@ import (
 	"context"
 	"io"
 
+	"github.com/zclconf/go-cty/cty"
+
+	"github.com/opentofa/opentofa/internal/config"
 	"github.com/opentofa/opentofa/internal/plan"
 	"github.com/opentofa/opentofa/internal/provider/registry"
 )
@@ -23,6 +26,30 @@ func validate(args []string, stdout, stderr io.Writer) int {
 	if flags.NArg() == 1 {
 		from.dir = flags.Arg(0)
 	}
+	if from.unitName != "" {
+		return usageError(stderr, "validate checks all the units of a stack: it takes no -unit")
+	}
+	// The units give their outputs to the next ones, without any value.
+	outputs := map[string]map[string]config.RemoteOutput{}
+	return eachUnit(from, false, stdout, stderr, func(from source) int {
+		if from.unit != nil {
+			if err := from.give(outputs); err != nil {
+				return failure(stderr, err)
+			}
+		}
+		configuration, code := validateOne(from, stdout, stderr)
+		if from.unit != nil && code == ExitOK {
+			given := map[string]config.RemoteOutput{}
+			for output, declared := range configuration.Outputs {
+				given[output] = config.RemoteOutput{Value: cty.UnknownVal(declared.Value.Type()), Sensitive: declared.Sensitive}
+			}
+			outputs[from.unit.Name] = given
+		}
+		return code
+	})
+}
+
+func validateOne(from source, stdout, stderr io.Writer) (*config.Config, int) {
 	engine := plan.NewEngine(context.Background(), registry.NewInstalled(from.dir))
 	defer engine.Close()
 	configuration, diags := from.load(engine)
@@ -30,7 +57,7 @@ func validate(args []string, stdout, stderr io.Writer) int {
 		diags = append(diags, plan.Check(configuration)...)
 	}
 	if code := report(stderr, configuration, diags); code != ExitOK {
-		return code
+		return nil, code
 	}
-	return printTo(stdout, "The configuration is valid.\n")
+	return configuration, printTo(stdout, "The configuration is valid.\n")
 }

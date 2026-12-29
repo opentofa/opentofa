@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"strings"
 
 	"github.com/hashicorp/hcl/v2"
@@ -19,6 +20,14 @@ import (
 // source is the configuration a command works on.
 type source struct {
 	dir string
+	// home is the directory next to which the state is, empty for dir.
+	home string
+	// unitName is the unit that the command works on, empty for all.
+	unitName string
+	// stack is set for a unit, whose variables get the values.
+	stack  *config.Stack
+	unit   *config.Unit
+	values map[string]config.Given
 	// inputs are the values given to the variables.
 	inputs map[string]string
 	// sshConfig is the configuration file given to ssh.
@@ -32,6 +41,12 @@ type source struct {
 func (s source) load(engine config.Engine) (*config.Config, hcl.Diagnostics) {
 	if s.saved != nil {
 		return s.saved.Configuration.Load(engine)
+	}
+	if s.unit != nil {
+		configuration, diags := config.LoadWith(s.dir, s.values, engine)
+		// The values come from the files of the stack.
+		maps.Copy(configuration.Files, s.stack.Files)
+		return configuration, diags
 	}
 	return config.Load(s.dir, s.inputs, engine)
 }
@@ -51,8 +66,14 @@ func parse(flags *flagSet, args []string, stdout, stderr io.Writer) (code int, o
 // working directory and takes no argument. The command ends with the exit code when ok is
 // false.
 func parseSource(flags *flagSet, args []string, stdout, stderr io.Writer) (from source, code int, ok bool) {
+	return parseAfter(0, "", flags, args, stdout, stderr)
+}
+
+// parseAfter does the same for a command that takes some arguments. The text tells what is
+// missing without them.
+func parseAfter(count int, missing string, flags *flagSet, args []string, stdout, stderr io.Writer) (from source, code int, ok bool) {
 	addSource(flags, &from)
-	code, ok = parseArguments(flags, args, 0, 0, "", stdout, stderr)
+	code, ok = parseArguments(flags, args, count, count, missing, stdout, stderr)
 	return from, code, ok
 }
 
@@ -81,7 +102,19 @@ func addSource(flags *flagSet, from *source) {
 		from.inputs[name] = value
 		return nil
 	})
+	flags.StringVar(&from.unitName, "unit")
 }
+
+// parseNamed parses the arguments of a command that takes a name. The text tells what is
+// missing without it.
+func parseNamed(flags *flagSet, args []string, missing string, stdout, stderr io.Writer) (name string, from source, code int, ok bool) {
+	from = newSource(".")
+	flags.StringVar(&from.unitName, "unit")
+	code, ok = parseArguments(flags, args, 1, 1, missing, stdout, stderr)
+	return flags.Arg(0), from, code, ok
+}
+
+func newSource(dir string) source { return source{dir: dir} }
 
 // addSSHConfig adds the option of the commands that reach the hosts.
 func addSSHConfig(flags *flagSet) *string { return flags.String("ssh-config") }

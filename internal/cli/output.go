@@ -33,7 +33,19 @@ func showOutput(args []string, stdout, stderr io.Writer) int {
 	case *raw && name == "":
 		return usageError(stderr, "-raw writes one output: give its name")
 	}
-	saved, _, err := store(from.dir)
+	if name == "" && !*asJSON && from.unitName == "" {
+		return eachUnit(from, false, stdout, stderr, func(from source) int {
+			recorded, err := readState(from)
+			if err == nil {
+				err = plan.ShowOutputs(stdout, recorded.Outputs)
+			}
+			if err != nil {
+				return failure(stderr, err)
+			}
+			return ExitOK
+		})
+	}
+	saved, err := storeOf(from)
 	if err != nil {
 		return failure(stderr, err)
 	}

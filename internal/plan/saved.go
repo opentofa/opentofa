@@ -42,7 +42,9 @@ type Saved struct {
 	MadeAt time.Time `json:"made_at"`
 	// Configuration is what the configuration read.
 	Configuration *config.Snapshot `json:"configuration"`
-	// Bucket is where the state is, nil for this computer.
+	// Home is the directory next to which the state is, and Bucket the bucket that
+	// has it, nil for this computer.
+	Home   string        `json:"home"`
 	Bucket *state.Bucket `json:"bucket,omitempty"`
 	// State is the sum of the state.
 	State string `json:"state"`
@@ -63,15 +65,15 @@ type savedChange struct {
 	Sum    string `json:"sum"`
 }
 
-// Save returns the plan as it is kept in a file. The sum is the one of the state
-// that it was made from.
-func (p *Plan) Save(sum string, locks registry.Locks) (*Saved, error) {
+// Save returns the plan as it is kept in a file. The home is the directory next to
+// which the state is, and the sum the one of the state that it was made from.
+func (p *Plan) Save(home, sum string, locks registry.Locks) (*Saved, error) {
 	configuration, err := p.configuration.Snapshot()
 	if err != nil {
 		return nil, err
 	}
 	saved := &Saved{Kind: savedKind, Format: savedFormat, MadeAt: time.Now().UTC().Truncate(time.Second),
-		Configuration: configuration, Bucket: p.store.Bucket(), State: sum, Locks: locks}
+		Configuration: configuration, Home: home, Bucket: p.store.Bucket(), State: sum, Locks: locks}
 	if p.engine != nil {
 		saved.Remote = p.engine.remote.saved
 	}

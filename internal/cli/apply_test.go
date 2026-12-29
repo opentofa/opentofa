@@ -91,7 +91,7 @@ func TestApplyWithoutAsking(t *testing.T) {
 
 func TestApplyFailures(t *testing.T) {
 	dir, path := managed(t)
-	saved, _, err := store(dir)
+	saved, _, err := store(source{dir: dir})
 	if err != nil {
 		t.Fatal(err)
 	}

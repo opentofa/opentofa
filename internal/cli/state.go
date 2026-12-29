@@ -11,7 +11,7 @@ import (
 
 // showState writes the state as JSON, without what must not be shown.
 func showState(from source, stdout, stderr io.Writer) int {
-	saved, _, err := store(from.dir)
+	saved, err := storeOf(from)
 	if err != nil {
 		return failure(stderr, err)
 	}

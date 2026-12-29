@@ -31,6 +31,9 @@ func showDocs(args []string, stdout, stderr io.Writer) int {
 	if !ok {
 		return code
 	}
+	if from.unitName != "" {
+		return usageError(stderr, "docs has no -unit: run it in the directory of the source of the unit, with -chdir")
+	}
 	if len(from.inputs) > 0 {
 		return usageError(stderr, "docs has no -var: it needs no value")
 	}

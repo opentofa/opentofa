@@ -25,15 +25,15 @@ func changeState(args []string, stdout, stderr io.Writer) int {
 
 // removeState removes resources from the state without reaching any machine.
 func removeState(args []string, stdout, stderr io.Writer) int {
-	flags := newFlags("state rm")
-	if code, ok := parseArguments(flags, args, 1, 1, "state rm needs the address of a resource, such as file.motd, or a host, such as host.web1", stdout, stderr); !ok {
+	name, from, code, ok := parseNamed(newFlags("state rm"), args, "state rm needs the address of a resource, such as file.motd, or a host, such as host.web1", stdout, stderr)
+	if !ok {
 		return code
 	}
-	saved, _, err := store(".")
+	saved, err := storeOf(from)
 	if err != nil {
 		return failure(stderr, err)
 	}
-	forgotten, err := forgetIn(saved, flags.Arg(0), stderr)
+	forgotten, err := forgetIn(saved, name, stderr)
 	if err != nil {
 		return failure(stderr, err)
 	}

@@ -66,19 +66,45 @@ func change(command string, planned planner, args []string, stdin io.Reader, std
 		return applySaved(from, flags.Arg(0), *wave, stdout, stderr)
 	}
 
-	// Nobody else changes the state between the plan and its end.
-	saved, key, err := store(from.dir)
+	if command == "run" {
+		if from, err := one(from); err != nil {
+			return failure(stderr, err)
+		} else if from.unit != nil {
+			return changeOne(command, planned, from, *wave, *confirmed, stdin, stdout, stderr)
+		}
+	}
+	// The answers for the next units stay in the same buffer.
+	answers := bufio.NewReader(stdin)
+	return eachUnit(from, command == "destroy", stdout, stderr, func(from source) int {
+		if command == "destroy" && from.unit != nil {
+			if recorded, err := readState(from); err != nil {
+				return failure(stderr, err)
+			} else if !applied(recorded) {
+				return printTo(stdout, "Nothing to remove.\n")
+			}
+		}
+		return changeOne(command, planned, from, *wave, *confirmed, answers, stdout, stderr)
+	})
+}
+
+// changeOne makes the changes of a configuration, or of a unit.
+func changeOne(command string, planned planner, from source, wave int, confirmed bool, stdin io.Reader, stdout, stderr io.Writer) int {
+	if err := from.fill(); err != nil {
+		return failure(stderr, err)
+	}
+	saved, key, err := store(from)
 	if err != nil {
 		return failure(stderr, err)
 	}
 	defer func() { warnNewKey(stderr, saved, key) }()
-	ask := func() bool { return *confirmed || confirm(stdin, stdout) }
-	return changeIn(saved, command, planned, from, *wave, ask, stdout, stderr)
+	ask := func() bool { return confirmed || confirm(stdin, stdout) }
+	return changeIn(saved, command, planned, from, wave, ask, stdout, stderr)
 }
 
 // changeIn makes the changes of a configuration whose state is in a store, once
 // they are confirmed.
 func changeIn(saved *state.Store, command string, planned planner, from source, wave int, confirmed func() bool, stdout, stderr io.Writer) int {
+	// Nobody else changes the state between the plan and its end.
 	unlock, err := lock(saved, stderr)
 	if err != nil {
 		return failure(stderr, err)

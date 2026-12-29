@@ -23,7 +23,8 @@ const (
 const usage = `Usage: tofa [options]
        tofa [options] COMMAND [command options] [arguments]
 
-Commands, on the configuration of the working directory:
+Commands, on the configuration of the working directory, or on the units of its
+stack:
   init       install the published providers of the configuration
   validate   check the configuration, or the one of the PATH that is given
   test       run the tests of the configuration, without any machine
@@ -45,6 +46,7 @@ Commands, on the configuration of the working directory:
 
 Command options:
   -var NAME=VALUE   give a value to a variable; can be repeated
+  -unit=NAME        of the units of a stack, work on this one only
   -ssh-config=FILE  for ssh, the configuration file to use
   -auto-approve     with apply and destroy, make the changes without asking
   -out=FILE         with plan, save it, encrypted, to apply it later
