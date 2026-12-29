@@ -56,6 +56,17 @@ func ReadBackend(dir string) (backend *Backend, files map[string]*hcl.File, diag
 
 var stateHeader = hcl.BlockHeaderSchema{Type: "state", LabelNames: []string{"kind"}}
 
+// decodeState checks the state block of a configuration, which ReadBackend has
+// already read.
+func (c *Config) decodeState(block *hcl.Block) hcl.Diagnostics {
+	if c.state != nil {
+		return hcl.Diagnostics{duplicate("The place of the state", block.DefRange, *c.state)}
+	}
+	c.state = block.DefRange.Ptr()
+	_, diags := decodeBackend(block)
+	return diags
+}
+
 // decodeBackends decodes the state blocks of a configuration, one at most.
 func decodeBackends(blocks hcl.Blocks) (*Backend, hcl.Diagnostics) {
 	if len(blocks) == 0 {

@@ -172,6 +172,14 @@ func (r *resolver) call(block *Module, address string, given caller, known scope
 			Subject:  module.Hosts[name].Range.Ptr(),
 		})
 	}
+	if module.state != nil {
+		diags = append(diags, &hcl.Diagnostic{
+			Severity: hcl.DiagError,
+			Summary:  "State in a module",
+			Detail:   "The resources of a module are in the state of the configuration that calls it, which tells where it is.",
+			Subject:  module.state,
+		})
+	}
 	for _, name := range slices.Sorted(maps.Keys(module.settings)) {
 		diags = append(diags, &hcl.Diagnostic{
 			Severity: hcl.DiagError,

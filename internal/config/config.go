@@ -48,6 +48,8 @@ type Config struct {
 	dir      string
 	parser   *reader
 	settings map[string]settings
+	// state is where the state block is, nil when there is none.
+	state *hcl.Range
 }
 
 // Load reads the configuration files of a directory, without its

@@ -106,6 +106,7 @@ var rootSchema = &hcl.BodySchema{
 		{Type: "module", LabelNames: []string{"name"}},
 		{Type: "providers"},
 		{Type: "provider", LabelNames: []string{"name"}},
+		stateHeader,
 	},
 }
 
@@ -167,6 +168,8 @@ func (c *Config) decode(content *hcl.BodyContent) hcl.Diagnostics {
 			diags = append(diags, c.decodeModule(block)...)
 		case "provider":
 			diags = append(diags, c.decodeSettings(block)...)
+		case "state":
+			diags = append(diags, c.decodeState(block)...)
 		}
 	}
 	return diags
