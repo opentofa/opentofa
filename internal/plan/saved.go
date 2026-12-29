@@ -1,0 +1,248 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Chris <goabonga@pm.me>
+
+package plan
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"maps"
+	"os"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/zclconf/go-cty/cty"
+	"github.com/zclconf/go-cty/cty/msgpack"
+
+	"github.com/opentofa/opentofa/internal/config"
+	"github.com/opentofa/opentofa/internal/provider/registry"
+	"github.com/opentofa/opentofa/internal/resource"
+	"github.com/opentofa/opentofa/internal/state"
+)
+
+const (
+	savedKind   = "tofa plan"
+	savedFormat = 1
+)
+
+// ErrStale reports a saved plan that no longer is what would be done.
+var ErrStale = errors.New("make the plan again")
+
+// Saved is a plan in a file, to show and apply it later. It has all that the
+// plan was made from, except the machines: applying it makes the plan again,
+// without the configuration, and refuses it when it is not the same one.
+type Saved struct {
+	Kind   string    `json:"kind"`
+	Format int       `json:"format"`
+	MadeAt time.Time `json:"made_at"`
+	// Configuration is what the configuration read.
+	Configuration *config.Snapshot `json:"configuration"`
+	// Bucket is where the state is, nil for this computer.
+	Bucket *state.Bucket `json:"bucket,omitempty"`
+	// State is the sum of the state.
+	State string `json:"state"`
+	// Locks are the versions of the providers.
+	Locks registry.Locks `json:"locks,omitempty"`
+	// Remote holds the outputs of the other configurations, by place.
+	Remote map[string]map[string]*state.Output `json:"remote,omitempty"`
+	// Changes holds the action and the sum of the changes by address.
+	Changes map[string]savedChange `json:"changes"`
+	Outputs string                 `json:"outputs"`
+	// Text and JSON show the plan, without what must not be shown.
+	Text string          `json:"text"`
+	JSON json.RawMessage `json:"json"`
+}
+
+type savedChange struct {
+	Action Action `json:"action"`
+	Sum    string `json:"sum"`
+}
+
+// Save returns the plan as it is kept in a file. The sum is the one of the state
+// that it was made from.
+func (p *Plan) Save(sum string, locks registry.Locks) (*Saved, error) {
+	saved := &Saved{Kind: savedKind, Format: savedFormat, MadeAt: time.Now().UTC().Truncate(time.Second),
+		Configuration: p.configuration.Snapshot(), Bucket: p.store.Bucket(), State: sum, Locks: locks}
+	if p.engine != nil {
+		saved.Remote = p.engine.remote.saved
+	}
+	var text strings.Builder
+	err := p.Show(&text)
+	if err != nil {
+		return nil, err
+	}
+	saved.Text = text.String()
+	if saved.JSON, err = p.describe(saved.MadeAt); err != nil {
+		return nil, err
+	}
+	saved.Changes, saved.Outputs, err = p.sums()
+	return saved, err
+}
+
+// Write puts the plan in a file, encrypted. It only replaces another plan.
+func (s *Saved) Write(path, keyFile string) (keyCreated bool, err error) {
+	if _, err := os.Lstat(path); err == nil {
+		if _, err := ReadSaved(path, keyFile); err != nil {
+			return false, fmt.Errorf("%s already exists and is not replaced: %w", path, err)
+		}
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return false, err
+	}
+	text, err := json.Marshal(s)
+	if err != nil {
+		return false, err
+	}
+	return state.WriteSealed(path, keyFile, text)
+}
+
+// ReadSaved reads the plan of a file.
+func ReadSaved(path, keyFile string) (*Saved, error) {
+	text, err := state.ReadSealed(path, keyFile)
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, state.ErrNoKey) {
+		return nil, err
+	}
+	if err != nil {
+		return nil, fmt.Errorf("this is not a saved plan that the key can read: %w", err)
+	}
+	saved := &Saved{}
+	if err := json.Unmarshal(text, saved); err != nil || saved.Kind != savedKind {
+		return nil, fmt.Errorf("%s is not a saved plan", path)
+	}
+	if saved.Format != savedFormat {
+		return nil, fmt.Errorf("%s has the format %d and this version reads the format %d", path, saved.Format, savedFormat)
+	}
+	return saved, nil
+}
+
+// CheckState refuses a state that is not the one that the plan was made from.
+func (s *Saved) CheckState(current *state.State) error {
+	sum, err := current.Sum()
+	if err == nil && sum != s.State {
+		err = fmt.Errorf("the state changed since the plan was made, on %s: %w", s.MadeAt.Local().Format("2006-01-02 15:04:05 -0700"), ErrStale)
+	}
+	return err
+}
+
+// RemoteOutputs returns the outputs of another configuration as the plan read
+// them.
+func (s *Saved) RemoteOutputs(source *config.RemoteState) (map[string]*state.Output, error) {
+	outputs, ok := s.Remote[remotePlace(source)]
+	if !ok {
+		return nil, errors.New("its outputs are not in the saved plan")
+	}
+	return outputs, nil
+}
+
+// Check refuses a plan that is not the saved one: a machine, or an object of a
+// provider, changed since.
+func (s *Saved) Check(now *Plan) error {
+	changes, outputs, err := now.sums()
+	if err != nil {
+		return err
+	}
+	all := maps.Clone(changes)
+	maps.Copy(all, s.Changes)
+	var different []string
+	for _, address := range slices.Sorted(maps.Keys(all)) {
+		before, after := s.Changes[address], changes[address]
+		switch {
+		case before == after:
+		case before.Action == after.Action:
+			different = append(different, fmt.Sprintf("  %s: %s, but not from or to the same thing", address, after.Action))
+		default:
+			different = append(different, fmt.Sprintf("  %s: %s, and now %s", address, orNone(before.Action), orNone(after.Action)))
+		}
+	}
+	if len(different) == 0 && outputs != s.Outputs {
+		different = append(different, "  the outputs")
+	}
+	if len(different) > 0 {
+		return fmt.Errorf("what is there changed since the plan was made, and nothing was done: %w\n%s", ErrStale, strings.Join(different, "\n"))
+	}
+	return nil
+}
+
+func orNone(action Action) Action {
+	if action == "" {
+		return None
+	}
+	return action
+}
+
+// sums returns the sums of the changes and of the outputs. They cover what is
+// done, and what is there before.
+func (p *Plan) sums() (map[string]savedChange, string, error) {
+	changes := map[string]savedChange{}
+	for _, change := range p.Changes {
+		sum, err := change.sum()
+		if err != nil {
+			return nil, "", fmt.Errorf("%s: %w", change.Address, err)
+		}
+		changes[change.Address] = savedChange{Action: change.Action, Sum: sum}
+	}
+	outputs, err := sumOf(struct {
+		Outputs map[string]*state.Output
+		Later   map[string]bool
+	}{p.outputs, p.later})
+	return changes, outputs, err
+}
+
+func sumOf(value any) (string, error) {
+	text, err := json.Marshal(value)
+	sum := sha256.Sum256(text)
+	return hex.EncodeToString(sum[:]), err
+}
+
+func (c *Change) sum() (string, error) {
+	covered := struct {
+		Host, Endpoint, Before, Former                   string
+		Action                                           Action
+		Actual, Previous, Desired                        *resource.Object
+		Privileged, Drifted, Foreign, Sensitive          bool
+		CreateOnly, OptionsChanged, Pending, Unprotected bool
+		Deferred, Placed                                 bool
+		Rollback                                         int
+		Causes, DependsOn, Triggers                      []string
+		Values                                           map[string][]byte
+		ObjectCauses                                     []string
+	}{
+		Host: c.Host, Endpoint: c.at.host.Endpoint(), Before: c.before.host.Endpoint(), Former: c.Former, Action: c.Action,
+		Actual: c.Actual, Previous: c.Previous, Desired: c.Desired,
+		Privileged: c.at.privileged, Drifted: c.Drifted, Foreign: c.foreign, Sensitive: c.sensitive,
+		CreateOnly: c.createOnly, OptionsChanged: c.optionsChanged, Pending: c.pending, Unprotected: c.unprotected,
+		Deferred: c.deferred != nil, Placed: c.deferred != nil && c.deferred.placed, Rollback: c.rollback,
+		Causes: c.causes, DependsOn: c.dependsOn,
+	}
+	if c.operation != nil {
+		covered.Triggers = c.operation.Triggers
+	}
+	values := map[string]cty.Value{}
+	if d := c.deferred; d != nil {
+		values["deferred"] = d.target.declared.Value
+	}
+	if o := c.object; o != nil {
+		covered.ObjectCauses = o.causes
+		values["found"], values["declared"] = o.found.Value, o.declared
+		if o.planned != nil {
+			values["planned"] = o.planned.Value
+		}
+	}
+	covered.Values = map[string][]byte{}
+	for name, value := range values {
+		if value == cty.NilVal {
+			continue
+		}
+		value, _ = value.UnmarkDeep()
+		packed, err := msgpack.Marshal(value, cty.DynamicPseudoType)
+		if err != nil {
+			return "", err
+		}
+		covered.Values[name] = packed
+	}
+	return sumOf(covered)
+}

@@ -19,12 +19,23 @@ type remoteStates struct {
 	mutex sync.Mutex
 	read  func(*config.RemoteState) (map[string]*state.Output, error)
 	known map[string]map[string]config.RemoteOutput
+	// saved holds the outputs as they were read.
+	saved map[string]map[string]*state.Output
+}
+
+// remotePlace names the place of a remote state.
+func remotePlace(source *config.RemoteState) string {
+	if source.Backend != nil {
+		return fmt.Sprintf("%q", *source.Backend)
+	}
+	return source.Directory
 }
 
 // ReadRemoteStates has the engine read the states of other configurations with a
 // function. Without it, their outputs are not known.
 func (e *Engine) ReadRemoteStates(read func(*config.RemoteState) (map[string]*state.Output, error)) {
 	e.remote.read, e.remote.known = read, map[string]map[string]config.RemoteOutput{}
+	e.remote.saved = map[string]map[string]*state.Output{}
 }
 
 // RemoteOutputs returns the outputs of another configuration.
@@ -34,10 +45,7 @@ func (e *Engine) RemoteOutputs(source *config.RemoteState) (map[string]config.Re
 	if e.remote.read == nil {
 		return nil, false, nil
 	}
-	place := source.Directory
-	if source.Backend != nil {
-		place = fmt.Sprintf("%q", *source.Backend)
-	}
+	place := remotePlace(source)
 	if outputs, ok := e.remote.known[place]; ok {
 		return outputs, true, nil
 	}
@@ -57,6 +65,6 @@ func (e *Engine) RemoteOutputs(source *config.RemoteState) (map[string]config.Re
 		}
 		outputs[name] = config.RemoteOutput{Value: value, Sensitive: output.Sensitive}
 	}
-	e.remote.known[place] = outputs
+	e.remote.known[place], e.remote.saved[place] = outputs, saved
 	return outputs, true, nil
 }
