@@ -4,7 +4,9 @@
 package config
 
 import (
+	"crypto/md5"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"maps"
@@ -49,6 +51,7 @@ func functions(dir string, read readerOfText) map[string]function.Function {
 		"lookup":       stdlib.LookupFunc,
 		"lower":        stdlib.LowerFunc,
 		"max":          stdlib.MaxFunc,
+		"md5":          md5Sum,
 		"merge":        stdlib.MergeFunc,
 		"min":          stdlib.MinFunc,
 		"nonsensitive": nonsensitive,
@@ -305,6 +308,17 @@ var nonsensitive = function.New(&function.Spec{
 		value, marks := args[0].Unmark()
 		delete(marks, sensitive)
 		return value.WithMarks(marks), nil
+	},
+})
+
+// md5Sum returns the MD5 sum of a text, in hexadecimal. It protects no secret.
+var md5Sum = function.New(&function.Spec{
+	Params:       []function.Parameter{{Name: "text", Type: cty.String}},
+	Type:         function.StaticReturnType(cty.String),
+	RefineResult: notNull,
+	Impl: func(args []cty.Value, _ cty.Type) (cty.Value, error) {
+		sum := md5.Sum([]byte(args[0].AsString()))
+		return cty.StringVal(hex.EncodeToString(sum[:])), nil
 	},
 })
 
