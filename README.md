@@ -74,7 +74,7 @@ is, and the values of the other types as in HCL: `-var 'ports=[80, 443]'`.
 An expression can call these functions: `concat`, `contains`, `file` (the
 content of a text file, whose path starts from the directory of the
 configuration, or of the module that calls it), `format`, `join`, `jsonencode`, `keys`, `length`, `lookup`,
-`lower`, `merge`, `range`, `replace`, `split`, `templatefile`, `tolist`, `tomap`, `tonumber`,
+`lower`, `merge`, `range`, `replace`, `split`, `strcontains`, `templatefile`, `tolist`, `tomap`, `tonumber`,
 `toset`, `tostring`, `trimspace`, `upper` and `values`.
 
 `templatefile("app.conf.tpl", { port = 8080 })` reads a text file and replaces
