@@ -30,6 +30,7 @@ stack:
   validate   check the configuration, or the one of the PATH that is given
   test       run the tests of the configuration, without any machine
   docs       show the documentation of a module, in Markdown
+  graph      show what waits for what, in the DOT language of Graphviz
   plan       show the changes to make, without making them
   show       show the saved PLAN that is given or, with -json, the state
   apply      show the changes, ask for a confirmation and make them; given a
@@ -59,6 +60,8 @@ Command options:
   -parallelism=N    with plan, apply, destroy and run, do at most N operations
                     at the same time
   -wave=N           change N machines, then the next ones if all went well
+  -type=TYPE        with graph, draw this operation: plan, or plan-destroy for
+                    the order in which destroy removes what is managed
   -raw              with output, write the value of NAME without quotes nor a
                     line end
   -json             with output, as JSON, with the sensitive values; with show,
@@ -110,6 +113,8 @@ func execute(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return test(flags.Args()[1:], stdout, stderr)
 	case !*showVersion && flags.Arg(0) == "docs":
 		return showDocs(flags.Args()[1:], stdout, stderr)
+	case !*showVersion && flags.Arg(0) == "graph":
+		return showGraph(flags.Args()[1:], stdout, stderr)
 	case !*showVersion && flags.Arg(0) == "plan":
 		return showPlan(flags.Args()[1:], stdout, stderr)
 	case !*showVersion && flags.Arg(0) == "show":
