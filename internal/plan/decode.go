@@ -59,7 +59,7 @@ func decodeArguments(what string, declared *config.Resource, arguments map[strin
 		}
 	}
 
-	known := true
+	known, secret := true, false
 	values := map[string]string{}
 	for _, name := range slices.Sorted(maps.Keys(arguments)) {
 		attribute, ok := declared.Attributes[name]
@@ -85,6 +85,7 @@ func decodeArguments(what string, declared *config.Resource, arguments map[strin
 			continue
 		}
 		marked := declared.Value.GetAttr(name)
+		secret = secret || config.IsSensitive(marked)
 		value, _ := marked.UnmarkDeep()
 		value, err := convertArgument(value, arguments[name])
 		problem := ""
@@ -121,7 +122,18 @@ func decodeArguments(what string, declared *config.Resource, arguments map[strin
 			})
 		}
 	}
+	for name, argument := range arguments {
+		if _, set := values[name]; secret && !set && argument.WithSecret != "" && !unknown(declared, name) {
+			values[name] = argument.WithSecret
+		}
+	}
 	return values, known, diags
+}
+
+// unknown tells whether an argument is set to a value that is not known yet.
+func unknown(declared *config.Resource, name string) bool {
+	_, set := declared.Attributes[name]
+	return set && !declared.Value.GetAttr(name).IsWhollyKnown()
 }
 
 func convertArgument(value cty.Value, argument resource.Argument) (cty.Value, error) {

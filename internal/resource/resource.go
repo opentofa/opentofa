@@ -62,6 +62,9 @@ type Argument struct {
 	Required bool
 	// Secret tells that the value may be sensitive: it is never shown then.
 	Secret bool
+	// WithSecret is the value of an argument that is not set, once a secret one
+	// of the same resource is sensitive.
+	WithSecret string
 	// List tells that the value is a list of strings, whose order does not
 	// matter: they are sorted and separated by commas.
 	List bool

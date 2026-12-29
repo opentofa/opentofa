@@ -15,7 +15,10 @@ import (
 	"syscall"
 )
 
-const defaultMode = "0644"
+const (
+	defaultMode = "0644"
+	secretMode  = "0600"
+)
 
 var validMode = regexp.MustCompile(`^0[0-7]{3}$`)
 
@@ -46,7 +49,7 @@ func (File) Arguments() map[string]Argument {
 	arguments := ownership()
 	arguments["path"] = Argument{Required: true, Check: checkPath}
 	arguments["content"] = Argument{Required: true, Secret: true}
-	arguments["mode"] = Argument{Check: checkMode}
+	arguments["mode"] = Argument{Check: checkMode, WithSecret: secretMode}
 	arguments["validate"] = Argument{Check: func(value string) string {
 		if !strings.Contains(value, "%s") {
 			return "The command has %s in place of the path of the file to check."
