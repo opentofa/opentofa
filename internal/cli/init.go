@@ -43,6 +43,12 @@ func initialize(args []string, stdout, stderr io.Writer) int {
 		}
 		return nil
 	})
+	var machines []registry.Platform
+	flags.Func("platform", func(text string) error {
+		platform, err := registry.ParsePlatform(text)
+		machines = append(machines, platform)
+		return err
+	})
 	migrate := flags.Bool("migrate-state", false)
 	path := flags.String("plan")
 	from, code, ok := parseSource(flags, args, stdout, stderr)
@@ -50,7 +56,7 @@ func initialize(args []string, stdout, stderr io.Writer) int {
 		return code
 	}
 	if flags.isGiven("plan") {
-		return installPlan(from, *path, *upgrade, *migrate, unsigned, stdout, stderr)
+		return installPlan(from, *path, *upgrade, *migrate, unsigned, machines, stdout, stderr)
 	}
 	if len(from.inputs) > 0 {
 		return usageError(stderr, "init has no -var: it needs no value")
@@ -67,12 +73,12 @@ func initialize(args []string, stdout, stderr io.Writer) int {
 			return printTo(stdout, "Same configuration as a former unit.\n")
 		}
 		done[from.dir] = true
-		return install(from, *upgrade, unsigned, nil, stdout, stderr)
+		return install(from, *upgrade, unsigned, machines, nil, stdout, stderr)
 	})
 }
 
 // installPlan installs the providers of a saved plan.
-func installPlan(from source, path string, upgrade, migrate bool, unsigned []string, stdout, stderr io.Writer) int {
+func installPlan(from source, path string, upgrade, migrate bool, unsigned []string, machines []registry.Platform, stdout, stderr io.Writer) int {
 	if upgrade {
 		return usageError(stderr, "a saved plan has its own versions: init takes no -upgrade with it")
 	}
@@ -83,12 +89,13 @@ func installPlan(from source, path string, upgrade, migrate bool, unsigned []str
 	if err != nil {
 		return failure(stderr, err)
 	}
-	return install(from, false, unsigned, saved, stdout, stderr)
+	return install(from, false, unsigned, machines, saved, stdout, stderr)
 }
 
 // install installs the published providers and the remote modules of a
 // configuration, or the providers of a saved plan, which holds its modules.
-func install(from source, upgrade bool, unsigned []string, saved *plan.Saved, stdout, stderr io.Writer) int {
+// Those that run on a machine are installed for the platforms of the machines too.
+func install(from source, upgrade bool, unsigned []string, machines []registry.Platform, saved *plan.Saved, stdout, stderr io.Writer) int {
 	read := func(remote config.Modules) (*config.Requirements, hcl.Diagnostics) {
 		return config.ReadRequirements(from.dir, from.stack, remote)
 	}
@@ -116,7 +123,7 @@ func install(from source, upgrade bool, unsigned []string, saved *plan.Saved, st
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 	say := func(text string) { _ = printTo(stdout, text+"\n") }
-	installed := 0
+	installed, onMachine := 0, false
 	err = registry.Update(ctx, dir, func(locked *registry.Locked) (err error) {
 		remote := module.NewInstaller(ctx, locked.Modules, say)
 		remote.Upgrade, remote.Unsigned = upgrade, repositories(unsigned)
@@ -124,7 +131,7 @@ func install(from source, upgrade bool, unsigned []string, saved *plan.Saved, st
 		if report(stderr, &config.Config{Files: required.Files}, diags) != ExitOK {
 			return errReported
 		}
-		installer := &registry.Installer{Cache: cache, Platform: registry.ThisPlatform, Upgrade: upgrade, Transport: registryTransport, Say: say}
+		installer := &registry.Installer{Cache: cache, Platform: registry.ThisPlatform, Machines: machines, Upgrade: upgrade, Transport: registryTransport, Say: say}
 		if installer.Unsigned, err = providers(unsigned, remote, required.List); err != nil {
 			return err
 		}
@@ -132,6 +139,7 @@ func install(from source, upgrade bool, unsigned []string, saved *plan.Saved, st
 			return err
 		}
 		locked.Modules = remote.Locks()
+		onMachine = slices.ContainsFunc(required.List, func(one registry.Requirement) bool { return one.OnMachine })
 		installed = len(locked.Providers) + len(locked.Modules)
 		return nil
 	})
@@ -142,7 +150,13 @@ func install(from source, upgrade bool, unsigned []string, saved *plan.Saved, st
 		return failure(stderr, err)
 	case installed == 0:
 		return printTo(stdout, "The configuration has no published provider and no remote module to install.\n")
-	case saved != nil:
+	}
+	if len(machines) > 0 && !onMachine {
+		if code := printTo(stdout, "No published provider runs on a machine: -platform changed nothing.\n"); code != ExitOK {
+			return code
+		}
+	}
+	if saved != nil {
 		return ExitOK
 	}
 	return printTo(stdout, "The versions are in "+registry.LockFile+": commit this file.\n")

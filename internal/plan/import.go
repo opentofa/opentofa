@@ -100,23 +100,23 @@ func notDeclared(configuration *config.Config, address string) *hcl.Diagnostic {
 // find returns the object that an ID names, as the state keeps the one of a
 // declared resource.
 func (e *Engine) find(declared *config.Resource, id string) (*state.Object, *Imported, hcl.Diagnostics) {
-	running, err := e.Provider(declared.Provider)
-	if err != nil {
-		return nil, nil, hcl.Diagnostics{failure("Cannot start a provider", err, nil)}
-	}
 	e.values.Lock()
 	_, configured := e.configured[declared.Provider.Name]
 	e.values.Unlock()
 	if !configured {
 		return nil, nil, hcl.Diagnostics{unknownSettings(declared.Provider.Name)}
 	}
-	named, others, diags := running.Import(e.context, declared.Type, id)
+	running, diags := e.acting(declared.Provider)
 	if diags.HasErrors() {
-		return nil, nil, e.tunnels.explain(declared.Provider.Name, diags)
+		return nil, nil, diags
+	}
+	named, others, importDiags := running.Import(e.context, declared.Type, id)
+	if diags = append(diags, importDiags...); diags.HasErrors() {
+		return nil, nil, e.explain(declared.Provider.Name, diags)
 	}
 	found, readDiags := running.Read(e.context, declared.Type, named)
 	if diags = append(diags, readDiags...); diags.HasErrors() {
-		return nil, nil, e.tunnels.explain(declared.Provider.Name, diags)
+		return nil, nil, e.explain(declared.Provider.Name, diags)
 	}
 	if found.Value.IsNull() {
 		return nil, nil, append(diags, failure("No such object", fmt.Errorf("the provider %q finds no %s with this ID", declared.Provider.Name, declared.Type), nil))

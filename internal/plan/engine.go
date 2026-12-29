@@ -29,6 +29,7 @@ type Engine struct {
 	context context.Context
 	remote  remoteStates
 	tunnels tunnels
+	senders senders
 	// cancel kills the providers, even those that are starting.
 	cancel  context.CancelFunc
 	signals chan os.Signal
@@ -41,6 +42,9 @@ type Engine struct {
 	mutex   sync.Mutex
 	running map[string]*provider.Provider
 	closed  bool
+	// starting counts the providers that are being sent to a machine: something is
+	// there as soon as this starts.
+	starting sync.WaitGroup
 	// installed finds the published providers.
 	installed Installed
 
@@ -68,6 +72,8 @@ type Engine struct {
 type Installed interface {
 	// Program returns the program of a provider, once checked.
 	Program(address registry.Address, constraint registry.Constraint) (string, error)
+	// ProgramFor returns the one for a platform.
+	ProgramFor(address registry.Address, constraint registry.Constraint, platform registry.Platform) (string, error)
 }
 
 var errInterrupted = errors.New("the command is interrupted")
@@ -122,11 +128,13 @@ func (e *Engine) busy() bool {
 
 func (e *Engine) stop() {
 	e.mutex.Lock()
-	defer e.mutex.Unlock()
 	e.closed = true
 	list := slices.Collect(maps.Values(e.running))
-	each(len(list), func(i int) { list[i].Close() })
 	clear(e.running)
+	e.mutex.Unlock()
+	each(len(list), func(i int) { list[i].Close() })
+	// Those that were starting see that it is closed.
+	e.starting.Wait()
 	// The providers no longer need them.
 	e.tunnels.close()
 }

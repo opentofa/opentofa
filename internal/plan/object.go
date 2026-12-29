@@ -43,6 +43,8 @@ type object struct {
 	sensitive []string
 	// secret holds those whose value is kept and was sensitive.
 	secret []string
+	// machine is where the provider runs, empty for this computer.
+	machine string
 }
 
 // former returns the last value of the object, to tell what changed since.
@@ -87,16 +89,30 @@ func (e *Engine) Configure(source *config.Source, value cty.Value) hcl.Diagnosti
 	e.sources[source.Name] = source
 	e.tunnels.use(source)
 	value, _ = value.UnmarkDeep()
-	if former, ok := e.configured[source.Name]; ok && former.RawEquals(value) || !value.IsWhollyKnown() {
+	where, known := e.placementOf(source)
+	if !known || !value.IsWhollyKnown() {
+		return nil
+	}
+	var before placement
+	if sent := e.senders.of(source.Name); sent != nil {
+		before = sent.placement
+	}
+	if former, ok := e.configured[source.Name]; ok && former.RawEquals(value) && before == where {
 		return nil
 	} else if ok {
 		return hcl.Diagnostics{{Severity: hcl.DiagError, Summary: "Provider configured twice", Detail: fmt.Sprintf("The configuration of the provider %q changed during the apply: plan again.", source.Name)}}
+	}
+	if where != (placement{}) {
+		// The machine is only reached when the provider is needed.
+		e.senders.place(source, where, value)
+		e.configured[source.Name] = value
+		return nil
 	}
 	running, err := e.Provider(source)
 	if err != nil {
 		return hcl.Diagnostics{failure("Cannot start a provider", err, source.Range.Ptr())}
 	}
-	diags := e.tunnels.explain(source.Name, running.Configure(e.context, value))
+	diags := e.explain(source.Name, running.Configure(e.context, value))
 	if !diags.HasErrors() {
 		e.configured[source.Name] = value
 	}
@@ -140,8 +156,8 @@ func (e *Engine) Value(resource *config.Resource) (cty.Value, hcl.Diagnostics) {
 	if diags.HasErrors() {
 		return cty.DynamicVal, diags
 	}
-	compared, compareDiags := e.compare(running, address, resource, declared, former, configured)
-	if diags = append(diags, e.tunnels.explain(resource.Provider.Name, compareDiags)...); diags.HasErrors() {
+	compared, compareDiags := e.compare(schema, address, resource, declared, former, configured)
+	if diags = append(diags, e.explain(resource.Provider.Name, compareDiags)...); diags.HasErrors() {
 		return cty.DynamicVal, diags
 	}
 	e.objects[address] = compared
@@ -151,10 +167,9 @@ func (e *Engine) Value(resource *config.Resource) (cty.Value, hcl.Diagnostics) {
 
 // compare plans the change of a declared object. The former comparison, when
 // there is one, gives the object that was found.
-func (e *Engine) compare(running *provider.Provider, address string, resource *config.Resource, declared cty.Value, former *object, configured bool) (*object, hcl.Diagnostics) {
-	schema := running.Resources[resource.Type]
+func (e *Engine) compare(schema *provider.Schema, address string, resource *config.Resource, declared cty.Value, former *object, configured bool) (*object, hcl.Diagnostics) {
 	none := provider.Object{Value: cty.NullVal(schema.Type())}
-	o := &object{source: resource.Provider, typeName: resource.Type, recorded: e.saved.Objects[address], found: none, last: none.Value, declared: declared, action: Create}
+	o := &object{source: resource.Provider, typeName: resource.Type, recorded: e.saved.Objects[address], found: none, last: none.Value, declared: declared, action: Create, machine: e.machineOf(resource.Provider.Name)}
 	o.sensitive = sensitiveNames(schema, resource.Declared)
 	if o.recorded != nil && o.recorded.Type != resource.Type {
 		return nil, hcl.Diagnostics{failure("Another type", fmt.Errorf("the state has a %s at this address", o.recorded.Type), nil)}
@@ -165,11 +180,14 @@ func (e *Engine) compare(running *provider.Provider, address string, resource *c
 		}
 		return o, nil
 	}
-	var diags hcl.Diagnostics
+	running, diags := e.acting(resource.Provider)
+	if diags.HasErrors() {
+		return nil, diags
+	}
 	if former != nil && former.planned != nil {
 		o.last, o.found = former.last, former.found
 	} else if o.recorded != nil {
-		if diags = e.read(running, o); diags.HasErrors() {
+		if diags = append(diags, e.read(running, o)...); diags.HasErrors() {
 			return nil, diags
 		}
 	}
@@ -250,17 +268,17 @@ func (e *Engine) removed(address string) (*object, error) {
 	if _, ok := e.configured[recorded.Provider]; !ok {
 		return nil, fmt.Errorf("%s: %s", address, unknownSettings(recorded.Provider).Detail)
 	}
-	running, err := e.Provider(source)
-	if err != nil {
-		return nil, err
+	running, diags := e.acting(source)
+	if diags.HasErrors() {
+		return nil, fmt.Errorf("%s: %w", address, withoutPosition(diags))
 	}
 	schema, ok := running.Resources[recorded.Type]
 	if !ok {
 		return nil, fmt.Errorf("%s: the provider %q no longer has the type %q", address, recorded.Provider, recorded.Type)
 	}
-	o := &object{source: source, typeName: recorded.Type, recorded: recorded, declared: cty.NullVal(schema.Type()), action: Delete, sensitive: recorded.Sensitive}
+	o := &object{source: source, typeName: recorded.Type, recorded: recorded, declared: cty.NullVal(schema.Type()), action: Delete, sensitive: recorded.Sensitive, machine: e.machineOf(source.Name)}
 	if diags := e.read(running, o); diags.HasErrors() {
-		return nil, fmt.Errorf("%s: %w", address, withoutPosition(e.tunnels.explain(source.Name, diags)))
+		return nil, fmt.Errorf("%s: %w", address, withoutPosition(e.explain(source.Name, diags)))
 	}
 	if o.found.Value.IsNull() {
 		o.action = Forget
@@ -395,6 +413,13 @@ func (p *Plan) applyObject(change *Change, done func(*Change)) error {
 		return err
 	}
 	schema := running.Resources[o.typeName]
+	switch o.action {
+	case Create, Update, Replace, Delete:
+		var diags hcl.Diagnostics
+		if running, diags = p.engine.acting(o.source); diags.HasErrors() {
+			return withoutPosition(diags)
+		}
+	}
 	none := provider.Object{Value: cty.NullVal(schema.Type())}
 	save := func(made provider.Object, unfinished, finished bool) error {
 		p.mutex.Lock()
@@ -424,7 +449,7 @@ func (p *Plan) applyObject(change *Change, done func(*Change)) error {
 	case Delete, Replace:
 		left, diags := running.Apply(p.engine.context, o.typeName, o.found, provider.Object{Value: none.Value, Private: o.found.Private}, none.Value)
 		if diags.HasErrors() {
-			return errors.Join(withoutPosition(p.engine.tunnels.explain(o.source.Name, diags)), save(left, o.recorded.Unfinished, false))
+			return errors.Join(withoutPosition(p.engine.explain(o.source.Name, diags)), save(left, o.recorded.Unfinished, false))
 		}
 		result = none
 	}
@@ -441,7 +466,11 @@ func (p *Plan) applyObject(change *Change, done func(*Change)) error {
 		made, diags := running.Apply(p.engine.context, o.typeName, before, o.planned.Object, o.planned.Declared)
 		if diags.HasErrors() {
 			// What was made before the failure must not be lost.
-			return errors.Join(withoutPosition(p.engine.tunnels.explain(o.source.Name, diags)), save(made, before.Value.IsNull(), false))
+			failed := withoutPosition(p.engine.explain(o.source.Name, diags))
+			if host, lost := p.engine.lost(o.source.Name); lost && before.Value.IsNull() && made.Value.IsNull() {
+				failed = fmt.Errorf("%w\nIt may have been made without being in the state: look for it on %s, then import it with tofa import, or remove it", failed, host)
+			}
+			return errors.Join(failed, save(made, before.Value.IsNull(), false))
 		}
 		result = made
 	}

@@ -70,6 +70,9 @@ func (p *Plan) describe(madeAt time.Time) ([]byte, error) {
 			return nil, err
 		}
 		if o := change.object; o != nil {
+			if o.source.RunOn != nil && o.source.RunOn.Host != nil {
+				one.Host = o.hostName()
+			}
 			one.Drifted = o.recorded != nil && !o.found.Value.RawEquals(o.former())
 		}
 		shown.Changes = append(shown.Changes, one)

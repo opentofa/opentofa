@@ -23,8 +23,9 @@ import (
 // its name.
 type Source struct {
 	Name string
-	// Program is the path of the provider, empty when it is published.
-	Program string
+	// Program is the path of the provider, empty when it is published, and Declared
+	// the one that the file gives, whose links are not followed.
+	Program, Declared string
 	// Published is the address of a published provider, nil for a program, and
 	// Constraint tells which of its versions fit.
 	Published  *registry.Address
@@ -32,6 +33,9 @@ type Source struct {
 	Range      hcl.Range
 	// Tunnels holds the names of the tunnels that its configuration uses.
 	Tunnels []string
+	// RunOn is the machine that the provider runs on, nil for this computer. It is
+	// set before the engine gets the configuration of the provider.
+	RunOn *RunOn
 
 	// written is the source as it is in the file.
 	written string
@@ -93,7 +97,8 @@ func (c *Config) decodeProviders(block *hcl.Block) hcl.Diagnostics {
 			if _, remote := c.parser.rootOf(c.dir); remote {
 				diags = append(diags, invalid(attribute.Expr, "A remote module only uses published providers: it does not choose a program of this computer.")...)
 			}
-			source.Program = absolute(filepath.Join(c.dir, source.written))
+			source.Declared = filepath.Join(c.dir, source.written)
+			source.Program = absolute(source.Declared)
 		}
 		c.Providers[name] = source
 	}
@@ -248,16 +253,32 @@ func (r *resolver) addProviders() hcl.Diagnostics {
 		if !ok {
 			given = settings{body: hcl.EmptyBody(), rng: source.Range}
 		}
+		place, body, placeDiags := r.placementOf(given, running.Config)
+		if diags = append(diags, placeDiags...); placeDiags.HasErrors() {
+			continue
+		}
 		spec := running.Config.Spec()
-		references := dynblock.VariablesHCLDec(given.body, spec)
+		references := dynblock.VariablesHCLDec(body, spec)
 		source.Tunnels = tunnelsOf(references)
+		if place != nil && len(source.Tunnels) > 0 {
+			diags = append(diags, &hcl.Diagnostic{
+				Severity: hcl.DiagError, Summary: "Tunnel for a provider on a machine",
+				Detail:  fmt.Sprintf("A tunnel starts on this computer, and the provider %q runs on a machine: give it the address as this machine sees it.", name),
+				Subject: given.rng.Ptr(),
+			})
+			continue
+		}
 		r.nodes[providerNode(name)] = node{
-			declared:   given.rng,
-			references: references,
+			declared:    given.rng,
+			expressions: place.expressions(),
+			links:       place.links(),
+			references:  references,
 			evaluate: func(known scope) (cty.Value, hcl.Diagnostics) {
-				r.inherited[providerNode(name)] = r.dependenciesOf(references)
-				value, diags := known.body(given.body, spec)
-				if !diags.HasErrors() {
+				on, before, diags := r.place(known, place)
+				source.RunOn = on
+				r.inherited[providerNode(name)] = union(r.dependenciesOf(references), before)
+				value, valueDiags := known.body(body, spec)
+				if diags = append(diags, valueDiags...); !diags.HasErrors() {
 					diags = append(diags, r.engine.Configure(source, value)...)
 				}
 				return cty.DynamicVal, at(diags, given.rng)

@@ -237,6 +237,7 @@ func (c *Change) sum() (string, error) {
 		OnDelete                                         bool
 		Values                                           map[string][]byte
 		ObjectCauses                                     []string
+		Machine                                          string `json:",omitempty"`
 	}{
 		Host: c.Host, Endpoint: c.at.host.Endpoint(), Before: c.before.host.Endpoint(), Former: c.Former, Action: c.Action,
 		Actual: c.rest(c.Actual), Previous: c.before.matches.Erase(c.Previous), Desired: c.rest(c.Desired),
@@ -254,7 +255,7 @@ func (c *Change) sum() (string, error) {
 		values["deferred"] = d.target.declared.Value
 	}
 	if o := c.object; o != nil {
-		covered.ObjectCauses = o.causes
+		covered.ObjectCauses, covered.Machine = o.causes, o.machine
 		ignored := o.ignored
 		if o.action == Replace {
 			ignored = provider.Ignored{}

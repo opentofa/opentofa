@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"io/fs"
 
 	"github.com/hashicorp/hcl/v2"
 
@@ -74,6 +75,15 @@ func planOne(from source, stdout, stderr io.Writer, changing map[string]bool) in
 	return ExitOK
 }
 
+// agents are those that are sent to the machines, the ones of this program when it
+// is nil. The tests have their own.
+var agents fs.FS
+
+// connector returns what reaches the machines.
+func (s source) connector() transport.Connector {
+	return transport.Connector{SSHConfig: s.sshConfig, Agents: agents}
+}
+
 // planner is plan.New or plan.Destroy.
 type planner func(*config.Config, *state.Store, plan.Connect) (*plan.Plan, hcl.Diagnostics)
 
@@ -109,8 +119,9 @@ func makePlan(planned planner, recall bool, from source, store *state.Store, std
 		engine.Compare(recorded)
 	}
 	engine.ReadRemoteStates(remote)
-	connector := transport.Connector{SSHConfig: from.sshConfig}
+	connector := from.connector()
 	engine.OpenTunnels(connector.Tunnel)
+	engine.SendProviders(connector.Send, stderr)
 	configuration, diags := from.load(engine)
 	if diags.HasErrors() {
 		return nil, report(stderr, configuration, diags)

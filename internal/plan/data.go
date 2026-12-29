@@ -46,8 +46,13 @@ func (e *Engine) Data(source *config.Resource) (cty.Value, hcl.Diagnostics) {
 	if diags.HasErrors() || !configured || !declared.IsWhollyKnown() || e.changing(source.After) {
 		return unknown, diags
 	}
-	value, readDiags := running.ReadData(e.context, source.Type, declared)
-	readDiags = e.tunnels.explain(source.Provider.Name, readDiags)
+	value := cty.DynamicVal
+	acting, readDiags := e.acting(source.Provider)
+	if !readDiags.HasErrors() {
+		var found hcl.Diagnostics
+		value, found = acting.ReadData(e.context, source.Type, declared)
+		readDiags = append(readDiags, e.explain(source.Provider.Name, found)...)
+	}
 	if readDiags.HasErrors() && e.recall {
 		// What is only removed, or an action, may not need it.
 		for _, diagnostic := range readDiags {

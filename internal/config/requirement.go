@@ -58,7 +58,7 @@ func (r *Requirements) add(parser *reader, dir string, call *hcl.Range, seen map
 	}
 	for _, name := range slices.Sorted(maps.Keys(config.Providers)) {
 		if source := config.Providers[name]; source.Published != nil {
-			r.List = append(r.List, registry.Requirement{Address: *source.Published, Constraint: source.Constraint, From: source.Range.String()})
+			r.List = append(r.List, registry.Requirement{Address: *source.Published, Constraint: source.Constraint, From: source.Range.String(), OnMachine: config.runsOnMachine(name)})
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(config.Modules)) {

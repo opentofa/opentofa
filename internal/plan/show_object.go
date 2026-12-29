@@ -42,7 +42,11 @@ func (c *Change) showDeferred(text *strings.Builder) {
 
 func (c *Change) showObject(text *strings.Builder) {
 	o := c.object
-	fmt.Fprintf(text, "%s: %s\n", c.Address, o.action)
+	where := ""
+	if host := o.hostName(); host != "" {
+		where = " on " + host
+	}
+	fmt.Fprintf(text, "%s%s: %s\n", c.Address, where, o.action)
 	if o.recorded != nil {
 		if o.found.Value.IsNull() {
 			text.WriteString("  drift: deleted outside of tofa\n")

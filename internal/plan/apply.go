@@ -53,8 +53,7 @@ func (p *Plan) Apply(done func(*Change)) error {
 			if triggered(i, before) {
 				p.Changes[i].Action = Run
 			}
-			// An object of a provider is on no machine: what is there stays.
-			touched[i] = touched[i] || touched[before] && p.Changes[before].object == nil && p.Changes[i].follows(p.Changes[before])
+			touched[i] = touched[i] || touched[before] && p.Changes[before].changesMachine() && p.Changes[i].follows(p.Changes[before])
 		}
 		if stopped[i] {
 			return
@@ -115,6 +114,10 @@ func (p *Plan) Apply(done func(*Change)) error {
 func (c *Change) follows(other *Change) bool {
 	return slices.Contains(c.dependsOn, other.Address) || slices.Contains(other.dependsOn, c.Address)
 }
+
+// changesMachine tells whether a change may change what is on a machine. An object of
+// a provider is on none, unless its provider runs there.
+func (c *Change) changesMachine() bool { return c.object == nil || c.object.source.RunOn != nil }
 
 func (c *Change) sharesMachine(other *Change) bool {
 	for _, a := range []place{c.at, c.before} {

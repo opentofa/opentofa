@@ -72,6 +72,9 @@ Command options:
   -allow-unsigned=NAME
                     with init, accept this provider, or the modules of this
                     repository, without a signature; can be repeated
+  -platform=OS_ARCH
+                    with init, install the providers that run on a machine for
+                    its platform too, such as linux_arm64; can be repeated
   -check            with docs, fail when README.md is missing or out of date
 
 Options:
