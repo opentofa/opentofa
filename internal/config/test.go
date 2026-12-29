@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/hashicorp/hcl/v2"
-	"github.com/hashicorp/hcl/v2/hclparse"
 	"github.com/zclconf/go-cty/cty"
 )
 
@@ -36,7 +35,7 @@ type Test struct {
 	Range hcl.Range
 
 	dir    string
-	parser *hclparse.Parser
+	parser *reader
 	// hosts are the blocks of the hosts of the file: names and addresses to give
 	// to the configuration.
 	hosts     []*hcl.Block
@@ -63,7 +62,7 @@ var runSchema = &hcl.BodySchema{
 // LoadTests reads the tests of the configuration of a directory. The result is
 // never nil: its files give the source of the diagnostics.
 func LoadTests(dir string) (*Tests, hcl.Diagnostics) {
-	parser := hclparse.NewParser()
+	parser := newReader()
 	tests := &Tests{Files: parser.Files()}
 	paths, diags := list(filepath.Join(dir, TestDirectory))
 	for _, path := range paths {

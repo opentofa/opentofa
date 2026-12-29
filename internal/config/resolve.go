@@ -63,7 +63,7 @@ func newResolver(c *Config, given caller) *resolver {
 		Config:    c,
 		caller:    given,
 		nodes:     map[string]node{},
-		known:     scope{values: map[string]cty.Value{}, functions: functions(c.dir)},
+		known:     scope{values: map[string]cty.Value{}, functions: functions(c.dir, c.parser.text)},
 		instances: map[string][]string{},
 		inherited: map[string][]string{},
 		members:   map[string][]string{},

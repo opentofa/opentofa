@@ -23,9 +23,9 @@ import (
 
 // functions returns the functions that expressions can call. The paths are
 // relative to the directory of the configuration.
-func functions(dir string) map[string]function.Function {
+func functions(dir string, read readerOfText) map[string]function.Function {
 	all := map[string]function.Function{
-		"file":         readFile(dir),
+		"file":         readFile(dir, read),
 		"alltrue":      allTrue,
 		"base64encode": base64Encode,
 		"can":          tryfunc.CanFunc,
@@ -54,7 +54,7 @@ func functions(dir string) map[string]function.Function {
 		"values":       stdlib.ValuesFunc,
 	}
 	// A template cannot read another one.
-	all["templatefile"] = templateFile(dir, maps.Clone(all))
+	all["templatefile"] = templateFile(dir, read, maps.Clone(all))
 	return all
 }
 
@@ -109,12 +109,12 @@ var contains = function.New(&function.Spec{
 })
 
 // readFile returns a function that reads a text file.
-func readFile(dir string) function.Function {
+func readFile(dir string, read readerOfText) function.Function {
 	return function.New(&function.Spec{
 		Params: []function.Parameter{{Name: "path", Type: cty.String}},
 		Type:   function.StaticReturnType(cty.String),
 		Impl: func(args []cty.Value, _ cty.Type) (cty.Value, error) {
-			_, content, err := readText(dir, args[0].AsString())
+			_, content, err := read(dir, args[0].AsString())
 			if err != nil {
 				return cty.UnknownVal(cty.String), function.NewArgError(0, err)
 			}
@@ -123,11 +123,20 @@ func readFile(dir string) function.Function {
 	})
 }
 
+// readerOfText returns the path and the content of a text file, whose path may be
+// relative to a directory.
+type readerOfText func(dir, path string) (string, string, error)
+
+func pathFrom(dir, path string) string {
+	if filepath.IsAbs(path) {
+		return path
+	}
+	return filepath.Join(dir, path)
+}
+
 // readText returns the path and the content of a text file.
 func readText(dir, path string) (string, string, error) {
-	if !filepath.IsAbs(path) {
-		path = filepath.Join(dir, path)
-	}
+	path = pathFrom(dir, path)
 	content, err := os.ReadFile(path)
 	if err != nil {
 		return path, "", err
@@ -140,13 +149,13 @@ func readText(dir, path string) (string, string, error) {
 
 // templateFile returns a function that reads a text file and replaces its
 // expressions, which only see the values given to the function.
-func templateFile(dir string, functions map[string]function.Function) function.Function {
+func templateFile(dir string, read readerOfText, functions map[string]function.Function) function.Function {
 	return function.New(&function.Spec{
 		Params: []function.Parameter{{Name: "path", Type: cty.String}, {Name: "values", Type: cty.DynamicPseudoType}},
 		Type:   function.StaticReturnType(cty.String),
 		Impl: func(args []cty.Value, _ cty.Type) (cty.Value, error) {
 			unknown := cty.UnknownVal(cty.String)
-			path, content, err := readText(dir, args[0].AsString())
+			path, content, err := read(dir, args[0].AsString())
 			if err != nil {
 				return unknown, function.NewArgError(0, err)
 			}

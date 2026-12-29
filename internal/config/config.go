@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/hashicorp/hcl/v2"
-	"github.com/hashicorp/hcl/v2/hclparse"
 )
 
 // Extension is the extension of the configuration files.
@@ -40,8 +39,12 @@ type Config struct {
 	// depends on.
 	Order []string
 
+	// Engine runs the providers, nil when there is none.
+	Engine Engine
+
+	inputs   map[string]string
 	dir      string
-	parser   *hclparse.Parser
+	parser   *reader
 	settings map[string]settings
 }
 
@@ -51,7 +54,12 @@ type Config struct {
 // replaces their default. The engine runs the providers; it may be nil when
 // there is none.
 func Load(dir string, inputs map[string]string, engine Engine) (*Config, hcl.Diagnostics) {
-	config, diags := read(hclparse.NewParser(), dir)
+	return evaluate(newReader(), dir, inputs, engine)
+}
+
+func evaluate(files *reader, dir string, inputs map[string]string, engine Engine) (*Config, hcl.Diagnostics) {
+	config, diags := read(files, dir)
+	config.inputs, config.Engine = inputs, engine
 	if diags.HasErrors() {
 		return config, diags
 	}
@@ -75,7 +83,7 @@ func Load(dir string, inputs map[string]string, engine Engine) (*Config, hcl.Dia
 
 // read reads the blocks of the files of a directory. Their references are not
 // resolved. The parser holds the files that were already read.
-func read(parser *hclparse.Parser, dir string) (*Config, hcl.Diagnostics) {
+func read(parser *reader, dir string) (*Config, hcl.Diagnostics) {
 	config := &Config{
 		dir:       dir,
 		parser:    parser,
@@ -91,7 +99,7 @@ func read(parser *hclparse.Parser, dir string) (*Config, hcl.Diagnostics) {
 		settings:  map[string]settings{},
 	}
 
-	paths, diags := list(dir)
+	paths, diags := parser.list(dir)
 	for _, path := range paths {
 		_, fileDiags := parser.ParseHCLFile(path)
 		diags = append(diags, fileDiags...)
