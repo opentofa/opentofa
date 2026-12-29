@@ -172,7 +172,7 @@ resource "file" "part" {
 | --- | --- |
 | `path` | absolute path; its directory must exist |
 | `content` | content of the file |
-| `mode` | permissions in octal, `"0644"` by default |
+| `mode` | permissions in octal, `"0644"` by default, `"0600"` when the content is sensitive |
 | `owner`, `group` | names of the user and of the group it belongs to |
 | `validate` | command that accepts or refuses the new file, with `%s` in place of its path |
 
@@ -1024,7 +1024,6 @@ variable "password" {
 resource "file" "database" {
   host       = host.web1
   path       = "/etc/app/database.conf"
-  mode       = "0600"
   content    = "password = ${var.password}\n"
   privileged = true
 }
@@ -1033,7 +1032,8 @@ resource "file" "database" {
 Give its value in the environment, as an option can be seen by the other users
 of the computer: `TOFA_VAR_password`. Only the content of a file and a
 sensitive output can use a sensitive value. The plan then tells that the content changes, without a
-difference or a sum. The file on the machine is in clear: choose its `mode`.
+difference or a sum. The file on the machine is in clear: without a `mode`, only
+its owner can read it.
 
 ## Development
 
