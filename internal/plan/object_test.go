@@ -17,6 +17,7 @@ import (
 	"github.com/opentofa/opentofa/internal/config"
 	"github.com/opentofa/opentofa/internal/provider/providertest"
 	"github.com/opentofa/opentofa/internal/state"
+	"github.com/opentofa/opentofa/internal/transport"
 )
 
 // objects is a lab whose configuration has the provider of the tests.
@@ -47,6 +48,7 @@ func (o *objects) planned(planner func(*config.Config, *state.Store, Connect) (*
 	} else {
 		engine.Compare(saved)
 	}
+	engine.OpenTunnels(transport.Connector{}.Tunnel)
 	configuration, diags := config.Load(o.configuration, nil, engine)
 	if diags.HasErrors() {
 		engine.Close()
