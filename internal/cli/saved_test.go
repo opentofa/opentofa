@@ -181,6 +181,36 @@ output "id" { value = test_thing.a.id }
 	wantText(t, path, "id of a")
 }
 
+// What a data source gives is read again: the plan is refused once it differs.
+func TestSavedPlanOfADataSource(t *testing.T) {
+	path, objects := filepath.Join(t.TempDir(), "id"), t.TempDir()
+	made := func(id string) {
+		overwrite(t, providertest.Path(objects, "a"), `{"name":"a","size":1,"id":"`+id+`","secret":"s","rule":[]}`)
+	}
+	made("first")
+	dir := configure(t, `host "me" { connection = "local" }
+providers {
+  test = { source = "./terraform-provider-test" }
+}
+provider "test" { dir = "`+objects+`" }
+data "test_thing" "a" { name = "a" }
+resource "file" "id" {
+  host    = host.me
+  path    = "`+path+`"
+  content = data.test_thing.a.id
+}
+`)
+	providertest.Link(t, dir)
+	planFile := filepath.Join(t.TempDir(), "plan")
+	run(t, ExitOK, "", "-chdir="+dir, "plan", "-out", planFile)
+	made("second")
+	_, stderr := run(t, ExitError, "", "-chdir="+dir, "apply", planFile)
+	wantContains(t, stderr, "file.id: create, but not from or to the same thing")
+	made("first")
+	run(t, ExitOK, "", "-chdir="+dir, "apply", planFile)
+	wantText(t, path, "first")
+}
+
 func TestSavedPlanInstallsItsProviders(t *testing.T) {
 	server, _ := publish(t)
 	dir := configure(t, `providers {
