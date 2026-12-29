@@ -109,11 +109,13 @@ func makePlan(planned planner, recall bool, from source, store *state.Store, std
 		engine.Compare(recorded)
 	}
 	engine.ReadRemoteStates(remote)
+	connector := transport.Connector{SSHConfig: from.sshConfig}
+	engine.OpenTunnels(connector.Tunnel)
 	configuration, diags := from.load(engine)
 	if diags.HasErrors() {
 		return nil, report(stderr, configuration, diags)
 	}
-	changes, planDiags := planned(configuration, store, transport.Connector{SSHConfig: from.sshConfig}.Connect)
+	changes, planDiags := planned(configuration, store, connector.Connect)
 	if code := report(stderr, configuration, append(diags, planDiags...)); code != ExitOK {
 		return nil, code
 	}
