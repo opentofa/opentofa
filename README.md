@@ -12,6 +12,7 @@ opentofa is the project, `tofa` its command.
 
 ```bash
 tofa init                         # install the published providers and the remote modules
+tofa init -platform=linux_arm64   # also for a machine that runs one of them
 tofa validate                     # check the configuration of a directory
 tofa test                         # run the tests of a configuration or a module
 tofa docs                         # show the documentation of a module, in Markdown
@@ -926,7 +927,8 @@ resource "file" "password" {
 - `provider "NAME" { ... }` configures a provider that needs it. Only the
   configuration that is applied has this block; a module lists the providers it
   uses.
-- The provider runs on this computer, not on the machines.
+- The provider runs on this computer, unless its block tells that it runs
+  [on a machine](#providers-on-a-machine).
 
 What a provider only knows once it has made an object is shown as
 `(known after apply)`, also in the files and the outputs that use it. During the
@@ -975,8 +977,9 @@ To see what the next apply will change, run tofa plan.
   types and does not import them.
 - An ID can be a secret, such as a password. `tofa` does not show the one that it is
   given, but the shell may keep it in its history.
-- A provider that uses a [tunnel](#tunnels) finds the object through it. The command
-  then takes `-ssh-config`, as `apply` does.
+- A provider that uses a [tunnel](#tunnels), or that runs
+  [on a machine](#providers-on-a-machine), finds the object there. The command then
+  takes `-ssh-config`, as `apply` does.
 - What is on a machine needs no import: `apply` manages what is already there,
   and [`tofa discover`](#existing-machines) writes its declaration.
 
@@ -1009,9 +1012,9 @@ resource "file" "license" {
 
 ### Tunnels
 
-A provider runs on this computer, and some of the APIs that it manages can only be
-reached from their machine, such as the one of a k3s cluster. A tunnel leads to
-them through the SSH connection of a host:
+A provider runs on this computer by default, and some of the APIs that it manages can
+only be reached from their machine, such as the one of a k3s cluster. A tunnel leads
+to them through the SSH connection of a host:
 
 ```hcl
 tunnel "k3s" {
@@ -1062,6 +1065,89 @@ credentials can also be given to the providers by sensitive variables. As they o
 exist once the cluster runs, install it with a former `apply`, or in another unit of
 a [stack](#stacks).
 
+### Providers on a machine
+
+With `run_on`, a provider runs on a machine instead of this computer:
+
+```hcl
+provider "local" {
+  run_on     = host.server
+  privileged = true
+}
+
+resource "local_file" "note" {
+  filename = "/srv/app/note"
+  content  = "This file is on the server.\n"
+}
+```
+
+Prefer a [tunnel](#tunnels) when the provider only needs to reach an address: nothing
+is sent, and the credentials stay on this computer. Run the provider on the machine
+when it reads files there, such as credentials that must not leave it, runs its
+programs, or uses a socket that is not a network port.
+
+- `run_on` is a reference to a host. `privileged = true` runs the provider as root,
+  with a `sudo` that does not ask for a password, as for the
+  [resources of the host](#hosts). A provider that has arguments with these names
+  keeps them.
+- `tofa` sends the program through the SSH connection of the host, once for each
+  command, when the provider is first needed, and tells it. It is compressed: a
+  program of 66 MB is 20 MB to send. A plan that has to read or plan an object
+  sends it too.
+- The program is in a temporary directory that only its user can read, and listens
+  on no network port: `tofa` speaks to it through the SSH connection. It stops and
+  the directory is deleted at the end of the command, also after an error, an
+  interruption or a lost connection.
+- The files, the programs and the addresses that the provider uses are those of the
+  machine, and so are its environment variables: those of this computer are not
+  given to it. A relative path starts from the directory where SSH opens a session.
+- The objects come after what the `provider` block refers to, and after their own
+  `depends_on`, which can name resources of the machine.
+- A provider is configured by the plan as soon as its arguments are known, even if
+  what it needs is only installed by the same apply. When it does not accept that,
+  install this with a former `apply`, or in another unit of a [stack](#stacks). When the
+  address of the host or an argument is only known after the apply of something else,
+  the provider starts during the apply, just after it.
+- `validate` and `test` reach no machine. They run the provider on this computer, to
+  know its types and to check what is declared; the other commands do so too. The
+  provider must exist for both platforms.
+- For a host whose connection is `"local"`, the provider runs here, and `privileged`
+  uses `sudo` when you are not root. The latter needs Linux.
+- A provider runs on one machine. To change `run_on` has the objects looked for on the
+  new machine, and those of the former one stay there: remove them first.
+- `tofa state rm` does not need the machine.
+- The configuration of such a provider cannot use a tunnel, which starts on this
+  computer.
+
+When the machine has another platform than this computer, `init` installs the
+provider for both. It reaches no machine, so name the platform, and commit the lock
+file that it changes:
+
+```console
+$ tofa init -platform=linux_arm64
+hashicorp/local 2.5.3: already installed
+hashicorp/local 2.5.3 for linux_arm64: downloading
+hashicorp/local 2.5.3 for linux_arm64: installed, signed by E3E6E43D84CB852EADB0051D0C0AF313E5FD9F80
+The versions are in .tofa.lock.hcl: commit this file.
+```
+
+Without it, `plan` and `apply` stop and tell the command to run. The machines are
+those that `tofa` can manage: Linux on `amd64` or `arm64`. What is sent has the hash of the lock
+file. For a provider that is a file, such as `./terraform-provider-app`, put the program for
+another platform next to it, as `./terraform-provider-app_linux_arm64`.
+
+When the connection is lost, or when the provider stops, the change under way fails and the
+state keeps what was made before. An object that was being created may then exist
+without being in the state: the error tells it. Look for it on the machine, then import
+it or remove it. A connection that is lost is not opened again by the same command.
+
+The machine sees all that the provider gets: its configuration and the values of its
+objects, even sensitive. Only run a provider on a machine that you trust with them. A
+hostile machine can also answer in place of the provider, thus give wrong values to
+the objects of this provider, to its data sources and to what uses them. `tofa` takes
+the types from the provider of this computer, bounds the size of the answers, and
+replaces the control characters of the messages.
+
 ### Installation of the providers
 
 ```console
@@ -1097,7 +1183,8 @@ hashes of its files. Commit it: the others get the same files, or an error. `ini
 keeps these versions; `tofa init -upgrade` chooses the newest ones that fit, and
 warns when the key is another one. On a system or a processor that the file does
 not know yet, `init` checks the archive with the hashes that are there and adds the
-one of its files. OpenTofu keeps its own file, `.terraform.lock.hcl`, which `tofa`
+one of its files. `tofa init -platform=linux_arm64` does the same for the providers that
+run [on a machine](#providers-on-a-machine) of another platform. OpenTofu keeps its own file, `.terraform.lock.hcl`, which `tofa`
 neither reads nor changes.
 
 The providers are in a cache shared by all the configurations, `tofa/providers` in
