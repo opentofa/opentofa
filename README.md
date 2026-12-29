@@ -778,6 +778,36 @@ removed {
   those that the state spares.
 - Once it is applied, the block has no effect and can go.
 
+### Replaced with another resource
+
+`replace_triggered_by` deletes the object and makes it again when something else changes:
+
+```hcl
+resource "file" "cache" {
+  host    = host.web1
+  path    = "/var/lib/app/cache.json"
+  content = "{}"
+  lifecycle {
+    replace_triggered_by = [file.settings.content]
+  }
+}
+```
+
+- The list names resources (`file.settings`), instances (`file.settings["a"]`,
+  `file.settings[each.key]`, `file.settings[count.index]`) or their arguments
+  (`file.settings.content`). A variable, a local value, a data source or a module cannot be there.
+- A resource, or an instance, counts when it is created, updated or replaced; an argument
+  counts when its value changes, or may change, and when its object is created or replaced.
+- What the list names is a dependency: it is changed first.
+- The plan says `replace`, and tells for which change. The new object has all that is declared, even
+  what `ignore_changes` ignores.
+- The object must be one that `tofa` can delete: not a `check`, a `command` without `delete`,
+  or a package that was there before.
+- A resource of a provider can only name others of a provider: its change is planned
+  before the machines are compared.
+- As in Terraform, nothing remembers a trigger: if the apply fails between both
+  changes, the next plan no longer replaces the object.
+
 `lifecycle` has no other setting.
 
 ## Existing machines
