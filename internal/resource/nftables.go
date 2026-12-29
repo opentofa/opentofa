@@ -124,10 +124,17 @@ func ignoreMissing(err error) error {
 	return err
 }
 
+// dynamicSet finds a set that the rules fill themselves.
+var dynamicSet = regexp.MustCompile(`(?m)^\s*flags .*\bdynamic\b`)
+
 // listTable returns a table without its counters, or nothing when there is no
-// such table.
+// such table. The elements of the sets are left out when rules add some.
 func listTable(root, table string) (string, error) {
-	text, err := output(root, "nft", append([]string{"--stateless", "list", "table"}, strings.Fields(table)...)...)
+	list := append([]string{"list", "table"}, strings.Fields(table)...)
+	text, err := output(root, "nft", append([]string{"--stateless"}, list...)...)
+	if err == nil && dynamicSet.MatchString(text) {
+		text, err = output(root, "nft", append([]string{"--stateless", "--terse"}, list...)...)
+	}
 	if err != nil && strings.Contains(err.Error(), "No such file or directory") {
 		return "", nil
 	}
