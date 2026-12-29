@@ -43,6 +43,8 @@ type State struct {
 	Salt []byte `json:"salt,omitempty"`
 	// Resources holds the managed resources by address.
 	Resources map[string]*Resource `json:"resources"`
+	// Objects holds the objects of the providers by address.
+	Objects map[string]*Object `json:"objects,omitempty"`
 	// Pending holds the actions that were triggered and are not done yet.
 	Pending map[string]bool `json:"pending,omitempty"`
 	// Undo holds, by action that can be undone, what undoes the changes made
@@ -90,6 +92,44 @@ type Resource struct {
 	DependsOn []string          `json:"depends_on,omitempty"`
 	// Versions are the contents that were applied, the last one first.
 	Versions []Version `json:"versions,omitempty"`
+}
+
+// Object is an object that a provider manages.
+type Object struct {
+	// Provider is the name of the provider.
+	Provider string `json:"provider"`
+	Type     string `json:"type"`
+	// SchemaVersion is the version of the form of the value.
+	SchemaVersion int64           `json:"schema_version"`
+	Value         json.RawMessage `json:"value"`
+	// Private is what the provider keeps with the object, for itself.
+	Private []byte `json:"private,omitempty"`
+	// Sensitive holds the names of the attributes that must not be shown.
+	Sensitive []string `json:"sensitive,omitempty"`
+	// Unfinished tells that the object was made and that its creation failed: it
+	// is to be replaced.
+	Unfinished bool     `json:"unfinished,omitempty"`
+	DependsOn  []string `json:"depends_on,omitempty"`
+}
+
+// Hide replaces the values that must not be shown.
+func (o *Object) Hide() error {
+	o.Private = nil
+	if len(o.Sensitive) == 0 {
+		return nil
+	}
+	values := map[string]json.RawMessage{}
+	if err := json.Unmarshal(o.Value, &values); err != nil {
+		return err
+	}
+	for _, name := range o.Sensitive {
+		if string(values[name]) != "null" {
+			values[name] = json.RawMessage(`"sensitive"`)
+		}
+	}
+	text, err := json.Marshal(values)
+	o.Value = text
+	return err
 }
 
 // Version is a content that was applied.
@@ -150,7 +190,7 @@ func (s *Store) Read() (*State, error) {
 		s.clear = err == nil
 	}
 	if errors.Is(err, fs.ErrNotExist) {
-		return &State{Format: format, Resources: map[string]*Resource{}}, nil
+		return &State{Format: format, Resources: map[string]*Resource{}, Objects: map[string]*Object{}}, nil
 	}
 	if err != nil {
 		return nil, err
@@ -164,6 +204,9 @@ func (s *Store) Read() (*State, error) {
 	}
 	if state.Resources == nil {
 		state.Resources = map[string]*Resource{}
+	}
+	if state.Objects == nil {
+		state.Objects = map[string]*Object{}
 	}
 	s.salt = state.Salt
 	return state, nil
