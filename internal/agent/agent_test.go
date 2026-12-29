@@ -4,6 +4,7 @@
 package agent
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -80,6 +81,10 @@ func TestRequestErrors(t *testing.T) {
 		{Request{Operation: Run, Type: "file"}, "unknown action type"},
 		{Request{Operation: Run, Type: "command"}, "no arguments"},
 		{Request{Operation: Run, Type: "command", Object: &resource.Object{}}, "running system"},
+	}
+	var unanswered *resource.Unanswered
+	if _, err := connect(t, &Server{Root: "/"}).Do(Request{Operation: Read, Type: "command", Key: "exit 75"}); !errors.As(err, &unanswered) || unanswered.Reason != "sh: exit status 75" {
+		t.Errorf("got %v, want no answer", err)
 	}
 	// The same agent answers after each error.
 	for _, tt := range tests {

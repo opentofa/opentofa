@@ -4,7 +4,9 @@
 package resource
 
 import (
+	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -32,5 +34,26 @@ func TestShell(t *testing.T) {
 	}
 	if err := (Shell{}).Write("/", Shell{}.Object(map[string]string{"create": "exit 3", "unless": "false"})); err == nil {
 		t.Error("a command that fails gave no error")
+	}
+}
+
+func TestShellThatCannotTell(t *testing.T) {
+	for test, want := range map[string]string{
+		"echo no answer >&2; exit 75": "cannot tell whether it is done: sh: exit status 75: no answer",
+		"kill -9 $$":                  "signal: killed",
+		"exit 1":                      "",
+		"no-such-command":             "",
+	} {
+		got, err := (Shell{}).Read("/", test)
+		if want == "" {
+			if got != nil || err != nil {
+				t.Errorf("%s: got %+v (%v), want nothing done", test, got, err)
+			}
+			continue
+		}
+		var unanswered *Unanswered
+		if !errors.As(err, &unanswered) || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: got %v, want %q", test, err, want)
+		}
 	}
 }
