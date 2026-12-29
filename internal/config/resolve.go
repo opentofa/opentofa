@@ -50,12 +50,15 @@ type resolver struct {
 	inherited map[string][]string
 	// members holds the resources to wait for of each instance of a module.
 	members map[string][]string
+	// called holds the resolver of each instance of a module, by address.
+	called map[string]*resolver
 }
 
 // resolve checks the references between the declarations and computes their
 // values, each one after those it refers to.
 func (c *Config) resolve(engine Engine) hcl.Diagnostics {
-	return newResolver(c, caller{engine: engine, sources: map[string]*Source{}, external: map[string]bool{}}).run()
+	c.resolver = newResolver(c, caller{engine: engine, sources: map[string]*Source{}, external: map[string]bool{}})
+	return c.resolver.run()
 }
 
 func newResolver(c *Config, given caller) *resolver {
@@ -67,6 +70,7 @@ func newResolver(c *Config, given caller) *resolver {
 		instances: map[string][]string{},
 		inherited: map[string][]string{},
 		members:   map[string][]string{},
+		called:    map[string]*resolver{},
 	}
 	maps.Copy(r.inherited, given.inherited)
 	return r

@@ -59,6 +59,8 @@ type Config struct {
 	trust    map[string]trust
 	// state is where the state block is, nil when there is none.
 	state *hcl.Range
+	// resolver is the one that evaluated the configuration.
+	resolver *resolver
 }
 
 // Load reads the configuration files of a directory, without its

@@ -267,6 +267,7 @@ func (r *resolver) call(block *Module, address string, given caller, known scope
 	}
 
 	inner := newResolver(module, given)
+	r.called[address] = inner
 	if diags = append(diags, inner.run()...); diags.HasErrors() {
 		return cty.DynamicVal, diags
 	}
