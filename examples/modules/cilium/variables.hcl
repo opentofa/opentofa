@@ -35,6 +35,7 @@ variable "sha256" {
 # What upgrades Cilium later must have the same ones.
 variable "values" {
   description = "Values of the chart. The default ones suit k3s on one node, without kube-proxy."
+  type        = any
   default = {
     k8sServiceHost       = "127.0.0.1"
     k8sServicePort       = 6443

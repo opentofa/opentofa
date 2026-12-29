@@ -29,6 +29,7 @@ variable "sha256" {
 
 variable "patches" {
   description = "Kustomize patches to apply to the files of Flux."
+  type        = any
   default     = []
 }
 
