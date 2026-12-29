@@ -112,11 +112,11 @@ func (e *Engine) find(declared *config.Resource, id string) (*state.Object, *Imp
 	}
 	named, others, diags := running.Import(e.context, declared.Type, id)
 	if diags.HasErrors() {
-		return nil, nil, diags
+		return nil, nil, e.tunnels.explain(declared.Provider.Name, diags)
 	}
 	found, readDiags := running.Read(e.context, declared.Type, named)
 	if diags = append(diags, readDiags...); diags.HasErrors() {
-		return nil, nil, diags
+		return nil, nil, e.tunnels.explain(declared.Provider.Name, diags)
 	}
 	if found.Value.IsNull() {
 		return nil, nil, append(diags, failure("No such object", fmt.Errorf("the provider %q finds no %s with this ID", declared.Provider.Name, declared.Type), nil))
