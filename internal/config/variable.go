@@ -265,9 +265,14 @@ func convertTo(value cty.Value, ty cty.Type, expr hcl.Expression) (cty.Value, hc
 }
 
 // withoutSecrets removes the source of the diagnostics that would show the
-// default of a sensitive variable. Their position goes to the text.
+// default of a sensitive variable, whose position goes to the text, and the error
+// of a function that was given something sensitive: it may repeat it.
 func (c *Config) withoutSecrets(diags hcl.Diagnostics) hcl.Diagnostics {
 	for _, diagnostic := range diags {
+		call, ok := hcl.DiagnosticExtra[hclsyntax.FunctionCallDiagExtra](diagnostic)
+		if ok && call.FunctionCallError() != nil && usesSensitive(diagnostic) {
+			diagnostic.Detail = fmt.Sprintf("The function %s failed. Its error is not shown, because the function uses a sensitive value.", call.CalledFunctionName())
+		}
 		if diagnostic.Subject == nil || c.Files[diagnostic.Subject.Filename] == nil {
 			continue
 		}
@@ -285,6 +290,30 @@ func (c *Config) withoutSecrets(diags hcl.Diagnostics) hcl.Diagnostics {
 		}
 	}
 	return diags
+}
+
+// usesSensitive tells whether the expression of a diagnostic refers to something
+// sensitive.
+func usesSensitive(diagnostic *hcl.Diagnostic) bool {
+	if diagnostic.Expression == nil || diagnostic.EvalContext == nil {
+		return true
+	}
+	// The elements of a for are not marked when their list is: all that the whole
+	// expression refers to counts then.
+	if outside := diagnostic.EvalContext.Parent(); outside != nil {
+		for outside.Parent() != nil {
+			outside = outside.Parent()
+		}
+		for _, value := range outside.Variables {
+			if value.ContainsMarked() {
+				return true
+			}
+		}
+	}
+	return slices.ContainsFunc(diagnostic.Expression.Variables(), func(reference hcl.Traversal) bool {
+		value, diags := reference.TraverseAbs(diagnostic.EvalContext)
+		return diags.HasErrors() || value.ContainsMarked()
+	})
 }
 
 // showsValue tells whether the lines that a diagnostic shows have the default of

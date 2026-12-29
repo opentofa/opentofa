@@ -42,3 +42,45 @@ func TestSensitive(t *testing.T) {
 		})
 	}
 }
+
+// TestErrorOfAFunction checks that the error of a function does not repeat a
+// sensitive value, but still tells what is wrong with the others.
+func TestErrorOfAFunction(t *testing.T) {
+	for expression, hidden := range map[string]bool{
+		"tonumber(var.password)":                                 true,
+		"tonumber(local.derived)":                                true,
+		"try(tonumber(var.password))":                            true,
+		`file(var.password)`:                                     true,
+		`templatefile("t.tpl", { value = var.password })`:        true,
+		`[for one in split("", var.password) : tonumber(one)]`:   true,
+		`[for one in ["1"] : tonumber("${one}${var.password}")]`: true,
+		`tonumber("hunter2")`:                                    false,
+		`[for one in ["hunter2"] : tonumber(one)]`:               false,
+		`[var.password, tonumber("hunter2")]`:                    false,
+	} {
+		t.Run(expression, func(t *testing.T) {
+			dir := t.TempDir()
+			for name, text := range map[string]string{
+				"t.tpl":    "${tonumber(value)}",
+				"main.hcl": "variable \"password\" { sensitive = true }\nlocals { derived = \"x${var.password}\" }\noutput \"a\" {\n  sensitive = true\n  value = " + expression + "\n}\n",
+			} {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			_, diags := Load(dir, map[string]string{"password": "hunter2"}, nil)
+			if !diags.HasErrors() {
+				t.Fatal("got no error")
+			}
+			want := `cannot convert "hunter2" to number`
+			if hidden {
+				want = "Its error is not shown"
+			}
+			for _, diagnostic := range diags {
+				if !strings.Contains(diagnostic.Detail, want) || hidden && strings.Contains(diagnostic.Detail, `"h"`) {
+					t.Errorf("got %q, want %q", diagnostic.Detail, want)
+				}
+			}
+		})
+	}
+}
