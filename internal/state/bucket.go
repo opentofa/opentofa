@@ -7,9 +7,11 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -74,6 +76,11 @@ type bucketFiles struct {
 	tag string
 	// held is the lock, nil when it is not held.
 	held *heldLock
+	// broken is why the last write failed. The contents that wait for the next
+	// state, and the sums of the states that were sent, are those of unsent.go.
+	broken  error
+	waiting []string
+	sent    []string
 }
 
 // NewBucketStore returns the store of the configuration of a directory whose
@@ -118,7 +125,29 @@ func (b *bucketFiles) path(name string) string {
 }
 
 func (b *bucketFiles) failure(name string, err error) error {
-	return &fs.PathError{Op: "reach", Path: b.path(name), Err: err}
+	return fmt.Errorf("%s: %w", b.path(name), brief(err))
+}
+
+// briefError is an error of the SDK without the details of the request.
+type briefError struct {
+	text string
+	err  error
+}
+
+func (e *briefError) Error() string { return e.text }
+
+func (e *briefError) Unwrap() error { return e.err }
+
+func brief(err error) error {
+	var api smithy.APIError
+	var request *url.Error
+	switch {
+	case errors.As(err, &api):
+		return &briefError{text: fmt.Sprintf("the server answers %d %s: %s", status(err), api.ErrorCode(), api.ErrorMessage()), err: err}
+	case errors.As(err, &request):
+		return &briefError{text: "the server cannot be reached: " + request.Err.Error(), err: err}
+	}
+	return err
 }
 
 // status returns the HTTP status of an error, 0 when the server gave none.
@@ -226,6 +255,15 @@ func (b *bucketFiles) read(name string) ([]byte, error) {
 	if name == clearName {
 		return nil, fs.ErrNotExist
 	}
+	if name == fileName {
+		if left, err := b.hasUnsent(); err != nil {
+			return nil, err
+		} else if left {
+			return nil, b.errUnsent()
+		}
+	} else if b.isWaiting(name) {
+		return b.unsent().read(name)
+	}
 	content, tag, err := b.get(name)
 	if name == fileName && (err == nil || errors.Is(err, fs.ErrNotExist)) {
 		b.mutex.Lock()
@@ -236,28 +274,22 @@ func (b *bucketFiles) read(name string) ([]byte, error) {
 }
 
 func (b *bucketFiles) exists(name string) (bool, error) {
+	if b.isWaiting(name) {
+		return true, nil
+	}
 	tag, err := b.version(name)
+	if err != nil && name != fileName {
+		// The content is written again, or waits here.
+		return false, nil
+	}
 	return tag != "", err
 }
 
 func (b *bucketFiles) write(name string, content []byte) error {
-	ctx, cancel := context.WithTimeout(context.Background(), patience)
-	defer cancel()
-	if name != fileName {
-		_, err := b.send(ctx, name, content, always)
-		return err
+	if name == fileName {
+		return b.writeState(content)
 	}
-	b.mutex.Lock()
-	defer b.mutex.Unlock()
-	if err := b.checkLock(); err != nil {
-		return err
-	}
-	tag, err := b.put(ctx, name, content, b.tag)
-	if err != nil {
-		return err
-	}
-	b.tag = tag
-	return nil
+	return b.writeContent(name, content)
 }
 
 func (b *bucketFiles) remove(name string) error {

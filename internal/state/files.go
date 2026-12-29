@@ -28,6 +28,8 @@ type files interface {
 	list(directory string) ([]string, error)
 	// lock keeps others from changing the files until unlock is called.
 	lock() (unlock func() error, err error)
+	// ready tells whether the files can still be written.
+	ready() error
 }
 
 // localFiles are the files of a directory of this computer.
@@ -71,6 +73,8 @@ func (d localFiles) list(directory string) ([]string, error) {
 	}
 	return names, nil
 }
+
+func (localFiles) ready() error { return nil }
 
 // lock holds until the returned function is called or the process ends.
 func (d localFiles) lock() (unlock func() error, err error) {

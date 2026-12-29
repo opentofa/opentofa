@@ -96,10 +96,37 @@ func (b *bucketFiles) lock() (unlock func() error, err error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := b.take(); err != nil {
+	left, err := b.unsent().exists(fileName)
+	switch {
+	case err != nil:
+	case left:
+		err = b.errUnsent()
+	default:
+		err = b.take()
+	}
+	if err != nil {
 		return nil, errors.Join(err, unlockHere())
 	}
 	return func() error { return errors.Join(b.release(), unlockHere()) }, nil
+}
+
+// takeAgain takes the lock that a former command left, or the free one.
+func (b *bucketFiles) takeAgain(id string) error {
+	current, tag, err := b.readLock()
+	if err != nil {
+		return err
+	}
+	if current.ID == "" || current.ID != id {
+		return b.take()
+	}
+	free, err := b.sealLock(lockInfo{})
+	if err != nil {
+		return err
+	}
+	b.mutex.Lock()
+	defer b.mutex.Unlock()
+	b.held = &heldLock{id: id, tag: tag, free: free}
+	return nil
 }
 
 // take takes the lock of the bucket.
@@ -191,7 +218,8 @@ func (b *bucketFiles) checkLock() error {
 	return err
 }
 
-// release frees the lock, unless it is no longer the one of this command.
+// release frees the lock, unless it is no longer the one of this command, or
+// the state could not be sent: nobody can work on the former one until it is.
 func (b *bucketFiles) release() error {
 	b.mutex.Lock()
 	defer b.mutex.Unlock()
@@ -200,6 +228,9 @@ func (b *bucketFiles) release() error {
 	}
 	held := b.held
 	b.held = nil
+	if b.broken != nil && !errors.Is(b.broken, ErrLockLost) {
+		return nil
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), lastPatience)
 	defer cancel()
 	_, err := b.put(ctx, lockName, held.free, held.tag)
