@@ -14,10 +14,15 @@ import (
 	"github.com/opentofa/opentofa/internal/transport/transporttest"
 )
 
-// TestMain keeps the tests away from the key of the user.
+// TestMain keeps the tests away from the key of the user, and from its logs.
 func TestMain(m *testing.M) {
 	providertest.Serve()
 	transporttest.Serve()
+	for _, one := range os.Environ() {
+		if name, _, _ := strings.Cut(one, "="); strings.HasPrefix(name, "TOFA_LOG") {
+			_ = os.Unsetenv(name)
+		}
+	}
 	dir, err := os.MkdirTemp("", "tofa-cli-*")
 	if err != nil {
 		panic(err)

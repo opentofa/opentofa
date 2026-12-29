@@ -21,8 +21,14 @@ import (
 	"github.com/opentofa/opentofa/internal/version"
 )
 
+// TestMain keeps the tests away from the logs that the user asks for.
 func TestMain(m *testing.M) {
 	transporttest.Serve()
+	for _, one := range os.Environ() {
+		if name, _, _ := strings.Cut(one, "="); strings.HasPrefix(name, "TOFA_LOG") {
+			_ = os.Unsetenv(name)
+		}
+	}
 	providertest.Main(m)
 }
 
