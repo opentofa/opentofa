@@ -508,9 +508,10 @@ resource "nftables" "filter" {
 
 The rules are checked, then replace the table at once. They are loaded again
 when the machine starts, before the network. When the loaded table is not the
-one that was applied, `plan` shows it as `nft` writes it. The
-elements of the sets are not compared when the table has one with the flag
-`dynamic`, which its rules fill.
+one that was applied, `plan` shows it as `nft` writes it, with the elements of its
+sets. When rules fill a set, tell what the traffic changes with
+[`ignore_matches`](#parts-of-a-text-that-change-by-themselves): without it, each new
+element is a difference, and one that comes just after the load makes the `apply` fail.
 
 With `rollback`, rules that close the port of SSH are undone.
 
