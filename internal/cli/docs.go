@@ -139,7 +139,7 @@ func replaceFile(path, content string) (err error) {
 	if err != nil {
 		return err
 	}
-	temporary, err := os.CreateTemp(filepath.Dir(path), ".tofa-docs-*")
+	temporary, err := os.CreateTemp(filepath.Dir(path), ".tofa-*")
 	if err != nil {
 		return err
 	}

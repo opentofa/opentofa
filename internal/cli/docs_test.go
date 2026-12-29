@@ -256,7 +256,7 @@ func TestDocsInReadme(t *testing.T) {
 	if info, err := os.Lstat(readme); err != nil || info.Mode()&os.ModeSymlink == 0 {
 		t.Errorf("got %v and %v, want the link kept", info.Mode(), err)
 	}
-	if left, err := filepath.Glob(filepath.Join(dir, ".tofa-docs-*")); err != nil || len(left) > 0 {
+	if left, err := filepath.Glob(filepath.Join(dir, ".tofa-*")); err != nil || len(left) > 0 {
 		t.Errorf("got the temporary files %v, %v", left, err)
 	}
 	run(t, ExitUsage, "", "-chdir="+dir, "docs", "-write", "-check")
