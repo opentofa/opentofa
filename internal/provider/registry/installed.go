@@ -28,6 +28,18 @@ func NewInstalled(dir string) *Installed {
 	return &Installed{dir: dir, checked: map[Address]string{}}
 }
 
+// NewInstalledAs returns the providers of a configuration whose versions are
+// already known.
+func NewInstalledAs(locks Locks) *Installed {
+	if locks == nil {
+		locks = Locks{}
+	}
+	return &Installed{locks: locks, checked: map[Address]string{}}
+}
+
+// Locks returns the versions of the providers, nil when none was asked for.
+func (i *Installed) Locks() Locks { return i.locks }
+
 // Program returns the path of the program of a provider, whose files are those
 // that the lock file tells.
 func (i *Installed) Program(address Address, constraint Constraint) (string, error) {
