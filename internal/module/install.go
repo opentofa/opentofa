@@ -74,6 +74,9 @@ func (i *Installer) Open(source *Source, trusted []Trust) (*Tree, error) {
 		if at := slices.IndexFunc(i.Former, same); at >= 0 {
 			*lock = *i.Former[at]
 			lock.Constraints = nil
+			if err := i.stays(source, lock); err != nil {
+				return nil, fmt.Errorf("%s: %w", ref, err)
+			}
 		}
 		tree, err := i.install(source, lock, trusted)
 		if err != nil {
@@ -89,6 +92,30 @@ func (i *Installer) Open(source *Source, trusted []Trust) (*Tree, error) {
 		i.Say(nameOf(lock) + ": warning, " + former.Ref + " was signed by another key, " + former.SignedBy)
 	}
 	return i.opened[lock], nil
+}
+
+// stays checks, when newer versions are asked for, that the tag of a locked one still
+// names its commit. Otherwise, what is in the cache needs no network.
+func (i *Installer) stays(source *Source, lock *registry.ModuleLock) error {
+	if !i.Upgrade || commitID.MatchString(lock.Ref) {
+		return nil
+	}
+	refs, err := i.refsOf(source)
+	if err != nil {
+		return err
+	}
+	id := refs[tags+lock.Ref]
+	if named := refs[tags+lock.Ref+peeled]; named != "" {
+		id = named
+	}
+	if id != "" && id != lock.Commit {
+		return moved(id, lock)
+	}
+	return nil
+}
+
+func moved(id string, lock *registry.ModuleLock) error {
+	return fmt.Errorf("the tag was moved. It is now the commit\n  %s\nand %s has\n  %s\nA published version does not change: ask its owner why. To accept the new one, remove this module from the file and run tofa init", id, registry.LockFile, lock.Commit)
 }
 
 func nameOf(lock *registry.ModuleLock) string { return lock.Repository + " " + lock.Ref }
@@ -307,7 +334,7 @@ func (i *Installer) download(source *Source, lock *registry.ModuleLock, trusted 
 		return "", fmt.Errorf("it names a %s, not a commit", kind)
 	}
 	if lock.Commit != "" && id != lock.Commit {
-		return "", fmt.Errorf("the tag was moved. It is now the commit\n  %s\nand %s has\n  %s\nA published version does not change: ask its owner why. To accept the new one, remove this module from the file and run tofa init", id, registry.LockFile, lock.Commit)
+		return "", moved(id, lock)
 	}
 	found, err := prove(lock.Ref, id, body, tagBody)
 	if err != nil {

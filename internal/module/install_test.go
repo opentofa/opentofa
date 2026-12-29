@@ -333,8 +333,10 @@ func TestMovedTag(t *testing.T) {
 	w.mustInstall(source)
 	w.wantContent(source, "v1.0.0")
 
-	t.Setenv(registry.CacheVariable, t.TempDir())
-	for _, upgrade := range []bool{false, true} {
+	for _, upgrade := range []bool{true, false, true} {
+		if !upgrade {
+			t.Setenv(registry.CacheVariable, t.TempDir())
+		}
 		w.change = func(i *Installer) { i.Upgrade = upgrade; i.Unsigned = []string{repository} }
 		_, err := w.install(source)
 		w.wantError(err, "the tag was moved. It is now the commit\n  "+now+"\nand .tofa.lock.hcl has\n  "+former+"\n")
