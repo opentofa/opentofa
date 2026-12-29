@@ -90,6 +90,12 @@ func TestFunctions(t *testing.T) {
 		{"slice backwards", "slice([\"a\", \"b\"], 1, 0)", "", "greater than end index"},
 		{"slice of a set", "slice(toset([\"a\"]), 0, 1)", "", "cannot slice a set"},
 		{"lists in a template", "templatefile(\"lists.tpl\", { l = [\"a\", \"b\"] })", "ab a b", ""},
+		{"starts with", "tostring(startswith(\"hello world\", \"hello\"))", "true", ""},
+		{"does not start with", "tostring(startswith(\"hello world\", \"world\"))", "false", ""},
+		{"starts with nothing", "tostring(startswith(\"\", \"\"))", "true", ""},
+		{"starts with a longer text", "tostring(startswith(\"a\", \"ab\"))", "false", ""},
+		{"null starts with", "startswith(null, \"a\")", "", "must not be null"},
+		{"start in a template", "templatefile(\"start.tpl\", { t = \"abc\" })", "true", ""},
 		{"unknown", "nope()", "", "no function named"},
 	}
 	for _, tt := range tests {
@@ -100,6 +106,7 @@ func TestFunctions(t *testing.T) {
 				os.WriteFile(filepath.Join(dir, "number.tpl"), []byte("${n}"), 0o600),
 				os.WriteFile(filepath.Join(dir, "numbers.tpl"), []byte(`${min(n...)} ${max(n...)} ${floor(max(n...))} ${sum(n)}`), 0o600),
 				os.WriteFile(filepath.Join(dir, "lists.tpl"), []byte(`${join("", distinct(compact(flatten([l, l, ""]))))} ${element(l, 2)} ${one(slice(l, 1, 2))}`), 0o600),
+				os.WriteFile(filepath.Join(dir, "start.tpl"), []byte(`${startswith(t, "a")}`), 0o600),
 				os.WriteFile(filepath.Join(dir, "nested.tpl"), []byte("${templatefile(\"motd\", {})}"), 0o600),
 				os.WriteFile(filepath.Join(dir, "binary"), []byte{0xff}, 0o600),
 				os.WriteFile(filepath.Join(dir, "main.hcl"), []byte("locals { x = "+tt.expr+" }\n"), 0o600)); err != nil {
@@ -222,6 +229,14 @@ variable "later_secret_any" { sensitive = true }
 		{"slice(var.later_list, 0, 1)", cty.UnknownVal(cty.List(cty.String)).RefineNotNull(), false},
 		{"slice(var.later_secrets, 0, 1)", cty.UnknownVal(cty.List(cty.String)).RefineNotNull(), true},
 		{"slice([\"a\", var.secret], 0, var.later_number)", cty.DynamicVal, true},
+		{"startswith(var.secret, \"hunter\")", cty.True, true},
+		{"startswith(\"a\", var.secret)", cty.False, true},
+		{"startswith(var.later, \"a\")", cty.UnknownVal(cty.Bool).RefineNotNull(), false},
+		{"startswith(var.later, \"\")", cty.True, false},
+		{"startswith(\"abc-${var.later}\", \"abc\")", cty.True, false},
+		{"startswith(\"abc-${var.later}\", \"x\")", cty.False, false},
+		{"startswith(\"a\", var.later)", cty.UnknownVal(cty.Bool).RefineNotNull(), false},
+		{"startswith(var.later_secret, \"a\")", cty.UnknownVal(cty.Bool).RefineNotNull(), true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.expr, func(t *testing.T) {
@@ -246,6 +261,7 @@ func TestFunctionErrorsHideSensitiveValues(t *testing.T) {
 	for _, expr := range []string{
 		"floor(var.secret)", "min(var.secret, 1)", "max(var.secret, 1)", "sum([var.secret])", "sum(var.secret)",
 		"compact(var.secret)", "distinct(var.secret)", "element(var.secret, 0)", "element([\"a\"], var.secret)", "flatten(var.secret)", "one(var.secret)", "one([var.secret, var.secret])", "slice(var.secret, 0, 1)", "slice([\"a\"], 0, var.secret)",
+		"startswith([var.secret], \"a\")",
 	} {
 		_, diags := load(t, map[string]string{"main.hcl": "variable \"secret\" {\n  default = \"hunter2\"\n  sensitive = true\n}\nlocals { x = " + expr + " }\n"})
 		if !diags.HasErrors() || strings.Contains(diags.Error(), "hunter2") {
