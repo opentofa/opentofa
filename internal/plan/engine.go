@@ -28,6 +28,7 @@ import (
 type Engine struct {
 	context context.Context
 	remote  remoteStates
+	tunnels tunnels
 	// cancel kills the providers, even those that are starting.
 	cancel  context.CancelFunc
 	signals chan os.Signal
@@ -101,7 +102,7 @@ func NewEngine(ctx context.Context, installed Installed) *Engine {
 	return e
 }
 
-// Close stops the providers.
+// Close stops the providers, then the tunnels that they use.
 func (e *Engine) Close() {
 	countEngine(-1)
 	signal.Stop(e.pipes)
@@ -126,6 +127,8 @@ func (e *Engine) stop() {
 	list := slices.Collect(maps.Values(e.running))
 	each(len(list), func(i int) { list[i].Close() })
 	clear(e.running)
+	// The providers no longer need them.
+	e.tunnels.close()
 }
 
 // engineOf returns the engine of a configuration, nil when it has none.

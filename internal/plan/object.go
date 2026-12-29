@@ -67,6 +67,7 @@ func (e *Engine) Configure(source *config.Source, value cty.Value) hcl.Diagnosti
 	e.values.Lock()
 	defer e.values.Unlock()
 	e.sources[source.Name] = source
+	e.tunnels.use(source)
 	value, _ = value.UnmarkDeep()
 	if former, ok := e.configured[source.Name]; ok && former.RawEquals(value) || !value.IsWhollyKnown() {
 		return nil
@@ -77,7 +78,7 @@ func (e *Engine) Configure(source *config.Source, value cty.Value) hcl.Diagnosti
 	if err != nil {
 		return hcl.Diagnostics{failure("Cannot start a provider", err, source.Range.Ptr())}
 	}
-	diags := running.Configure(e.context, value)
+	diags := e.tunnels.explain(source.Name, running.Configure(e.context, value))
 	if !diags.HasErrors() {
 		e.configured[source.Name] = value
 	}
@@ -119,7 +120,7 @@ func (e *Engine) Value(resource *config.Resource) (cty.Value, hcl.Diagnostics) {
 		return cty.DynamicVal, diags
 	}
 	compared, compareDiags := e.compare(running, address, resource, declared, former, configured)
-	if diags = append(diags, compareDiags...); diags.HasErrors() {
+	if diags = append(diags, e.tunnels.explain(resource.Provider.Name, compareDiags)...); diags.HasErrors() {
 		return cty.DynamicVal, diags
 	}
 	e.objects[address] = compared
@@ -214,7 +215,7 @@ func (e *Engine) removed(address string) (*object, error) {
 	}
 	o := &object{source: source, typeName: recorded.Type, recorded: recorded, declared: cty.NullVal(schema.Type()), action: Delete, sensitive: recorded.Sensitive}
 	if diags := e.read(running, o); diags.HasErrors() {
-		return nil, fmt.Errorf("%s: %w", address, diags)
+		return nil, fmt.Errorf("%s: %w", address, withoutPosition(e.tunnels.explain(source.Name, diags)))
 	}
 	if o.found.Value.IsNull() {
 		o.action = Forget
@@ -378,7 +379,7 @@ func (p *Plan) applyObject(change *Change, done func(*Change)) error {
 	case Delete, Replace:
 		left, diags := running.Apply(p.engine.context, o.typeName, o.found, provider.Object{Value: none.Value, Private: o.found.Private}, none.Value)
 		if diags.HasErrors() {
-			return errors.Join(withoutPosition(diags), save(left, o.recorded.Unfinished, false))
+			return errors.Join(withoutPosition(p.engine.tunnels.explain(o.source.Name, diags)), save(left, o.recorded.Unfinished, false))
 		}
 		result = none
 	}
@@ -395,7 +396,7 @@ func (p *Plan) applyObject(change *Change, done func(*Change)) error {
 		made, diags := running.Apply(p.engine.context, o.typeName, before, o.planned.Object, o.declared)
 		if diags.HasErrors() {
 			// What was made before the failure must not be lost.
-			return errors.Join(withoutPosition(diags), save(made, before.Value.IsNull(), false))
+			return errors.Join(withoutPosition(p.engine.tunnels.explain(o.source.Name, diags)), save(made, before.Value.IsNull(), false))
 		}
 		result = made
 	}

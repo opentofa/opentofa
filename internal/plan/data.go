@@ -47,6 +47,7 @@ func (e *Engine) Data(source *config.Resource) (cty.Value, hcl.Diagnostics) {
 		return unknown, diags
 	}
 	value, readDiags := running.ReadData(e.context, source.Type, declared)
+	readDiags = e.tunnels.explain(source.Provider.Name, readDiags)
 	if readDiags.HasErrors() && e.recall {
 		// What is only removed, or an action, may not need it.
 		for _, diagnostic := range readDiags {
