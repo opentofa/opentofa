@@ -100,6 +100,10 @@ func (p *Plan) settle(change *Change, expected bool) error {
 	if err != nil {
 		return err
 	}
+	if change.deferred.placed && change.Actual == nil {
+		// The plan announced that it is made as declared, even if one came since.
+		t.kept = nil
+	}
 	p.mutex.Lock()
 	now, err := p.compare(current, t, claims(declared))
 	p.mutex.Unlock()
@@ -111,7 +115,7 @@ func (p *Plan) settle(change *Change, expected bool) error {
 	}
 	switch {
 	case change.deferred.placed:
-		if !expected && !now.Actual.Equal(change.Actual) {
+		if !expected && !change.rest(now.Actual).Equal(change.rest(change.Actual)) {
 			return changed(t.key)
 		}
 	case now.Recorded == nil && now.Action == Update:
@@ -122,6 +126,7 @@ func (p *Plan) settle(change *Change, expected bool) error {
 	change.Actual, change.Previous, change.Desired, change.brought, change.foreign = now.Actual, now.Previous, now.Desired, now.brought, now.foreign
 	change.sensitive, change.rollback, change.createOnly, change.optionsChanged = now.sensitive, now.rollback, now.createOnly, now.optionsChanged
 	change.at, change.before = now.at, now.before
+	change.target, change.keeps, change.keptFrom, change.keptDrift = now.target, now.keeps, now.keptFrom, now.keptDrift
 	return nil
 }
 

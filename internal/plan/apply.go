@@ -218,8 +218,13 @@ func (c *Change) run(machines *machines, expected bool) (*resource.Object, error
 	if err != nil {
 		return nil, err
 	}
-	if !expected && !current.Equal(c.Actual) {
+	if !expected && !c.rest(current).Equal(c.rest(c.Actual)) {
 		return nil, changed(key)
+	}
+	// The machine could not tell when the plan was made.
+	c.keeps = c.keeps || c.unanswered != nil && current != nil && c.target.kept != nil
+	if err := c.rebase(current); err != nil {
+		return nil, err
 	}
 	if c.unanswered != nil && c.Recorded == nil {
 		c.foreign = current != nil
@@ -263,8 +268,8 @@ func (c *Change) make(key string, current *resource.Object, expected bool) (*res
 	if current, err = c.at.read(key, brought); err != nil {
 		return nil, err
 	}
-	if !current.Satisfies(c.Desired) {
-		return nil, fmt.Errorf("%s is not as declared after the change%s", key, difference(current, c.Desired))
+	if found, desired := c.rest(current), c.rest(c.Desired); !found.Satisfies(desired) {
+		return nil, fmt.Errorf("%s is not as declared after the change%s", key, difference(found, desired))
 	}
 	return current, nil
 }

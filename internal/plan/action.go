@@ -34,7 +34,7 @@ func actionTargets(configuration *config.Config) ([]target, hcl.Diagnostics) {
 			})
 			continue
 		}
-		values, known, valueDiags := decodeArguments("An action", &declared.Resource, kind.Arguments())
+		values, notKnown, valueDiags := decodeArguments("An action", &declared.Resource, kind.Arguments())
 		diags = append(diags, valueDiags...)
 		host, hostKnown := reach(configuration.Hosts[declared.HostName])
 		t := target{
@@ -43,7 +43,7 @@ func actionTargets(configuration *config.Config) ([]target, hcl.Diagnostics) {
 			host:      host,
 			reachable: hostKnown,
 			object:    &resource.Object{Attributes: values},
-			known:     known && hostKnown && declared.Privileged.IsKnown() && declared.Rollback.IsKnown() && declared.OnDelete.IsKnown() && !declared.Undetermined,
+			known:     len(notKnown) == 0 && hostKnown && declared.Privileged.IsKnown() && declared.Rollback.IsKnown() && declared.OnDelete.IsKnown() && !declared.Undetermined,
 		}
 		diags = append(diags, checkRollback(t)...)
 		list = append(list, t)

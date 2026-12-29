@@ -59,6 +59,9 @@ type Resource struct {
 	// OnDelete is a boolean, true for an action that is also done once one of
 	// its triggers is removed.
 	OnDelete cty.Value
+	// Ignored tells which arguments are only used to create the object, nil for
+	// none.
+	Ignored *Ignored
 	// HostName and Dependencies are the name of the host and the addresses
 	// of the resources this one depends on, directly or through other
 	// declarations.
@@ -143,6 +146,7 @@ var resourceSchema = &hcl.BodySchema{
 		{Name: "rollback"},
 		{Name: "create_only"},
 	},
+	Blocks: []hcl.BlockHeaderSchema{lifecycleHeader},
 }
 
 var actionSchema = &hcl.BodySchema{
@@ -171,6 +175,13 @@ func (c *Config) decode(content *hcl.BodyContent) hcl.Diagnostics {
 		if labelDiags := checkLabels(block); labelDiags.HasErrors() {
 			diags = append(diags, labelDiags...)
 			continue
+		}
+		// The settings of a provider are its own: they may have such a block.
+		if block.Type != "resource" && block.Type != "provider" {
+			if lifecycleDiags := noLifecycle(block); lifecycleDiags.HasErrors() {
+				diags = append(diags, lifecycleDiags...)
+				continue
+			}
 		}
 		switch block.Type {
 		case "variable":
@@ -259,6 +270,8 @@ func decodeBlock(block *hcl.Block, schema *hcl.BodySchema, after string) (*Resou
 	diags = append(diags, contentDiags...)
 	attributes, attributeDiags := remain.JustAttributes()
 	diags = append(diags, attributeDiags...)
+	ignored, ignoredDiags := decodeLifecycle(content.Blocks)
+	diags = append(diags, ignoredDiags...)
 
 	resource := &Resource{
 		Type:       block.Labels[0],
@@ -268,6 +281,7 @@ func decodeBlock(block *hcl.Block, schema *hcl.BodySchema, after string) (*Resou
 		Rollback:   cty.NullVal(cty.Number),
 		CreateOnly: cty.False,
 		OnDelete:   cty.False,
+		Ignored:    ignored,
 		Range:      block.DefRange,
 		repetition: times,
 	}

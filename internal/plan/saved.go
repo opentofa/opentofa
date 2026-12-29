@@ -218,7 +218,7 @@ func (c *Change) sum() (string, error) {
 		ObjectCauses                                     []string
 	}{
 		Host: c.Host, Endpoint: c.at.host.Endpoint(), Before: c.before.host.Endpoint(), Former: c.Former, Action: c.Action,
-		Actual: c.Actual, Previous: c.Previous, Desired: c.Desired,
+		Actual: c.rest(c.Actual), Previous: c.Previous, Desired: c.rest(c.Desired),
 		Privileged: c.at.privileged, Drifted: c.Drifted, Foreign: c.foreign, Sensitive: c.sensitive,
 		CreateOnly: c.createOnly, OptionsChanged: c.optionsChanged, Pending: c.pending, Unprotected: c.unprotected,
 		Deferred: c.deferred != nil, Placed: c.deferred != nil && c.deferred.placed, Rollback: c.rollback,

@@ -23,6 +23,12 @@ type target struct {
 	object *resource.Object
 	// key identifies the object on its machine, empty when it is not known.
 	key string
+	// values are the arguments that are set, and unknown the names of those whose
+	// value is not known.
+	values  map[string]string
+	unknown []string
+	// kept is what stays as it is on the machine, nil for nothing.
+	kept *resource.Kept
 	// reachable tells that how to reach the host is known.
 	reachable bool
 	// known tells that every value is known.
@@ -49,32 +55,30 @@ func targets(configuration *config.Config) ([]target, hcl.Diagnostics) {
 			// The provider checked it when it got its value.
 			continue
 		}
-		object, key, objectDiags := decode(declared)
+		t, objectDiags := decodeTarget(declared)
 		diags = append(diags, objectDiags...)
 		if objectDiags.HasErrors() {
 			continue
 		}
-		kind, _ := resource.Lookup(declared.Type)
-		t := target{declared: declared, kind: kind, object: object, key: key}
 		host, hostKnown := reach(configuration.Hosts[declared.HostName])
 		t.host, t.reachable = host, hostKnown
-		t.known = hostKnown && object != nil && declared.Privileged.IsKnown() && declared.Rollback.IsKnown() && declared.CreateOnly.IsKnown() && !declared.Undetermined
+		t.known = hostKnown && t.object != nil && declared.Privileged.IsKnown() && declared.Rollback.IsKnown() && declared.CreateOnly.IsKnown() && !declared.Undetermined
 		t.sensitive = config.IsSensitive(declared.Value)
 		diags = append(diags, checkRollback(t)...)
 		list = append(list, t)
-		if object == nil || declared.Undetermined {
+		if t.object == nil || declared.Undetermined {
 			continue
 		}
 		machine := "host " + declared.HostName
 		if hostKnown {
 			machine = host.Endpoint()
 		}
-		id := claim(machine, declared.Type, key)
+		id := claim(machine, declared.Type, t.key)
 		if other, ok := claims[id]; ok {
 			diags = append(diags, &hcl.Diagnostic{
 				Severity: hcl.DiagError,
 				Summary:  "Managed twice",
-				Detail:   fmt.Sprintf("%s already manages %s on the same machine, at %s.", other.Address(), key, other.Range),
+				Detail:   fmt.Sprintf("%s already manages %s on the same machine, at %s.", other.Address(), t.key, other.Range),
 				Subject:  declared.Range.Ptr(),
 			})
 			continue

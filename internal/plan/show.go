@@ -87,7 +87,7 @@ func (c *Change) show(text *strings.Builder) {
 	case Create:
 		c.showDifference(text, nil, c.Desired)
 	case Update:
-		if c.Recorded == nil && (c.deferred != nil || c.Desired.Content != nil) {
+		if c.Recorded == nil && c.overwrites() {
 			text.WriteString("  already exists: it will be overwritten\n")
 		}
 		c.showDifference(text, c.Actual, c.Desired)
@@ -96,7 +96,7 @@ func (c *Change) show(text *strings.Builder) {
 			fmt.Fprintf(text, "  %s on %s will be deleted\n", printable(c.Previous.Attributes[c.kind.Key()]), c.Recorded.Host)
 			showBrought(text, c.Previous)
 		}
-		if c.Actual != nil && (c.deferred != nil || c.Desired.Content != nil) {
+		if c.Actual != nil && c.overwrites() {
 			text.WriteString("  the new one already exists: it will be overwritten\n")
 		}
 		c.showDifference(text, c.Actual, c.Desired)
@@ -134,9 +134,12 @@ func (c *Change) show(text *strings.Builder) {
 			text.WriteString("  not declared: only the state changes\n")
 		}
 	case Adopt:
-		if c.createOnly {
+		switch {
+		case c.createOnly:
 			text.WriteString("  already exists: it is left as it is, only the state changes\n")
-		} else {
+		case c.keeps:
+			fmt.Fprintf(text, "  already exists: what is ignored is left as it is (%s), only the state changes\n", c.ignoredText())
+		default:
 			text.WriteString("  already as declared: only the state changes\n")
 		}
 	case Forget:
@@ -172,7 +175,7 @@ func (c *Change) showDrift(text *strings.Builder) {
 	}
 	text.WriteString("  drift: changed outside of tofa\n")
 	for _, name := range slices.Sorted(maps.Keys(found.Attributes)) {
-		if before, ok := c.Recorded.Attributes[name]; ok && before != found.Attributes[name] {
+		if before, ok := c.Recorded.Attributes[name]; ok && !c.keptDrift.Attribute(name) && before != found.Attributes[name] {
 			fmt.Fprintf(text, "    %s: %s -> %s\n", name, printable(before), printable(found.Attributes[name]))
 		}
 	}
@@ -183,12 +186,12 @@ func (c *Change) showDrift(text *strings.Builder) {
 		if after == "" {
 			after = "(none)"
 		}
-		if before != after {
+		if before != after && (!c.keptDrift.Versions() || before == "" || after == "(none)") {
 			fmt.Fprintf(text, "    %s, that came with it: %s -> %s\n", printable(name), printable(before), printable(after))
 		}
 	}
 	// Another version of a package has other files: that is one change.
-	if digest(c.Recorded) == found.Digest() || !maps.Equal(c.Recorded.Brought, found.Brought) || bytes.Equal(c.Applied, found.Content) || c.Recorded.Attributes["version"] != found.Attributes["version"] {
+	if c.keptDrift.Content() || digest(c.Recorded) == found.Digest() || !maps.Equal(c.Recorded.Brought, found.Brought) || bytes.Equal(c.Applied, found.Content) || c.Recorded.Attributes["version"] != found.Attributes["version"] {
 		return
 	}
 	if c.hidden() {

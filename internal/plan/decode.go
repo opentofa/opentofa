@@ -21,9 +21,16 @@ import (
 // describe, with its key. The object is nil when a value is wrong or not known
 // yet; the key is empty when it is not known.
 func decode(declared *config.Resource) (*resource.Object, string, hcl.Diagnostics) {
-	t, ok := resource.Lookup(declared.Type)
+	t, diags := decodeTarget(declared)
+	return t.object, t.key, diags
+}
+
+// decodeTarget checks the arguments of a resource and returns what they describe,
+// without its host.
+func decodeTarget(declared *config.Resource) (target, hcl.Diagnostics) {
+	kind, ok := resource.Lookup(declared.Type)
 	if !ok {
-		return nil, "", hcl.Diagnostics{{
+		return target{}, hcl.Diagnostics{{
 			Severity: hcl.DiagError,
 			Summary:  "Unknown resource type",
 			Detail:   fmt.Sprintf("There is no resource type %q. The types are: %s.", declared.Type, strings.Join(resource.Types(), ", ")),
@@ -31,22 +38,26 @@ func decode(declared *config.Resource) (*resource.Object, string, hcl.Diagnostic
 		}}
 	}
 
-	values, known, diags := decodeArguments("A resource", declared, t.Arguments())
-	if diags.HasErrors() {
-		return nil, "", diags
+	values, unknown, diags := decodeArguments("A resource", declared, kind.Arguments())
+	kept, keptDiags := keptBy(declared, kind)
+	if diags = append(diags, keptDiags...); diags.HasErrors() {
+		return target{}, diags
 	}
-	if !known {
+	t := target{declared: declared, kind: kind, values: values, unknown: unknown, kept: kept}
+	if len(unknown) > 0 {
 		// Most of the keys are an argument.
-		return nil, values[t.Key()], diags
+		t.key = values[kind.Key()]
+		return t, diags
 	}
-	object := t.Object(values)
-	return object, object.Attributes[t.Key()], diags
+	t.object = kind.Object(values)
+	t.key = t.object.Attributes[kind.Key()]
+	return t, diags
 }
 
 // decodeArguments checks the arguments of a resource or of an action, and
-// returns those that are set. The second result tells whether every value is
-// known.
-func decodeArguments(what string, declared *config.Resource, arguments map[string]resource.Argument) (map[string]string, bool, hcl.Diagnostics) {
+// returns those that are set. The second result holds the names of those whose
+// value is not known.
+func decodeArguments(what string, declared *config.Resource, arguments map[string]resource.Argument) (map[string]string, []string, hcl.Diagnostics) {
 	var diags hcl.Diagnostics
 	for _, name := range slices.Sorted(maps.Keys(declared.Attributes)) {
 		if _, ok := arguments[name]; !ok {
@@ -59,7 +70,8 @@ func decodeArguments(what string, declared *config.Resource, arguments map[strin
 		}
 	}
 
-	known, secret := true, false
+	var notKnown []string
+	secret := false
 	values := map[string]string{}
 	for _, name := range slices.Sorted(maps.Keys(arguments)) {
 		attribute, ok := declared.Attributes[name]
@@ -95,7 +107,7 @@ func decodeArguments(what string, declared *config.Resource, arguments map[strin
 		case err != nil:
 			problem = "The value does not have the expected type: " + err.Error() + "."
 		case !value.IsWhollyKnown():
-			known = false
+			notKnown = append(notKnown, name)
 		case value.IsNull():
 			if arguments[name].Required {
 				problem = fmt.Sprintf("The argument %q cannot be null.", name)
@@ -127,7 +139,7 @@ func decodeArguments(what string, declared *config.Resource, arguments map[strin
 			values[name] = argument.WithSecret
 		}
 	}
-	return values, known, diags
+	return values, notKnown, diags
 }
 
 // unknown tells whether an argument is set to a value that is not known yet.

@@ -23,12 +23,12 @@ const (
 // showDeferred shows the arguments of a resource whose values are not all
 // known.
 func (c *Change) showDeferred(text *strings.Builder) {
-	declared := c.deferred.target.declared
+	declared := c.declaredValues()
 	if c.Recorded != nil && !c.deferred.placed {
 		text.WriteString("  may become another object: the one it was is then deleted\n")
 	}
-	for _, name := range slices.Sorted(maps.Keys(declared.Attributes)) {
-		value := declared.Value.GetAttr(name)
+	for _, name := range slices.Sorted(maps.Keys(declared)) {
+		value := declared[name]
 		if config.IsSensitive(value) {
 			fmt.Fprintf(text, "  %s: %s\n", name, hiddenValue)
 			continue

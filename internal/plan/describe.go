@@ -115,7 +115,7 @@ func (c *Change) describe() (before, after *objectDescription, err error) {
 		return nil, nil, err
 	}
 	if c.Desired == nil && c.deferred != nil {
-		after, err = describeValue(c.deferred.target.declared.Value, nil)
+		after, err = describeValue(cty.ObjectVal(c.declaredValues()), nil)
 	} else {
 		after, err = c.describeObject(c.Desired)
 	}
