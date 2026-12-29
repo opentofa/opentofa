@@ -11,7 +11,8 @@ its terms.
 
 ## Development setup
 
-You need [Go](https://go.dev/) 1.27 or later and `make`.
+You need [Go](https://go.dev/) 1.27 or later, `make` and `git`, whose
+`git http-backend` the tests run.
 
 ```bash
 git clone https://github.com/opentofa/opentofa.git
