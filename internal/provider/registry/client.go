@@ -227,6 +227,10 @@ func (c *Client) get(ctx context.Context, from *url.URL, to io.Writer, most int6
 	if err == nil && written > most {
 		err = fmt.Errorf("the answer has more than %d MiB", most>>20)
 	}
+	if err == nil {
+		// An interrupted answer may look like one that ended.
+		err = ctx.Err()
+	}
 	return response.Request.URL, err
 }
 
