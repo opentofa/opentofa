@@ -6,6 +6,7 @@
 package transport
 
 import (
+	"io/fs"
 	"net"
 	"os"
 	"os/exec"
@@ -50,17 +51,26 @@ type Connector struct {
 	// SSHConfig is the configuration file given to ssh, its default ones
 	// when it is empty.
 	SSHConfig string
+	// Agents holds the agents to send, those of this program when it is nil.
+	Agents fs.FS
+}
+
+func (c Connector) agents() fs.FS {
+	if c.Agents != nil {
+		return c.Agents
+	}
+	return embedded
 }
 
 // Connect returns the machine of a host.
 func (c Connector) Connect(host Host) (Machine, error) {
 	if !host.Local {
-		return deploy(exec.Command("ssh", c.arguments(host)...), embedded)
+		return deploy(exec.Command("ssh", c.arguments(host)...), c.agents())
 	}
 	server := &agent.Server{Root: "/"}
 	if os.Geteuid() != 0 {
 		server.Elevate = func() (*agent.Client, error) {
-			return deploy(exec.Command("sh", "-c", script), embedded)
+			return deploy(exec.Command("sh", "-c", script), c.agents())
 		}
 	}
 	return server, nil
