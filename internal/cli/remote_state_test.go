@@ -34,6 +34,7 @@ func TestRemoteState(t *testing.T) {
 	tests := []struct{ name, network, remote string }{
 		{"local", outputs, directory},
 		{"bucket of the directory", stateBlock(server) + outputs, directory},
+		{"in clear", inClear + outputs, directory},
 		{"bucket", stateBlock(server) + outputs, "remote_state \"network\" {\n" + stateBlock(server) + "}\n"},
 	}
 	for _, tt := range tests {

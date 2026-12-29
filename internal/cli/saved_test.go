@@ -279,7 +279,5 @@ func TestSavedPlanMistakes(t *testing.T) {
 	elsewhere := t.TempDir()
 	_, stderr = run(t, ExitError, "", "-chdir="+elsewhere, "apply", planFile)
 	wantContains(t, stderr, "there is no configuration here")
-	if _, err := os.Stat(filepath.Join(elsewhere, ".tofa")); err == nil {
-		t.Error("a state was made where there is no configuration")
-	}
+	wantAbsent(t, filepath.Join(elsewhere, ".tofa"))
 }

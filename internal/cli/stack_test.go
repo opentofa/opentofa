@@ -69,6 +69,7 @@ func TestStack(t *testing.T) {
 	}{
 		{"local", func(string) string { return "" }},
 		{"bucket", func(name string) string { return strings.Replace(stateBlock(server), "\"web\"", "\""+name+"\"", 1) }},
+		{"in clear", func(string) string { return inClear }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
