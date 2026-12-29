@@ -102,7 +102,7 @@ func RunAction(address string) func(*config.Config, *state.Store, Connect) (*Pla
 			return nil, append(diags, &hcl.Diagnostic{
 				Severity: hcl.DiagError,
 				Summary:  "Unknown action",
-				Detail:   fmt.Sprintf("%s is not declared. An action is named action.TYPE.NAME.", address),
+				Detail:   fmt.Sprintf("%s is not declared. An action is named action.TYPE.NAME, after the name of its module if it has one.", address),
 			})
 		}
 		if diags = append(diags, ready(actions[i])...); diags.HasErrors() {
