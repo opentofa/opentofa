@@ -119,6 +119,7 @@ func (h *hostile) Launch(_ context.Context, environment []string) (string, error
 }
 func (h *hostile) Connection() net.Conn { return h.near }
 func (h *hostile) Machine() string      { return "hostile" }
+func (h *hostile) Log(io.Writer)        {}
 func (h *hostile) Failure() error       { return nil }
 func (h *hostile) Wait()                { <-h.ended }
 func (h *hostile) Stop() {

@@ -19,6 +19,8 @@ import (
 	"github.com/hashicorp/go-hclog"
 	"github.com/hashicorp/go-plugin/runner"
 	"google.golang.org/grpc"
+
+	"github.com/opentofa/opentofa/internal/logging"
 )
 
 // maxAnswer is the largest answer accepted from a machine. The schemas of the
@@ -42,6 +44,8 @@ type Remote interface {
 	Stop()
 	// Machine names the machine, for the logs.
 	Machine() string
+	// Log has the messages of the program written somewhere too.
+	Log(to io.Writer)
 }
 
 // StartOn runs a program that was sent to a machine, which it stops when it fails.
@@ -52,8 +56,12 @@ func StartOn(ctx context.Context, remote Remote, here *Provider) (*Provider, err
 	// The variables of this computer, which may hold secrets, are not those of the
 	// machine.
 	config.SkipHostEnv = true
+	logs := logging.ProviderWriter("provider", here.name, "machine", remote.Machine())
+	if logs != nil {
+		remote.Log(logs)
+	}
 	config.RunnerFunc = func(_ hclog.Logger, command *exec.Cmd, _ string) (runner.Runner, error) {
-		return &remoteRunner{Remote: remote, environment: command.Env}, nil
+		return &remoteRunner{Remote: remote, environment: append(command.Env, logging.ProviderEnvironment()...)}, nil
 	}
 	config.GRPCDialOptions = append(config.GRPCDialOptions,
 		grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) { return remote.Connection(), nil }),
@@ -61,7 +69,7 @@ func StartOn(ctx context.Context, remote Remote, here *Provider) (*Provider, err
 		grpc.WithIdleTimeout(0),
 		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(maxAnswer)),
 	)
-	p, err := open(ctx, here.name, config, remote)
+	p, err := open(ctx, here.name, config, remote, logs)
 	if err == nil && !p.sameTypes(here) {
 		p.Close()
 		err = errors.New("the provider on the machine does not have the same types as the one of this computer: both must come from the same version")

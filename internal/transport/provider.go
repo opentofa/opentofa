@@ -117,6 +117,10 @@ func (c Connector) Send(ctx context.Context, host Host, privileged bool, program
 // Machine names the machine, for the logs.
 func (p *Provider) Machine() string { return p.host.Name() }
 
+// Log has the messages of the provider written elsewhere too. It comes before the
+// provider is launched.
+func (p *Provider) Log(to io.Writer) { p.process.Log(to) }
+
 func (p *Provider) name() string { return cmp.Or(p.host.Address, "this computer") }
 
 func compress(from io.Reader, to io.Writer) error {

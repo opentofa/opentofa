@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os/exec"
 	"path/filepath"
@@ -60,6 +61,8 @@ type Provider struct {
 	rpc    wire
 	// remote is the program on a machine, nil on this computer.
 	remote Remote
+	// logs gets the messages of the program, nil when nothing does.
+	logs io.Closer
 }
 
 // Start runs a program and reads what it manages. The provider runs until it
@@ -69,8 +72,14 @@ func Start(ctx context.Context, program string) (*Provider, error) {
 	name := filepath.Base(program)
 	config := settings(name)
 	config.Cmd, config.Stderr = exec.CommandContext(ctx, program), messages
+	// The variables of this computer come after, and win.
+	config.Cmd.Env = logging.ProviderEnvironment()
+	logs := logging.ProviderWriter("provider", name)
+	if logs != nil {
+		config.Stderr = io.MultiWriter(messages, logs)
+	}
 	logging.Debug("starting a provider", "provider", name, "program", program)
-	p, err := open(ctx, name, config, nil)
+	p, err := open(ctx, name, config, nil, logs)
 	if text := messages.String(); err != nil && text != "" {
 		return nil, fmt.Errorf("%w\nIt wrote:\n%s", err, text)
 	}
@@ -95,10 +104,10 @@ func settings(name string, details ...any) *plugin.ClientConfig {
 
 // open starts a program and reads its schemas. The remote program is the one that
 // runs on a machine, nil on this computer.
-func open(ctx context.Context, name string, config *plugin.ClientConfig, remote Remote) (_ *Provider, err error) {
+func open(ctx context.Context, name string, config *plugin.ClientConfig, remote Remote, logs io.Closer) (_ *Provider, err error) {
 	start := time.Now()
 	client := plugin.NewClient(config)
-	p := &Provider{name: name, client: client, remote: remote}
+	p := &Provider{name: name, client: client, remote: remote, logs: logs}
 	defer func() {
 		if err != nil {
 			p.Close()
@@ -140,6 +149,9 @@ func (p *Provider) Close() {
 		defer time.AfterFunc(closeDelay, p.remote.Stop).Stop()
 	}
 	p.client.Kill()
+	if p.logs != nil {
+		_ = p.logs.Close()
+	}
 }
 
 // Configure checks and gives its configuration to the provider, whose type is

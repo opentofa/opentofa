@@ -70,6 +70,14 @@ func (p *Process) Fail(err error) error {
 	return err
 }
 
+// Log has what the process writes about its errors written elsewhere too, from now
+// on.
+func (p *Process) Log(to io.Writer) {
+	p.errors.mutex.Lock()
+	defer p.errors.mutex.Unlock()
+	p.errors.also = to
+}
+
 // Messages returns the end of what the process wrote about its errors.
 func (p *Process) Messages() string { return p.errors.String() }
 
@@ -128,6 +136,8 @@ type tail struct {
 	text  []byte
 	// cut tells that the start is missing.
 	cut bool
+	// also gets all of it, nil for nothing.
+	also io.Writer
 }
 
 const tailSize = 16 << 10
@@ -135,6 +145,9 @@ const tailSize = 16 << 10
 func (t *tail) Write(text []byte) (int, error) {
 	t.mutex.Lock()
 	defer t.mutex.Unlock()
+	if t.also != nil {
+		_, _ = t.also.Write(text)
+	}
 	t.text = append(t.text, text...)
 	if len(t.text) > tailSize {
 		t.text, t.cut = bytes.Clone(t.text[len(t.text)-tailSize:]), true

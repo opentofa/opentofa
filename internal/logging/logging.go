@@ -26,6 +26,10 @@ import (
 const (
 	// LevelVariable asks for the logs from a level.
 	LevelVariable = "TOFA_LOG"
+	// CoreVariable and ProviderVariable are the levels of the logs of tofa itself and of
+	// the providers, when they are not the one of LevelVariable.
+	CoreVariable     = "TOFA_LOG_CORE"
+	ProviderVariable = "TOFA_LOG_PROVIDER"
 	// FileVariable names the file that gets the logs, instead of the error output.
 	FileVariable = "TOFA_LOG_FILE"
 	// FormatVariable is their format, text or json.
@@ -40,7 +44,7 @@ const (
 )
 
 var levels = map[string]slog.Level{
-	"": levelOff, "OFF": levelOff,
+	"OFF":   levelOff,
 	"TRACE": LevelTrace, "DEBUG": slog.LevelDebug, "INFO": slog.LevelInfo, "WARN": slog.LevelWarn, "ERROR": slog.LevelError,
 }
 
@@ -53,11 +57,19 @@ func init() { core.Store(slog.New(slog.DiscardHandler)) }
 // command then writes its errors to the returned writer: the logs, which come at any
 // time, may go there too.
 func Start(stderr io.Writer) (messages io.Writer, stop func(), err error) {
-	level, err := readLevel(LevelVariable)
+	level, err := readLevel(LevelVariable, levelOff)
 	if err != nil {
 		return stderr, nil, err
 	}
-	if level == levelOff {
+	coreLevel, err := readLevel(CoreVariable, level)
+	if err != nil {
+		return stderr, nil, err
+	}
+	providerLevel, err := readLevel(ProviderVariable, level)
+	if err != nil {
+		return stderr, nil, err
+	}
+	if coreLevel == levelOff && providerLevel == levelOff {
 		return stderr, func() {}, nil
 	}
 	format := strings.ToLower(os.Getenv(FormatVariable))
@@ -76,15 +88,23 @@ func Start(stderr io.Writer) (messages io.Writer, stop func(), err error) {
 		// Unlike a file, it may not accept two writes at the same time.
 		stderr = &shared{out}
 	}
-	core.Store(slog.New(handler(out, format, level)).With("from", "core"))
+	core.Store(slog.New(handler(out, format, coreLevel)).With("from", "core"))
+	if providerLevel != levelOff {
+		providers.Store(slog.New(handler(out, format, providerLevel)).With("from", "provider"))
+	}
 	return stderr, func() {
+		providers.Store(nil)
 		core.Store(slog.New(slog.DiscardHandler))
 		out.close()
 	}, nil
 }
 
-func readLevel(variable string) (slog.Level, error) {
+// readLevel returns the level of a variable, or another one when it is empty.
+func readLevel(variable string, otherwise slog.Level) (slog.Level, error) {
 	text := os.Getenv(variable)
+	if text == "" {
+		return otherwise, nil
+	}
 	level, ok := levels[strings.ToUpper(text)]
 	if !ok {
 		return levelOff, fmt.Errorf("%s is %q: the levels are trace, debug, info, warn, error and off", variable, text)
