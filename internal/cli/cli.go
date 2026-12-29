@@ -66,7 +66,7 @@ Command options:
                     line end
   -json             with output, as JSON, with the sensitive values; with show
                     and plan, as JSON, without them; with docs, what the files
-                    declare, as JSON
+                    declare, as JSON; with validate, the errors, as JSON
   -write            with docs, put it in README.md, between its two markers
   -package=NAME     with discover, look for what this package has; can be
                     repeated
