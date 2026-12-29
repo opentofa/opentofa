@@ -60,7 +60,7 @@ resource "file" "motd" {
 | `variable "NAME"` | `type`, `default`, `description`, `sensitive` and `validation` blocks, all optional | `var.NAME` |
 | `locals` | any named values | `local.NAME` |
 | `host "NAME"` | `connection` (`"ssh"`, the default, or `"local"`), `address` (required unless local), `user`, `port` | `host.NAME` |
-| `resource "TYPE" "NAME"` | `host`, optionally `depends_on`, `privileged` and `rollback`, and the arguments of the type | `TYPE.NAME` |
+| `resource "TYPE" "NAME"` | `host`, optionally `depends_on`, `privileged`, `rollback` and `create_only`, and the arguments of the type | `TYPE.NAME` |
 | `action "TYPE" "NAME"` | `host`, optionally `triggered_by`, `privileged` and `rollback`, and the arguments of the type | |
 | `output "NAME"` | `value`, optionally `description` and `sensitive` | |
 | `module "NAME"` | `source`, optionally `depends_on`, and the variables of the module | `module.NAME` |
@@ -486,6 +486,24 @@ resource "service" "nginx" {
   depends_on = [package.nginx]
 }
 ```
+
+### Objects that change by themselves
+
+With `create_only = true`, tofa creates an object that is absent and leaves
+the one that exists as it is, whatever is declared or found: neither is a change.
+Use it for what another program then keeps up to date.
+
+```hcl
+resource "file" "settings" {
+  host        = host.web1
+  path        = "/var/lib/app/settings.json"
+  content     = "{}"
+  create_only = true
+}
+```
+
+The object is still deleted once it is no longer declared, and replaced when it is
+declared elsewhere.
 
 ## Modules
 
