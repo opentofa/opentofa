@@ -4,6 +4,9 @@
 package cli
 
 import (
+	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -140,4 +143,114 @@ func TestProse(t *testing.T) {
 			t.Errorf("%q: got %q, want %q", tt.text, got, tt.want)
 		}
 	}
+}
+
+func TestInsertDocs(t *testing.T) {
+	const begin, end = docsBegin + "\n", docsEnd + "\n"
+	tests := []struct{ name, text, want string }{
+		{"keeps the rest", "# T\n\n" + begin + "old\n" + end + "\nafter", "# T\n\n" + begin + "\nnew\n\n" + end + "\nafter"},
+		{"nothing between", begin + docsEnd, begin + "\nnew\n\n" + docsEnd},
+		{"end of line of windows", "a\r\n" + docsBegin + "\r\n" + docsEnd + "\r\nb\r\n", "a\r\n" + docsBegin + "\r\n\r\nnew\r\n\r\n" + docsEnd + "\r\nb\r\n"},
+		{"marker in a sentence", "Write " + docsEnd + " here.\n" + begin + end, "Write " + docsEnd + " here.\n" + begin + "\nnew\n\n" + end},
+		{"no marker", "# T\n", ""},
+		{"empty", "", ""},
+		{"only the first", begin + "text\n", ""},
+		{"only the last", "text\n" + end, ""},
+		{"wrong order", end + "text\n" + begin, ""},
+		{"twice", begin + end + "text\n" + begin + end, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := insertDocs(tt.text, "new\n")
+			if got != tt.want || (err != nil) != (tt.want == "") {
+				t.Errorf("got %q and %v, want %q", got, err, tt.want)
+			}
+		})
+	}
+}
+
+func TestDocsInReadme(t *testing.T) {
+	dir := configure(t, "variable \"a\" {}\n")
+	readme := filepath.Join(dir, "README.md")
+	read := func() string {
+		t.Helper()
+		text, err := os.ReadFile(readme)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(text)
+	}
+	write := func(path, text string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	_, stderr := run(t, ExitError, "", "-chdir="+dir, "docs", "-check")
+	wantContains(t, stderr, "README.md is missing")
+	if _, err := os.Stat(readme); !os.IsNotExist(err) {
+		t.Errorf("got %v, want -check to write nothing", err)
+	}
+	run(t, ExitOK, "", "-chdir="+dir, "docs", "-write")
+	wantContains(t, read(), "# "+filepath.Base(dir)+"\n\n"+docsBegin+"\n\n## Variables\n")
+	created := read()
+	for _, option := range []string{"-check", "-write"} {
+		stdout, _ := run(t, ExitOK, "", "-chdir="+dir, "docs", option)
+		wantContains(t, stdout, "up to date")
+	}
+	if read() != created {
+		t.Errorf("got %q, want the file as created", read())
+	}
+
+	write(readme, "Before.\n"+created+"After.\n")
+	write(filepath.Join(dir, "main.hcl"), "variable \"b\" {}\n")
+	stale := read()
+	if err := os.Chmod(readme, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, stderr = run(t, ExitError, "", "-chdir="+dir, "docs", "-check")
+	wantContains(t, stderr, "out of date")
+	if read() != stale {
+		t.Error("-check changed the file")
+	}
+	run(t, ExitOK, "", "-chdir="+dir, "docs", "-write")
+	if want := strings.ReplaceAll(stale, "`a`", "`b`"); read() != want {
+		t.Errorf("got %q, want %q", read(), want)
+	}
+	if info, err := os.Stat(readme); err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("got %v and %v, want the permissions kept", info.Mode(), err)
+	}
+	run(t, ExitOK, "", "-chdir="+dir, "docs", "-check")
+
+	write(filepath.Join(dir, "main.hcl"), "variable \"b\" {\n")
+	written := read()
+	run(t, ExitError, "", "-chdir="+dir, "docs", "-write")
+	if read() != written {
+		t.Error("a wrong file changed the documentation")
+	}
+	write(filepath.Join(dir, "main.hcl"), "variable \"b\" {}\n")
+
+	write(readme, "Written by hand.\n")
+	for _, option := range []string{"-check", "-write"} {
+		_, stderr = run(t, ExitError, "", "-chdir="+dir, "docs", option)
+		wantContains(t, stderr, docsBegin+"\n"+docsEnd)
+		if read() != "Written by hand.\n" {
+			t.Errorf("%s changed a file without markers: %q", option, read())
+		}
+	}
+
+	other := filepath.Join(dir, "other.md")
+	write(other, docsBegin+"\n"+docsEnd+"\n")
+	if err := errors.Join(os.Remove(readme), os.Symlink("other.md", readme)); err != nil {
+		t.Fatal(err)
+	}
+	run(t, ExitOK, "", "-chdir="+dir, "docs", "-write")
+	if info, err := os.Lstat(readme); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("got %v and %v, want the link kept", info.Mode(), err)
+	}
+	if left, err := filepath.Glob(filepath.Join(dir, ".tofa-docs-*")); err != nil || len(left) > 0 {
+		t.Errorf("got the temporary files %v, %v", left, err)
+	}
+	run(t, ExitUsage, "", "-chdir="+dir, "docs", "-write", "-check")
 }
