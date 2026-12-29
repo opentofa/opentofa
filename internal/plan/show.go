@@ -9,7 +9,6 @@ import (
 	"io"
 	"maps"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -181,20 +180,16 @@ func showBrought(text *strings.Builder, object *resource.Object) {
 // another one.
 func (c *Change) showDifference(text *strings.Builder, from, to *resource.Object) {
 	for _, name := range slices.Sorted(maps.Keys(to.Attributes)) {
-		value := printable(to.Attributes[name])
+		value := to.Attributes[name]
 		switch {
 		case from == nil:
-			fmt.Fprintf(text, "  %s: %s\n", name, value)
-		case from.Attributes[name] != to.Attributes[name]:
-			fmt.Fprintf(text, "  %s: %s -> %s\n", name, printable(from.Attributes[name]), value)
+			showValue(text, name, value)
+		case from.Attributes[name] != value:
+			fmt.Fprintf(text, "  %s: %s -> %s\n", name, printable(from.Attributes[name]), printable(value))
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(to.Options)) {
-		value := to.Options[name]
-		if strings.Contains(value, "\n") {
-			value = strconv.Quote(value)
-		}
-		fmt.Fprintf(text, "  %s: %s\n", name, printable(value))
+		showValue(text, name, to.Options[name])
 	}
 	if to.Content == nil {
 		return
@@ -204,6 +199,18 @@ func (c *Change) showDifference(text *strings.Builder, from, to *resource.Object
 		before = from.Content
 	}
 	c.showContent(text, "found", "declared", before, to.Content)
+}
+
+// showValue shows a value, as a block when it has several lines.
+func showValue(text *strings.Builder, name, value string) {
+	if !strings.Contains(value, "\n") {
+		fmt.Fprintf(text, "  %s: %s\n", name, printable(value))
+		return
+	}
+	fmt.Fprintf(text, "  %s:\n", name)
+	for line := range strings.Lines(value) {
+		fmt.Fprintf(text, "    %s\n", printable(strings.TrimSuffix(line, "\n")))
+	}
 }
 
 func (c *Change) showContent(text *strings.Builder, fromLabel, toLabel string, from, to []byte) {
