@@ -14,7 +14,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"syscall"
-	"time"
 
 	"github.com/zclconf/go-cty/cty"
 
@@ -78,12 +77,8 @@ func NewEngine(ctx context.Context, installed Installed) *Engine {
 	e := &Engine{context: ctx, cancel: cancel, installed: installed, running: map[string]*provider.Provider{}, signals: make(chan os.Signal, 1), pipes: make(chan os.Signal, 1), handled: make(chan struct{}),
 		configured: map[string]cty.Value{}, sources: map[string]*config.Source{}, objects: map[string]*object{}, made: map[string]provider.Object{}}
 	signal.Notify(e.pipes, syscall.SIGPIPE)
-	for _, one := range []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP} {
-		// A command in the background, or under nohup, goes on.
-		if !signal.Ignored(one) {
-			signal.Notify(e.signals, one)
-		}
-	}
+	countEngine(1)
+	notify(e.signals)
 	go func() {
 		defer close(e.handled)
 		received, ok := <-e.signals
@@ -98,16 +93,15 @@ func NewEngine(ctx context.Context, installed Installed) *Engine {
 		}
 		e.cancel()
 		e.stop()
-		signal.Reset(received)
 		// The command ends here, and not with the errors of what was stopped.
-		_ = syscall.Kill(os.Getpid(), received.(syscall.Signal))
-		time.Sleep(time.Second)
+		end(received)
 	}()
 	return e
 }
 
 // Close stops the providers.
 func (e *Engine) Close() {
+	countEngine(-1)
 	signal.Stop(e.pipes)
 	signal.Stop(e.signals)
 	close(e.signals)
