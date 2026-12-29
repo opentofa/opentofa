@@ -5,6 +5,8 @@ package main
 
 import (
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,10 +17,14 @@ import (
 	"time"
 
 	"github.com/opentofa/opentofa/internal/provider/providertest"
+	"github.com/opentofa/opentofa/internal/transport/transporttest"
 	"github.com/opentofa/opentofa/internal/version"
 )
 
-func TestMain(m *testing.M) { providertest.Main(m) }
+func TestMain(m *testing.M) {
+	transporttest.Serve()
+	providertest.Main(m)
+}
 
 // build compiles the command and returns the path of the binary.
 func build(t *testing.T) string {
@@ -241,5 +247,87 @@ func TestInterruptionOfAnImport(t *testing.T) {
 	}
 	if out, err := exec.Command(bin, "-chdir="+dir, "import", "test_thing.slow", "slow").CombinedOutput(); err != nil {
 		t.Errorf("%v: %s", err, out)
+	}
+}
+
+// TestInterruptionClosesTheTunnels ends the command in several ways while a
+// provider uses a tunnel: ssh never outlives it.
+func TestInterruptionClosesTheTunnels(t *testing.T) {
+	bin := build(t)
+	for _, tt := range []struct {
+		name    string
+		signals []syscall.Signal
+	}{
+		{"once the change is made", []syscall.Signal{syscall.SIGINT}},
+		{"at once", []syscall.Signal{syscall.SIGINT, syscall.SIGINT}},
+		{"killed", []syscall.Signal{syscall.SIGKILL}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ssh := transporttest.Install(t)
+			dir, objects := t.TempDir(), t.TempDir()
+			t.Setenv("TOFA_KEY_FILE", filepath.Join(dir, "key.txt"))
+			providertest.Link(t, dir)
+			server := httptest.NewServer(http.NotFoundHandler())
+			defer server.Close()
+			text := "providers {\n  test = { source = \"./terraform-provider-test\" }\n}\nhost \"web\" { address = \"web\" }\n" +
+				"tunnel \"api\" {\n  host = host.web\n  address = \"" + server.Listener.Addr().String() + "\"\n}\n" +
+				"provider \"test\" {\n  dir = \"" + objects + "\"\n  api = tunnel.api.address\n}\n" +
+				"resource \"test_thing\" \"slow\" { name = \"slow\" }\nresource \"test_thing\" \"next\" { name = test_thing.slow.id }\n"
+			if err := os.WriteFile(filepath.Join(dir, "main.hcl"), []byte(text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			command := exec.Command(bin, "-chdir="+dir, "apply", "-auto-approve")
+			command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+			if err := command.Start(); err != nil {
+				t.Fatal(err)
+			}
+			for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+				if _, err := os.Stat(filepath.Join(objects, "started")); err == nil {
+					break
+				}
+				if time.Now().After(deadline) {
+					_ = command.Process.Kill()
+					t.Fatal("the change was not started")
+				}
+			}
+			killed := tt.signals[0] == syscall.SIGKILL
+			for _, one := range tt.signals {
+				// A terminal interrupts all that the command has started too.
+				to := -command.Process.Pid
+				if killed {
+					to = command.Process.Pid
+				}
+				if err := syscall.Kill(to, one); err != nil {
+					t.Fatal(err)
+				}
+				time.Sleep(200 * time.Millisecond)
+			}
+			if len(tt.signals) == 1 && !killed {
+				for pid := range ssh.Started(t) {
+					if err := syscall.Kill(pid, 0); err != nil {
+						t.Errorf("got %v, want the tunnel to stay while the change is made", err)
+					}
+				}
+			}
+			if len(tt.signals) == 1 {
+				if err := os.WriteFile(filepath.Join(objects, "go"), nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			_ = command.Wait()
+			if killed {
+				// Nothing could delete the files.
+				left, err := filepath.Glob(filepath.Join(os.Getenv("TMPDIR"), "tofa-tunnel-*"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, one := range left {
+					if err := os.RemoveAll(one); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			ssh.WantNothingLeft(t, 1)
+		})
 	}
 }
