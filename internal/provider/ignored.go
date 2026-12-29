@@ -18,17 +18,21 @@ type Ignored struct {
 	// All tells that the whole object does.
 	All   bool
 	Paths []cty.Path
+	// Erase holds, by name of an attribute that is a string, what removes from its
+	// value the parts that make no difference. A value keeps the former one when
+	// nothing else differs.
+	Erase map[string]func(string) string
 }
 
 // None tells that nothing is ignored.
-func (i Ignored) None() bool { return !i.All && len(i.Paths) == 0 }
+func (i Ignored) None() bool { return !i.All && len(i.Paths)+len(i.Erase) == 0 }
 
 // Names returns the names of the attributes and of the blocks of an object that
 // have an ignored part.
 func (i Ignored) Names(b *Block) []string {
 	var names []string
 	for name := range b.Type().AttributeTypes() {
-		if i.All || slices.ContainsFunc(i.Paths, func(path cty.Path) bool { return path[0].(cty.GetAttrStep).Name == name }) {
+		if i.All || i.Erase[name] != nil || slices.ContainsFunc(i.Paths, func(path cty.Path) bool { return path[0].(cty.GetAttrStep).Name == name }) {
 			names = append(names, name)
 		}
 	}
@@ -194,7 +198,44 @@ func (i Ignored) Keep(former, value cty.Value) cty.Value {
 	for _, path := range i.Paths {
 		value = replacePart(value, former, path)
 	}
-	return value
+	return i.eachText(value, func(name, text string) string {
+		if old, ok := textOf(former, name); ok && i.Erase[name](old) == i.Erase[name](text) {
+			return old
+		}
+		return text
+	})
+}
+
+// Without returns a value without the parts of its strings that make no difference,
+// to compare the rest.
+func (i Ignored) Without(value cty.Value) cty.Value {
+	return i.eachText(value, func(name, text string) string { return i.Erase[name](text) })
+}
+
+// eachText changes the strings of a value that have ignored parts.
+func (i Ignored) eachText(value cty.Value, change func(name, text string) string) cty.Value {
+	if len(i.Erase) == 0 || value == cty.NilVal || value.IsNull() || !value.IsKnown() {
+		return value
+	}
+	values := value.AsValueMap()
+	for name := range i.Erase {
+		if text, ok := textOf(value, name); ok {
+			values[name] = cty.StringVal(change(name, text))
+		}
+	}
+	return cty.ObjectVal(values)
+}
+
+// textOf returns the string that an attribute of an object has, false without any.
+func textOf(object cty.Value, name string) (string, bool) {
+	if object.IsNull() || !object.IsKnown() {
+		return "", false
+	}
+	value := object.GetAttr(name)
+	if value.IsNull() || !value.IsKnown() || value.Type() != cty.String {
+		return "", false
+	}
+	return value.AsString(), true
 }
 
 // replacePart gives to a part of a value the one that it has in a former value. A
