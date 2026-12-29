@@ -125,3 +125,50 @@ resource "test_thing" "a" { name = "a" }
 		t.Errorf("got the ID in %q", logs)
 	}
 }
+
+// TestLogsOfTheProviders gets the logs of a provider that runs on this computer, to
+// check what is declared, then on a machine.
+func TestLogsOfTheProviders(t *testing.T) {
+	ssh := transporttest.Install(t)
+	agents = transporttest.Agents(t)
+	t.Cleanup(func() { agents = nil })
+	dir := configure(t, fmt.Sprintf(`providers {
+  test = { source = "./terraform-provider-test" }
+}
+host "web" { address = "web" }
+provider "test" {
+  run_on = host.web
+  dir    = %q
+}
+resource "test_thing" "a" { name = "a" }
+`, t.TempDir()))
+	program := "#!/bin/sh\necho \"level $TF_LOG\" >&2\nexec '" + providertest.Program(t) + "'\n"
+	if err := os.WriteFile(filepath.Join(dir, "terraform-provider-test"), []byte(program), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	_, quiet := run(t, ExitOK, "", "-chdir="+dir, "plan")
+
+	file := filepath.Join(t.TempDir(), "log")
+	t.Setenv("TOFA_LOG_FILE", file)
+	t.Setenv("TOFA_LOG_PROVIDER", "debug")
+	if _, stderr := run(t, ExitOK, "", "-chdir="+dir, "plan"); stderr != quiet {
+		t.Errorf("got %q, want %q", stderr, quiet)
+	}
+	text, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(text)
+	for _, want := range []string{
+		"level=DEBUG msg=\"level DEBUG\" from=provider provider=terraform-provider-test\n",
+		"level=DEBUG msg=\"level DEBUG\" from=provider provider=terraform-provider-test machine=web\n",
+		// The library of the providers wrote it.
+		"level=DEBUG msg=\"plugin address\" from=provider provider=terraform-provider-test machine=web fields.",
+	} {
+		wantContains(t, got, want)
+	}
+	if strings.Contains(got, "from=core") {
+		t.Errorf("got the logs of tofa in %q", got)
+	}
+	ssh.WantNothingLeft(t, 2)
+}

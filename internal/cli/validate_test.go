@@ -19,7 +19,7 @@ func TestMain(m *testing.M) {
 	providertest.Serve()
 	transporttest.Serve()
 	for _, one := range os.Environ() {
-		if name, _, _ := strings.Cut(one, "="); strings.HasPrefix(name, "TOFA_LOG") {
+		if name, _, _ := strings.Cut(one, "="); strings.HasPrefix(name, "TOFA_LOG") || name == "TF_LOG" {
 			_ = os.Unsetenv(name)
 		}
 	}
