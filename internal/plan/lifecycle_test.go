@@ -222,3 +222,43 @@ func TestSparedObject(t *testing.T) {
 	left("b")
 	o.expect(nil)
 }
+
+func removed(from, destroy string) string {
+	return "removed {\n  from = " + from + "\n  lifecycle { destroy = " + destroy + " }\n}\n"
+}
+
+func TestRemovedBlock(t *testing.T) {
+	l := newLab(t)
+	l.check(os.Mkdir(filepath.Join(l.configuration, "m"), 0o700))
+	module := func(resources ...string) {
+		l.check(os.WriteFile(filepath.Join(l.configuration, "m", "main.hcl"), []byte("variable \"host\" { type = host }\n"+strings.ReplaceAll(strings.Join(resources, ""), "host.me", "var.host")), 0o600))
+	}
+	const call = "module \"m\" {\n  count = 1\n  source = \"./m\"\n  host = host.me\n}\n"
+	module(l.file("b", "b", "x", ""), l.file("c", "c", "x", ""))
+	all := l.file("a", "a${count.index}", "x", "count = 2")
+	all = strings.ReplaceAll(all, "$${", "${")
+	l.apply(l.want([]string{"file.a[0]: create", "file.a[1]: create", "module.m[0].file.b: create", "module.m[0].file.c: create"}, all, call))
+
+	_, diags := l.plan(all, call, removed("file.a", "false"), removed("module.m", "false"), removed("module.m.file.b", "false"))
+	if refused(t, diags, "file.a is declared at", "module.m is declared at", "module.m.file.b is declared at"); len(diags) != 3 {
+		t.Errorf("got %v", diags)
+	}
+	refused(t, Check(l.load(all, call, removed("file.a", "false"))), "file.a is declared at")
+
+	// All the instances are forgotten; the closest block counts.
+	l.want([]string{"module.m[0].file.c: delete", "module.m[0].file.b: forget", "file.a[1]: forget", "file.a[0]: forget"},
+		removed("file.a", "false"), removed("module.m", "false"), removed("module.m.file.c", "true"))
+	// A module tells it for its own resources.
+	module(l.file("c", "c", "x", ""), removed("file.b", "false"))
+	l.apply(l.want([]string{"module.m[0].file.b: forget"}, all, call))
+	l.wantFile("b", "x")
+	plan, diags := Destroy(l.load(call, removed("file.a", "false")), l.store, l.connect)
+	if diags.HasErrors() {
+		t.Fatal(diags)
+	}
+	l.apply(plan)
+	l.check(plan.Close())
+	l.wantFile("a0", "x")
+	l.wantNoFile("c")
+	l.want(nil, removed("file.a", "false"))
+}
