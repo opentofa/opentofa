@@ -31,6 +31,9 @@ stack:
   test       run the tests of the configuration, without any machine
   docs       show the documentation of a module, in Markdown
   graph      show what waits for what, in the DOT language of Graphviz
+  fmt        write the configuration files in the canonical format, and list
+             those that change; given files or directories, those ones, and given
+             -, from the standard input to the standard output
   plan       show the changes to make, without making them
   show       show the saved PLAN that is given or, with -json, the state
   apply      show the changes, ask for a confirmation and make them; given a
@@ -81,7 +84,11 @@ Command options:
   -platform=OS_ARCH
                     with init, install the providers that run on a machine for
                     its platform too, such as linux_arm64; can be repeated
-  -check            with docs, fail when README.md is missing or out of date
+  -check            with docs, fail when README.md is missing or out of date;
+                    with fmt, change nothing, list the files that are not in
+                    the canonical format, and fail when there is one
+  -diff             with fmt, change nothing and show what would change
+  -recursive        with fmt, go through the subdirectories too
   -no-color         show no color, even on a terminal
 
 Options:
@@ -122,6 +129,8 @@ func execute(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return showDocs(flags.Args()[1:], stdout, stderr)
 	case !*showVersion && flags.Arg(0) == "graph":
 		return showGraph(flags.Args()[1:], stdout, stderr)
+	case !*showVersion && flags.Arg(0) == "fmt":
+		return format(flags.Args()[1:], stdin, stdout, stderr)
 	case !*showVersion && flags.Arg(0) == "plan":
 		return showPlan(flags.Args()[1:], stdout, stderr)
 	case !*showVersion && flags.Arg(0) == "show":
