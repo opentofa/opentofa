@@ -4,6 +4,7 @@
 package agent
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,6 +18,13 @@ import (
 
 // TestMain is also the guard that the tests start: it is this same program.
 func TestMain(m *testing.M) {
+	if does := os.Getenv(fakeKey); does != "" {
+		if err := serveFake(does); err != nil {
+			_, _ = fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if dir := os.Getenv(lastingDir); dir != "" {
 		guardsIn(dir)
 	}
