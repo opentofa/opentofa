@@ -46,7 +46,7 @@ func change(command string, planned planner, args []string, stdin io.Reader, std
 	}
 	var from source
 	addSource(flags, &from)
-	if code, ok := parseArguments(flags, args, count, most, missing, stdout, stderr); !ok {
+	if code, ok := parseArguments(flags, args, count, most, missing, stderr); !ok {
 		return code
 	}
 	if command == "run" {

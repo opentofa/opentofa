@@ -12,20 +12,9 @@ import (
 	"github.com/opentofa/opentofa/internal/state"
 )
 
-// changeState does what the subcommands of state do.
-func changeState(args []string, stdout, stderr io.Writer) int {
-	if len(args) > 0 && args[0] == "rm" {
-		return removeState(args[1:], stdout, stderr)
-	}
-	if code, ok := parse(newFlags("state"), args, stdout, stderr); !ok {
-		return code
-	}
-	return usageError(stderr, "state needs its subcommand: rm")
-}
-
 // removeState removes resources from the state without reaching any machine.
 func removeState(args []string, stdout, stderr io.Writer) int {
-	name, from, code, ok := parseNamed(newFlags("state rm"), args, "state rm needs the address of a resource, such as file.motd, or a host, such as host.web1", stdout, stderr)
+	name, from, code, ok := parseNamed(newFlags("state rm"), args, "state rm needs the address of a resource, such as file.motd, or a host, such as host.web1", stderr)
 	if !ok {
 		return code
 	}

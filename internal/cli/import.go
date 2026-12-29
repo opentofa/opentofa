@@ -18,7 +18,7 @@ func importObject(args []string, stdout, stderr io.Writer) int {
 	const missing = "import needs the address of a resource, such as random_uuid.name, then the ID of an object. An ID that starts with a dash comes after --"
 	flags := newFlags("import")
 	sshConfig := addSSHConfig(flags)
-	from, code, ok := parseAfter(2, missing, flags, args, stdout, stderr)
+	from, code, ok := parseAfter(2, missing, flags, args, stderr)
 	if !ok {
 		return code
 	}

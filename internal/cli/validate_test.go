@@ -64,7 +64,7 @@ func TestValidate(t *testing.T) {
 		{"undeclared variable", []string{"validate", "-var", "host=a", variable}, ExitError, "", "var.host, which is not declared"},
 		{"variable without value", []string{"validate", "-var", "address", variable}, ExitUsage, "", "NAME=VALUE"},
 		{"no configuration", []string{"validate", t.TempDir()}, ExitError, "", "No configuration file"},
-		{"help", []string{"validate", "-help"}, ExitOK, usage, ""},
+		{"help", []string{"validate", "-help"}, ExitOK, helpOf("validate"), ""},
 		{"unknown option", []string{"validate", "-unknown"}, ExitUsage, "", "-unknown"},
 		{"two directories", []string{"validate", "a", "b"}, ExitUsage, "", `unexpected argument "b"`},
 	}

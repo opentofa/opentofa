@@ -13,7 +13,7 @@ import (
 
 // push sends the state that a former command could not send to its bucket.
 func push(args []string, stdout, stderr io.Writer) int {
-	from, code, ok := parseSource(newFlags("push"), args, stdout, stderr)
+	from, code, ok := parseSource(newFlags("push"), args, stderr)
 	if !ok {
 		return code
 	}
@@ -56,7 +56,7 @@ func migrateState(from source, stdout, stderr io.Writer) int {
 
 // forceUnlock removes the lock of a command that no longer runs.
 func forceUnlock(args []string, stdout, stderr io.Writer) int {
-	name, from, code, ok := parseNamed(newFlags("force-unlock"), args, "force-unlock needs the ID of the lock, which the command that finds it shows", stdout, stderr)
+	name, from, code, ok := parseNamed(newFlags("force-unlock"), args, "force-unlock needs the ID of the lock, which the command that finds it shows", stderr)
 	if !ok {
 		return code
 	}

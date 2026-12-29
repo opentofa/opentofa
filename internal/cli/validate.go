@@ -25,7 +25,7 @@ func validate(args []string, stdout, stderr io.Writer) int {
 	asJSON := flags.Bool("json", false)
 	var from source
 	addSource(flags, &from)
-	if code, ok := parseArguments(flags, args, 0, 1, "", stdout, stderr); !ok {
+	if code, ok := parseArguments(flags, args, 0, 1, "", stderr); !ok {
 		return code
 	}
 	if flags.NArg() == 1 {

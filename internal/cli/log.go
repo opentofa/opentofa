@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"runtime"
-	"strings"
 	"time"
 
 	"github.com/opentofa/opentofa/internal/logging"
@@ -25,16 +24,16 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	defer stop()
 	start, command := time.Now(), ""
-	// The other arguments may hold secrets.
-	named := args
-	if len(named) > 0 && strings.HasPrefix(named[0], "-chdir=") {
-		named = named[1:]
+	if !disablesColor(args) {
+		stdout, stderr = screenOf(stdout), screenOf(stderr)
 	}
-	if len(named) > 0 && !strings.HasPrefix(named[0], "-") {
-		command = named[0]
+	given := parseGlobal(args, stderr)
+	// The arguments may hold secrets.
+	if given.command != nil {
+		command = given.command.name
 	}
 	logging.Info("command started", "command", command, "version", version.Version, "platform", runtime.GOOS+"_"+runtime.GOARCH)
-	code := execute(args, stdin, stdout, stderr)
+	code := given.execute(stdin, stdout, stderr)
 	logging.Info("command ended", "command", command, "code", code, logging.Since(start))
 	return code
 }

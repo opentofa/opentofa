@@ -1,0 +1,22 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Chris <goabonga@pm.me>
+
+package cli
+
+// stateCommands returns the subcommands of state.
+func stateCommands() []*command {
+	return []*command{
+		{
+			name: "state rm", arguments: "[options] ADDRESS",
+			summary: "stop managing a resource or a host, without reaching the machine",
+			description: []string{
+				"ADDRESS is the one of a resource, such as file.motd, or a host, such as host.web1, whose resources are all forgotten. Nothing is deleted: only the state changes.",
+			},
+			options: []option{unitOption},
+			examples: []example{
+				{"tofa state rm host.web1", "Forget all that was on a machine that no longer exists."},
+			},
+			run: withoutInput(removeState),
+		},
+	}
+}

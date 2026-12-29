@@ -21,7 +21,7 @@ func TestRun(t *testing.T) {
 		stderr string
 	}{
 		{"version", []string{"-version"}, ExitOK, "tofa " + version.Version + "\n", ""},
-		{"help", []string{"-help"}, ExitOK, usage, ""},
+		{"help", []string{"-help"}, ExitOK, overview(), ""},
 		{"no argument", nil, ExitUsage, "", "an option is required"},
 		{"unknown option", []string{"-unknown"}, ExitUsage, "", "-unknown"},
 		{"unexpected argument", []string{"extra"}, ExitUsage, "", `unexpected argument "extra"`},
@@ -53,4 +53,10 @@ func TestRunReportsFailedWrite(t *testing.T) {
 	if code := Run([]string{"-version"}, strings.NewReader(""), brokenWriter{}, &bytes.Buffer{}); code != ExitError {
 		t.Errorf("exit code: got %d, want %d", code, ExitError)
 	}
+}
+
+func helpOf(name string) string {
+	var found *command
+	_ = newFlags("test").parse(strings.Fields(name), branches(commands(), func(one *command, _ []string) { found = one })...)
+	return found.help()
 }

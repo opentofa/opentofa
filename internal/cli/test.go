@@ -18,7 +18,7 @@ import (
 // test runs the tests of the configuration of a directory without reaching any
 // host.
 func test(args []string, stdout, stderr io.Writer) int {
-	from, code, ok := parseSource(newFlags("test"), args, stdout, stderr)
+	from, code, ok := parseSource(newFlags("test"), args, stderr)
 	if !ok {
 		return code
 	}

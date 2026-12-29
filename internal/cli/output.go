@@ -23,7 +23,7 @@ func showOutput(args []string, stdout, stderr io.Writer) int {
 	asJSON, raw := flags.Bool("json", false), flags.Bool("raw", false)
 	var from source
 	addSource(flags, &from)
-	code, ok := parseArguments(flags, args, 0, 1, "", stdout, stderr)
+	code, ok := parseArguments(flags, args, 0, 1, "", stderr)
 	name := flags.Arg(0)
 	switch {
 	case !ok:

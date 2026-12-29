@@ -27,7 +27,7 @@ func showGraph(args []string, stdout, stderr io.Writer) int {
 		removal = text == "plan-destroy"
 		return nil
 	})
-	from, code, ok := parseSource(flags, args, stdout, stderr)
+	from, code, ok := parseSource(flags, args, stderr)
 	if !ok {
 		return code
 	}

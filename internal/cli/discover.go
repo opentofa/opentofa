@@ -32,7 +32,7 @@ func discover(args []string, stdout, stderr io.Writer) int {
 	out := flags.String("out")
 	sshConfig := addSSHConfig(flags)
 	const missing = "discover needs a host of the configuration, such as web1"
-	from, code, ok := parseAfter(1, missing, flags, args, stdout, stderr)
+	from, code, ok := parseAfter(1, missing, flags, args, stderr)
 	if !ok {
 		return code
 	}

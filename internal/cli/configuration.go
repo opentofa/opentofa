@@ -58,37 +58,25 @@ func (s source) load(engine config.Engine) (*config.Config, hcl.Diagnostics) {
 	return config.Load(s.dir, s.inputs, engine)
 }
 
-// parse parses the options of a command. The command ends with the code when ok is false.
-func parse(flags *flagSet, args []string, stdout, stderr io.Writer) (code int, ok bool) {
-	addNoColor(flags)
-	switch err := flags.parse(args); {
-	case errors.Is(err, errHelp):
-		return printTo(stdout, usage), false
-	case err != nil:
-		return usageError(stderr, err.Error()), false
-	}
-	return ExitOK, true
-}
-
 // parseSource parses the options of a command that works on the configuration of the
 // working directory and takes no argument. The command ends with the exit code when ok is
 // false.
-func parseSource(flags *flagSet, args []string, stdout, stderr io.Writer) (from source, code int, ok bool) {
-	return parseAfter(0, "", flags, args, stdout, stderr)
+func parseSource(flags *flagSet, args []string, stderr io.Writer) (from source, code int, ok bool) {
+	return parseAfter(0, "", flags, args, stderr)
 }
 
 // parseAfter does the same for a command that takes some arguments. The text tells what is
 // missing without them.
-func parseAfter(count int, missing string, flags *flagSet, args []string, stdout, stderr io.Writer) (from source, code int, ok bool) {
+func parseAfter(count int, missing string, flags *flagSet, args []string, stderr io.Writer) (from source, code int, ok bool) {
 	addSource(flags, &from)
-	code, ok = parseArguments(flags, args, count, count, missing, stdout, stderr)
+	code, ok = parseArguments(flags, args, count, count, missing, stderr)
 	return from, code, ok
 }
 
 // parseArguments parses the options of a command that takes between least and most
 // arguments.
-func parseArguments(flags *flagSet, args []string, least, most int, missing string, stdout, stderr io.Writer) (code int, ok bool) {
-	switch code, ok = parse(flags, args, stdout, stderr); {
+func parseArguments(flags *flagSet, args []string, least, most int, missing string, stderr io.Writer) (code int, ok bool) {
+	switch code, ok = parse(flags, args, stderr); {
 	case !ok:
 		return code, false
 	case flags.NArg() < least:
@@ -115,10 +103,10 @@ func addSource(flags *flagSet, from *source) {
 
 // parseNamed parses the arguments of a command that takes a name. The text tells what is
 // missing without it.
-func parseNamed(flags *flagSet, args []string, missing string, stdout, stderr io.Writer) (name string, from source, code int, ok bool) {
+func parseNamed(flags *flagSet, args []string, missing string, stderr io.Writer) (name string, from source, code int, ok bool) {
 	from = newSource(".")
 	flags.StringVar(&from.unitName, "unit")
-	code, ok = parseArguments(flags, args, 1, 1, missing, stdout, stderr)
+	code, ok = parseArguments(flags, args, 1, 1, missing, stderr)
 	return flags.Arg(0), from, code, ok
 }
 

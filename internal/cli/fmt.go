@@ -40,7 +40,7 @@ func format(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	flags.BoolVar(&f.check, "check")
 	flags.BoolVar(&f.diff, "diff")
 	recursive := flags.Bool("recursive", false)
-	code, ok := parse(flags, args, stdout, stderr)
+	code, ok := parse(flags, args, stderr)
 	targets := flags.Args()
 	switch {
 	case !ok:

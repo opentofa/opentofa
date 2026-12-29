@@ -132,7 +132,7 @@ func TestFmtUsage(t *testing.T) {
 		run(t, ExitUsage, "", append([]string{"fmt"}, args...)...)
 	}
 	stdout, _ := run(t, ExitOK, "", "fmt", "-help")
-	if stdout != usage {
+	if stdout != helpOf("fmt") {
 		t.Errorf("got %q, want the help", stdout)
 	}
 	t.Setenv("TOFA_CACHE_DIR", configure(t, "a=1\n"))

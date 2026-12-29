@@ -120,7 +120,7 @@ func show(args []string, stdout, stderr io.Writer) int {
 	asJSON := flags.Bool("json", false)
 	from := newSource(".")
 	flags.StringVar(&from.unitName, "unit")
-	if code, ok := parseArguments(flags, args, 0, 1, "", stdout, stderr); !ok {
+	if code, ok := parseArguments(flags, args, 0, 1, "", stderr); !ok {
 		return code
 	}
 	path := flags.Arg(0)

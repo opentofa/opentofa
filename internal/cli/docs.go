@@ -28,7 +28,7 @@ func showDocs(args []string, stdout, stderr io.Writer) int {
 	write := flags.Bool("write", false)
 	check := flags.Bool("check", false)
 	asJSON := flags.Bool("json", false)
-	from, code, ok := parseSource(flags, args, stdout, stderr)
+	from, code, ok := parseSource(flags, args, stderr)
 	if !ok {
 		return code
 	}

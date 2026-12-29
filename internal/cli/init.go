@@ -51,7 +51,7 @@ func initialize(args []string, stdout, stderr io.Writer) int {
 	})
 	migrate := flags.Bool("migrate-state", false)
 	path := flags.String("plan")
-	from, code, ok := parseSource(flags, args, stdout, stderr)
+	from, code, ok := parseSource(flags, args, stderr)
 	if !ok {
 		return code
 	}

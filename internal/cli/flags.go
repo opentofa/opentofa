@@ -159,16 +159,9 @@ func (f *flagSet) takesValue(word string) bool {
 // errHelp tells that the help was asked.
 var errHelp = errors.New("help")
 
-// parseGlobal parses the options that are before the name of a command. The arguments are
-// this name and what follows it, as they are.
-func (f *flagSet) parseGlobal(args []string) error { return f.parseUntil(new(1), args) }
-
-func (f *flagSet) parse(args []string) error { return f.parseUntil(nil, args) }
-
-// parseUntil parses the options, up to one of the arguments if there is a number.
-func (f *flagSet) parseUntil(last *int, args []string) error {
+func (f *flagSet) parse(args []string, subcommands ...*cli.Command) error {
 	f.line = args
-	err := bare(&cli.Command{Name: f.name, Flags: f.flags, StopOnNthArg: last, Action: func(_ context.Context, parsed *cli.Command) error {
+	err := bare(&cli.Command{Name: f.name, Flags: f.flags, Commands: subcommands, Action: func(_ context.Context, parsed *cli.Command) error {
 		f.arguments = argumentsOf(parsed)
 		return nil
 	}}).Run(context.Background(), append([]string{f.name}, kept(args)...))

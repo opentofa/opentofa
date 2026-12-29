@@ -1,0 +1,126 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Chris <goabonga@pm.me>
+
+package cli
+
+import (
+	"context"
+	"errors"
+	"io"
+	"strings"
+
+	"github.com/urfave/cli/v3"
+)
+
+// command is a command of tofa, or one of its subcommands. What it tells about
+// itself gives its help and its manual page.
+type command struct {
+	// name has the one of its parent: "plan", or "state list".
+	name string
+	// main tells that it is one of the steps of the usual work.
+	main bool
+	// arguments are those of the command line, after the options unless they start
+	// with something else.
+	arguments string
+	summary   string
+	// description is made of paragraphs.
+	description []string
+	options     []option
+	// refused are the options that only have an error, which tells what to do.
+	refused     []string
+	examples    []example
+	subcommands []*command
+	// run is nil for a command that only has subcommands.
+	run action
+}
+
+// action does a command, given what follows its name, and returns the exit code,
+// or one of the codes below.
+type action func(args []string, stdin io.Reader, stdout, stderr io.Writer) int
+
+// What the caller of an action still has to write.
+const (
+	// helpAsked asks for the help of the command.
+	helpAsked = -1 - iota
+	// misused asks for its usage, after the error.
+	misused
+)
+
+// option is an option of a command. Its value is empty when it takes none.
+type option struct{ name, value, text string }
+
+// example is a command line and what it does.
+type example struct{ line, text string }
+
+// withoutInput is the action of a command that never reads its standard input.
+func withoutInput(do func(args []string, stdout, stderr io.Writer) int) action {
+	return func(args []string, _ io.Reader, stdout, stderr io.Writer) int { return do(args, stdout, stderr) }
+}
+
+// branches returns the commands of a list, with their subcommands, for the library. The one
+// that the command line names is given to a function, with what follows its name.
+func branches(list []*command, found func(one *command, args []string)) []*cli.Command {
+	var commands []*cli.Command
+	for _, one := range list {
+		commands = append(commands, bare(&cli.Command{
+			Name: one.word(), Commands: branches(one.subcommands, found), SkipFlagParsing: true,
+			Action: func(_ context.Context, parsed *cli.Command) error {
+				found(one, argumentsOf(parsed))
+				return nil
+			},
+		}))
+	}
+	return commands
+}
+
+// word returns the last word of the name of a command.
+func (c *command) word() string { return c.name[strings.LastIndex(c.name, " ")+1:] }
+
+// do runs a command and completes what it writes.
+func (c *command) do(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	run := c.run
+	if run == nil {
+		run = c.needSubcommand
+	}
+	switch code := run(args, stdin, stdout, stderr); code {
+	case helpAsked:
+		return printTo(stdout, c.help())
+	case misused:
+		_ = printTo(stderr, "\nUsage: "+c.synopsis()+"\nFor more help: tofa "+c.name+" -help\n")
+		return ExitUsage
+	default:
+		return code
+	}
+}
+
+func (c *command) needSubcommand(args []string, _ io.Reader, _, stderr io.Writer) int {
+	flags := newFlags(c.name)
+	if code, ok := parse(flags, args, stderr); !ok {
+		return code
+	}
+	var names []string
+	for _, one := range c.subcommands {
+		names = append(names, one.word())
+	}
+	return usageError(stderr, c.name+" needs one of its subcommands: "+strings.Join(names, ", "))
+}
+
+// whenParsed is called with the options of each command that is run, nil for
+// nothing. The tests compare them with what the help tells.
+var whenParsed func(*flagSet)
+
+// parse parses the options of a command. The command ends with the code when ok is
+// false.
+func parse(flags *flagSet, args []string, stderr io.Writer, subcommands ...*cli.Command) (code int, ok bool) {
+	addNoColor(flags)
+	if whenParsed != nil {
+		whenParsed(flags)
+	}
+	switch err := flags.parse(args, subcommands...); {
+	case errors.Is(err, errHelp):
+		return helpAsked, false
+	case err != nil:
+		return usageError(stderr, err.Error()), false
+	}
+	return ExitOK, true
+}

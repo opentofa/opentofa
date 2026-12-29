@@ -25,7 +25,7 @@ func showPlan(args []string, stdout, stderr io.Writer) int {
 	sshConfig, parallelism := addSSHConfig(flags), addParallelism(flags)
 	out := flags.String("out")
 	asJSON := flags.Bool("json", false)
-	from, code, ok := parseSource(flags, args, stdout, stderr)
+	from, code, ok := parseSource(flags, args, stderr)
 	if !ok {
 		return code
 	}
