@@ -59,6 +59,8 @@ type Config struct {
 	trust    map[string]trust
 	// removed holds the rules of the removed blocks by address.
 	removed map[string]BlockRule
+	// Conditions tell what the conditions gave, those of the modules included.
+	Conditions *Conditions
 	// state is where the state block is, nil when there is none.
 	state *hcl.Range
 	// resolver is the one that evaluated the configuration.
@@ -111,7 +113,10 @@ func evaluate(files *reader, dir string, inputs map[string]string, values map[st
 	if diags.HasErrors() {
 		return config, diags
 	}
-	diags = append(diags, config.resolve(engine)...)
+	if diags = append(diags, config.resolve(engine)...); diags.HasErrors() {
+		// They may tell why.
+		diags = append(config.Failed(), diags...)
+	}
 	return config, diags
 }
 

@@ -73,7 +73,7 @@ func (p *Plan) Apply(done func(*Change)) error {
 			host = change.object.hostName()
 		}
 		logging.Debug("applying a change", "address", change.Address, "action", string(change.Action), "host", host)
-		err := p.apply(change, touched[i] || change.unanswered != nil, done)
+		err := p.judged(change, func() error { return p.apply(change, touched[i] || change.unanswered != nil, done) })
 		if change.Action != None || err != nil {
 			logging.Info("change applied", "address", change.Address, "action", string(change.Action), "host", host, "failed", err != nil, logging.Since(start))
 		}
@@ -86,6 +86,7 @@ func (p *Plan) Apply(done func(*Change)) error {
 			touched[i] = true
 		}
 	})
+	errs = append(errs, p.judgeRest(errors.Join(errs...) != nil)...)
 	skipped := 0
 	for i, change := range p.Changes {
 		if stopped[i] && errs[i] == nil && change.Action != None {

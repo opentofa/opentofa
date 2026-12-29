@@ -60,6 +60,9 @@ type Engine interface {
 	Value(resource *Resource) (cty.Value, hcl.Diagnostics)
 	// Data returns the value of a data source, given the declared one.
 	Data(source *Resource) (cty.Value, hcl.Diagnostics)
+	// Judges tells whether the conditions count: not when the objects are given as
+	// they were last.
+	Judges() bool
 }
 
 // settings is the block that configures a provider.
@@ -189,7 +192,7 @@ func decodeExternal(block *hcl.Block, source *Source) (*Resource, hcl.Diagnostic
 	diags = append(diags, timesDiags...)
 	content, remain, contentDiags := remain.PartialContent(&hcl.BodySchema{Attributes: []hcl.AttributeSchema{{Name: "depends_on"}}, Blocks: []hcl.BlockHeaderSchema{lifecycleHeader}})
 	diags = append(diags, contentDiags...)
-	settings, settingsDiags := decodeLifecycle(content.Blocks)
+	settings, settingsDiags := decodeLifecycle(content.Blocks, block.Type == dataRoot)
 	diags = append(diags, settingsDiags...)
 	resource := &Resource{
 		Type:       block.Labels[0],
@@ -201,6 +204,7 @@ func decodeExternal(block *hcl.Block, source *Source) (*Resource, hcl.Diagnostic
 		Ignored:    settings.ignored,
 		Rules:      settings.rules,
 		triggers:   settings.triggers,
+		conditions: settings.conditions,
 		Range:      block.DefRange,
 		repetition: times,
 		body:       remain,
@@ -312,11 +316,13 @@ func (r *resolver) addExternal(address string, block *Resource) hcl.Diagnostics 
 	spec := schema.Spec()
 	references := dynblock.VariablesHCLDec(block.body, spec)
 	r.nodes[address] = node{
-		declared:   block.Range,
-		repetition: block.repetition,
-		references: references,
-		links:      append(after, linksOfTriggers(block.triggers)...),
-		after:      []string{providerNode(block.Provider.Name)},
+		declared:    block.Range,
+		repetition:  block.repetition,
+		references:  references,
+		expressions: block.conditions.expressions(),
+		selves:      block.conditions.selves(),
+		links:       append(after, linksOfTriggers(block.triggers)...),
+		after:       []string{providerNode(block.Provider.Name)},
 		evaluate: func(known scope) (cty.Value, hcl.Diagnostics) {
 			return r.repeat(known, block.repetition, func(one instance, known scope) (cty.Value, hcl.Diagnostics) {
 				resource := *block
@@ -324,7 +330,7 @@ func (r *resolver) addExternal(address string, block *Resource) hcl.Diagnostics 
 				resource.Keeps = keeps
 				resource.Name += one.suffix
 				resource.Undetermined = r.undetermined || one.suffix == unknownSuffix
-				resource.Dependencies = union(r.dependenciesOf(references), r.inherited[providerNode(block.Provider.Name)], r.after)
+				resource.Dependencies = union(r.dependenciesOf(references), r.dependencies(known, block.conditions.expressions()), r.inherited[providerNode(block.Provider.Name)], r.after)
 				resource.After = r.after
 				var diags hcl.Diagnostics
 				for _, l := range after {
@@ -334,6 +340,17 @@ func (r *resolver) addExternal(address string, block *Resource) hcl.Diagnostics 
 					resource.After = union(resource.After, addresses)
 				}
 				diags = append(diags, r.setTriggers(known, &resource)...)
+				before := r.check(Moment{Address: resource.Address()}, block.conditions.before, known)
+				if before == failed {
+					// What the condition protects may not even have a meaning.
+					if resource.Data {
+						r.inherited[address] = union(r.inherited[address], resource.Dependencies)
+					} else {
+						r.addObject(address, &resource)
+					}
+					return cty.DynamicVal, diags
+				}
+				resource.Held = before == waiting
 				declared, bodyDiags := known.body(block.body, spec)
 				if diags = append(diags, bodyDiags...); diags.HasErrors() {
 					return cty.DynamicVal, at(diags, block.Range)
@@ -348,10 +365,7 @@ func (r *resolver) addExternal(address string, block *Resource) hcl.Diagnostics 
 						value, valueDiags = r.engine.Data(&resource)
 					}
 				} else {
-					r.Resources[resource.Address()] = &resource
-					r.external[resource.Address()] = true
-					r.Order = append(r.Order, resource.Address())
-					r.instances[address] = append(r.instances[address], resource.Address())
+					r.addObject(address, &resource)
 					value, valueDiags = r.engine.Value(&resource)
 				}
 				if diags = append(diags, valueDiags...); diags.HasErrors() {
@@ -364,6 +378,10 @@ func (r *resolver) addExternal(address string, block *Resource) hcl.Diagnostics 
 					value = value.MarkWithPaths([]cty.PathValueMarks{{Path: cty.GetAttrPath(name), Marks: cty.NewValueMarks(sensitive)}})
 				}
 				resource.Value = schema.Mark(value, sensitive)
+				after := r.check(Moment{resource.Address(), true}, block.conditions.after, known.and(selfRoot, resource.Value))
+				if resource.Data && after != passed {
+					return cty.UnknownVal(resource.Value.Type()), diags
+				}
 				return resource.Value, diags
 			})
 		},
@@ -379,6 +397,15 @@ func at(diags hcl.Diagnostics, subject hcl.Range) hcl.Diagnostics {
 		}
 	}
 	return diags
+}
+
+// addObject adds an instance of a resource of a provider to the configuration.
+func (r *resolver) addObject(block string, resource *Resource) {
+	address := resource.Address()
+	r.Resources[address] = resource
+	r.external[address] = true
+	r.Order = append(r.Order, address)
+	r.instances[block] = append(r.instances[block], address)
 }
 
 // dependenciesOf returns the resources that references name, directly or

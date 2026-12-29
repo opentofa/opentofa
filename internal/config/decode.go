@@ -66,6 +66,9 @@ type Resource struct {
 	Ignored *Ignored
 	// Rules tell what may happen to its object.
 	Rules Rules
+	// Held tells that a data source is not read yet: one of its preconditions is not
+	// known.
+	Held bool
 	// ReplaceTriggers tell which other changes replace its object.
 	ReplaceTriggers []Trigger
 	// Keeps tells which parts of the object of a provider keep their value once it
@@ -100,6 +103,7 @@ type Resource struct {
 	onDelete   hcl.Expression
 	repetition repetition
 	triggers   []trigger
+	conditions conditions
 	body       hcl.Body
 }
 
@@ -195,7 +199,7 @@ func (c *Config) decode(content *hcl.BodyContent) hcl.Diagnostics {
 			continue
 		}
 		// The settings of a provider are its own: they may have such a block.
-		if block.Type != "resource" && block.Type != "provider" && block.Type != removedRoot {
+		if block.Type != "resource" && block.Type != "provider" && block.Type != dataRoot && block.Type != removedRoot {
 			if lifecycleDiags := noLifecycle(block); lifecycleDiags.HasErrors() {
 				diags = append(diags, lifecycleDiags...)
 				continue
@@ -290,7 +294,7 @@ func decodeBlock(block *hcl.Block, schema *hcl.BodySchema, after string) (*Resou
 	diags = append(diags, contentDiags...)
 	attributes, attributeDiags := remain.JustAttributes()
 	diags = append(diags, attributeDiags...)
-	settings, settingsDiags := decodeLifecycle(content.Blocks)
+	settings, settingsDiags := decodeLifecycle(content.Blocks, false)
 	diags = append(diags, settingsDiags...)
 
 	resource := &Resource{
@@ -304,6 +308,7 @@ func decodeBlock(block *hcl.Block, schema *hcl.BodySchema, after string) (*Resou
 		Ignored:    settings.ignored,
 		Rules:      settings.rules,
 		triggers:   settings.triggers,
+		conditions: settings.conditions,
 		Range:      block.DefRange,
 		repetition: times,
 	}

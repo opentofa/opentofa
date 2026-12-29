@@ -44,10 +44,14 @@ type lifecycle struct {
 	ignored  *Ignored
 	rules    Rules
 	triggers []trigger
+	conditions
 }
 
-// decodeLifecycle reads the lifecycle blocks of a resource.
-func decodeLifecycle(blocks hcl.Blocks) (lifecycle, hcl.Diagnostics) {
+// conditionsSchema is all that the lifecycle of a data source has.
+var conditionsSchema = &hcl.BodySchema{Blocks: []hcl.BlockHeaderSchema{{Type: precondition}, {Type: postcondition}}}
+
+// decodeLifecycle reads the lifecycle blocks of a resource or of a data source.
+func decodeLifecycle(blocks hcl.Blocks, data bool) (lifecycle, hcl.Diagnostics) {
 	var settings lifecycle
 	if len(blocks) == 0 {
 		return settings, nil
@@ -59,17 +63,27 @@ func decodeLifecycle(blocks hcl.Blocks) (lifecycle, hcl.Diagnostics) {
 		return &hcl.Diagnostic{
 			Severity: hcl.DiagError,
 			Summary:  "Unsupported setting",
-			Detail:   fmt.Sprintf("The lifecycle of a resource only has ignore_changes, ignore_matches, prevent_destroy, destroy and replace_triggered_by: tofa does not have %s.", name),
+			Detail:   fmt.Sprintf("The lifecycle of a resource only has ignore_changes, ignore_matches, prevent_destroy, destroy, replace_triggered_by, precondition and postcondition: tofa does not have %s.", name),
 			Subject:  &subject,
 		}
 	}
+	if data {
+		content, diags := blocks[0].Body.Content(conditionsSchema)
+		if diags.HasErrors() {
+			return settings, append(diags, &hcl.Diagnostic{
+				Severity: hcl.DiagError,
+				Summary:  "Unsupported setting",
+				Detail:   "The lifecycle of a data source only has precondition and postcondition blocks: it is read, and not managed.",
+				Subject:  blocks[0].DefRange.Ptr(),
+			})
+		}
+		settings.conditions, diags = decodeConditions(content.Blocks)
+		return settings, diags
+	}
 	content, remain, diags := blocks[0].Body.PartialContent(&hcl.BodySchema{
 		Attributes: []hcl.AttributeSchema{{Name: "ignore_changes"}, {Name: "ignore_matches"}, {Name: "prevent_destroy"}, {Name: "destroy"}, {Name: "replace_triggered_by"}},
-		Blocks:     []hcl.BlockHeaderSchema{{Type: "precondition"}, {Type: "postcondition"}},
+		Blocks:     conditionsSchema.Blocks,
 	})
-	for _, block := range content.Blocks {
-		diags = append(diags, unsupported(block.Type, block.DefRange))
-	}
 	others, otherDiags := remain.JustAttributes()
 	diags = append(diags, otherDiags...)
 	for _, other := range inFileOrder(others) {
@@ -93,6 +107,9 @@ func decodeLifecycle(blocks hcl.Blocks) (lifecycle, hcl.Diagnostics) {
 		settings.triggers, triggerDiags = decodeTriggers(attribute.Expr)
 		diags = append(diags, triggerDiags...)
 	}
+	var conditionDiags hcl.Diagnostics
+	settings.conditions, conditionDiags = decodeConditions(content.Blocks)
+	diags = append(diags, conditionDiags...)
 	ignored := &Ignored{}
 	if attribute, ok := content.Attributes["ignore_changes"]; ok {
 		diags = append(diags, ignored.decodeChanges(attribute)...)
@@ -309,7 +326,7 @@ func traversalText(reference hcl.Traversal) string {
 	return provider.PathText(path)
 }
 
-// noLifecycle refuses the lifecycle of a block that is not a resource.
+// noLifecycle refuses the lifecycle of a block that has none.
 func noLifecycle(block *hcl.Block) hcl.Diagnostics {
 	content, _, _ := block.Body.PartialContent(&hcl.BodySchema{Blocks: []hcl.BlockHeaderSchema{lifecycleHeader}})
 	if len(content.Blocks) == 0 {
@@ -318,7 +335,7 @@ func noLifecycle(block *hcl.Block) hcl.Diagnostics {
 	return hcl.Diagnostics{{
 		Severity: hcl.DiagError,
 		Summary:  "Unsupported block",
-		Detail:   fmt.Sprintf("Only a resource has a lifecycle, not a block %q.", block.Type),
+		Detail:   fmt.Sprintf("Only a resource or a data source has a lifecycle, not a block %q.", block.Type),
 		Subject:  &content.Blocks[0].DefRange,
 	}}
 }

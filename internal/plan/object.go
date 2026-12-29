@@ -79,6 +79,9 @@ func (e *Engine) Compare(saved *state.State) { e.saved = saved }
 // planning any change.
 func (e *Engine) Recall(saved *state.State) { e.saved, e.recall = saved, true }
 
+// Judges tells whether the conditions count: not for what is only removed or run.
+func (e *Engine) Judges() bool { return !e.recall }
+
 // Configure gives its configuration to a provider, once it is known. A provider
 // that only checks declarations needs none.
 func (e *Engine) Configure(source *config.Source, value cty.Value) hcl.Diagnostics {

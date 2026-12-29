@@ -42,6 +42,9 @@ type target struct {
 // Check checks the resources of a configuration: their types, their
 // arguments, and that two of them do not manage the same thing.
 func Check(configuration *config.Config) hcl.Diagnostics {
+	if diags := configuration.Failed(); diags.HasErrors() {
+		return diags
+	}
 	_, diags := targets(configuration)
 	_, actionDiags := actionTargets(configuration)
 	diags = append(diags, configuration.BlockRules().StillDeclared()...)

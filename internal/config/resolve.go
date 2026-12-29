@@ -25,6 +25,8 @@ type node struct {
 	repetition repetition
 	// expressions are evaluated to get the value of the declaration.
 	expressions []hcl.Expression
+	// selves holds the ranges of the references to self that have a meaning.
+	selves map[hcl.Range]bool
 	// links name other declarations without using their value.
 	links []link
 	// references are those of the blocks that are not expressions, and after the
@@ -73,6 +75,10 @@ func newResolver(c *Config, given caller) *resolver {
 		called:    map[string]*resolver{},
 	}
 	maps.Copy(r.inherited, given.inherited)
+	if r.conditions == nil {
+		r.conditions = &Conditions{results: map[Moment]*Result{}}
+	}
+	c.Conditions = r.conditions
 	return r
 }
 
@@ -141,6 +147,9 @@ func (r *resolver) order() ([]string, hcl.Diagnostics) {
 							Subject:  reference.SourceRange().Ptr(),
 						})
 					}
+					continue
+				}
+				if current.selves[reference.SourceRange()] {
 					continue
 				}
 				target, ok := target(reference)
@@ -215,7 +224,19 @@ func (r *resolver) addNodes() hcl.Diagnostics {
 	}
 	diags = append(diags, r.addTunnels()...)
 	for _, output := range r.Outputs {
-		r.nodes[outputNode(output.Name)] = node{declared: output.Range, expressions: []hcl.Expression{output.Expr}, evaluate: output.evaluate}
+		r.nodes[outputNode(output.Name)] = node{declared: output.Range, expressions: append([]hcl.Expression{output.Expr}, output.conditions.expressions()...), evaluate: func(known scope) (cty.Value, hcl.Diagnostics) {
+			verdict := r.check(Moment{Address: r.prefix + output.Address()}, output.conditions.before, known)
+			value, valueDiags := output.evaluate(known)
+			if verdict == passed {
+				return value, valueDiags
+			}
+			// What uses it waits for the condition.
+			output.Value = cty.UnknownVal(output.Value.Type())
+			if verdict == failed {
+				valueDiags = nil
+			}
+			return cty.UnknownVal(value.Type()), valueDiags
+		}}
 	}
 	for _, address := range slices.Sorted(maps.Keys(r.Data)) {
 		diags = append(diags, r.addExternal(address, r.Data[address])...)
@@ -287,10 +308,12 @@ func (r *resolver) addBlock(address string, block *Resource, add func(resource R
 			used = append(used, expression)
 		}
 	}
+	used = append(used, block.conditions.expressions()...)
 	r.nodes[address] = node{
 		declared:    block.Range,
 		repetition:  block.repetition,
 		expressions: used,
+		selves:      block.conditions.selves(),
 		links:       slices.Concat([]link{host}, after, linksOfTriggers(block.triggers)),
 		evaluate: func(known scope) (cty.Value, hcl.Diagnostics) {
 			return r.repeat(known, block.repetition, func(one instance, known scope) (cty.Value, hcl.Diagnostics) {
@@ -310,7 +333,13 @@ func (r *resolver) addBlock(address string, block *Resource, add func(resource R
 				resource.Dependencies = union(explicit, r.dependencies(known, used), r.inherited[hostBlock], r.after)
 				diags = append(diags, r.setTriggers(known, &resource)...)
 				added := add(resource, explicit)
+				before := r.check(Moment{Address: added.Address()}, block.conditions.before, known)
 				value, valueDiags := added.evaluate(known)
+				if before == failed {
+					// What the condition protects may not even have a meaning.
+					return value, diags
+				}
+				r.check(Moment{added.Address(), true}, block.conditions.after, known.and(selfRoot, value))
 				return value, append(diags, valueDiags...)
 			})
 		},

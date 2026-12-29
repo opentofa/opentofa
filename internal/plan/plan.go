@@ -154,6 +154,8 @@ type Plan struct {
 	outputs map[string]*state.Output
 	// later holds the names of the outputs that are known after the changes.
 	later map[string]bool
+	// conditions are those that are checked during the apply.
+	conditions map[config.Moment]*config.Result
 	// configuration tells how to reach the hosts of the state.
 	configuration *config.Config
 	// rules are those of the lifecycles, also of what is no longer declared.
@@ -186,6 +188,10 @@ func (p *Plan) Empty() bool {
 // nothing. The plan keeps the connections to the machines until it is closed, and
 // closes the engine of the configuration too.
 func New(configuration *config.Config, store *state.Store, connect Connect) (_ *Plan, diags hcl.Diagnostics) {
+	waiting, diags := conditionsOf(configuration)
+	if diags.HasErrors() {
+		return nil, diags
+	}
 	declared, diags := targets(configuration)
 	for _, address := range configuration.Order {
 		if one := configuration.Resources[address]; one.Provider != nil {
@@ -202,7 +208,7 @@ func New(configuration *config.Config, store *state.Store, connect Connect) (_ *
 	for _, t := range slices.Concat(declared, actions) {
 		diags = append(diags, ready(configuration, t)...)
 	}
-	given, waiting, outputDiags := outputs(configuration)
+	given, unknown, outputDiags := outputs(configuration)
 	diags = append(diags, outputDiags...)
 	rules := configuration.BlockRules()
 	diags = append(diags, rules.StillDeclared()...)
@@ -214,7 +220,7 @@ func New(configuration *config.Config, store *state.Store, connect Connect) (_ *
 		return nil, append(diags, failure("Cannot read the state", err, nil))
 	}
 
-	plan := &Plan{state: recorded, store: store, machines: newMachines(connect).limit(engineOf(configuration)), outputs: given, later: waiting, configuration: configuration, rules: rules, engine: engineOf(configuration)}
+	plan := &Plan{state: recorded, store: store, machines: newMachines(connect).limit(engineOf(configuration)), outputs: given, later: unknown, conditions: waiting, configuration: configuration, rules: rules, engine: engineOf(configuration)}
 	plan.files = managedFiles(configuration, declared, recorded)
 	defer func() {
 		if diags.HasErrors() {
@@ -286,7 +292,7 @@ func New(configuration *config.Config, store *state.Store, connect Connect) (_ *
 // tells how to reach the hosts.
 func Destroy(configuration *config.Config, store *state.Store, connect Connect) (*Plan, hcl.Diagnostics) {
 	empty := *configuration
-	empty.Resources, empty.Order, empty.Actions, empty.Outputs = nil, nil, nil, nil
+	empty.Resources, empty.Order, empty.Actions, empty.Outputs, empty.Conditions = nil, nil, nil, nil, nil
 	return New(&empty, store, connect)
 }
 

@@ -16,8 +16,9 @@ type Output struct {
 	Sensitive bool
 	Expr      hcl.Expression
 	// Value is the value, without the marks of what is sensitive.
-	Value cty.Value
-	Range hcl.Range
+	Value      cty.Value
+	Range      hcl.Range
+	conditions conditions
 }
 
 // Address is the name of the output in the messages. Nothing refers to it.
@@ -29,6 +30,7 @@ var outputSchema = &hcl.BodySchema{
 		{Name: "description"},
 		{Name: "sensitive"},
 	},
+	Blocks: []hcl.BlockHeaderSchema{{Type: precondition}},
 }
 
 func (c *Config) decodeOutput(block *hcl.Block) hcl.Diagnostics {
@@ -37,7 +39,9 @@ func (c *Config) decodeOutput(block *hcl.Block) hcl.Diagnostics {
 	if attribute, ok := content.Attributes["value"]; ok {
 		output.Expr = attribute.Expr
 	}
-	var labelDiags hcl.Diagnostics
+	var labelDiags, conditionDiags hcl.Diagnostics
+	output.conditions, conditionDiags = decodeConditions(content.Blocks)
+	diags = append(diags, conditionDiags...)
 	output.Description, output.Sensitive, labelDiags = decodeDescription(content.Attributes)
 	diags = append(diags, labelDiags...)
 	if previous, ok := c.Outputs[output.Name]; ok {

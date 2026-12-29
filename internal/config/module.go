@@ -144,6 +144,8 @@ type caller struct {
 	engine   Engine
 	sources  map[string]*Source
 	external map[string]bool
+	// conditions holds what the conditions of all the modules gave.
+	conditions *Conditions
 }
 
 // addModule adds the node of the call of a module.
@@ -172,6 +174,7 @@ func (r *resolver) addModule(block *Module) hcl.Diagnostics {
 					engine:       r.engine,
 					sources:      r.sources,
 					external:     r.external,
+					conditions:   r.conditions,
 				}
 				for _, l := range after {
 					addresses, linkDiags := r.linked(known, l)

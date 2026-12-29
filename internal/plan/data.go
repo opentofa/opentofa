@@ -44,7 +44,7 @@ func (e *Engine) Data(source *config.Resource) (cty.Value, hcl.Diagnostics) {
 	e.data[address] = read
 	diags := running.ValidateData(e.context, source.Type, declared)
 	_, configured := e.configured[source.Provider.Name]
-	if diags.HasErrors() || !configured || !declared.IsWhollyKnown() || e.changing(source.After) {
+	if diags.HasErrors() || !configured || source.Held || !declared.IsWhollyKnown() || e.changing(source.After) {
 		return unknown, diags
 	}
 	logging.Debug("reading a data source", "address", address, "provider", source.Provider.Name)

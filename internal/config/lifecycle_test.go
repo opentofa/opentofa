@@ -17,7 +17,7 @@ func TestLifecycleErrors(t *testing.T) {
 		line             int
 	}{
 		{"two blocks", inside("  lifecycle {}\n  lifecycle {}"), "is already declared at", 6},
-		{"another setting", inside("  lifecycle {\n    ignore_changes = all\n    create_before_destroy = true\n  }"), "destroy and replace_triggered_by: tofa does not have create_before_destroy", 7},
+		{"another setting", inside("  lifecycle {\n    ignore_changes = all\n    create_before_destroy = true\n  }"), "precondition and postcondition: tofa does not have create_before_destroy", 7},
 		{"a protection that depends on a variable", inside("  lifecycle { prevent_destroy = var.names }"), "without any variable", 5},
 		{"a protection that is a list", inside("  lifecycle { prevent_destroy = [true] }"), "This is true or false", 5},
 		{"a destroy that is not constant", inside("  lifecycle { destroy = length(var.names) > 0 }"), "This is true or false", 5},
@@ -27,7 +27,12 @@ func TestLifecycleErrors(t *testing.T) {
 		{"a trigger that is not declared", inside("  lifecycle { replace_triggered_by = [file.z.mode] }"), "file.z is not declared", 5},
 		{"a trigger that is the resource", inside("  lifecycle { replace_triggered_by = [file.a] }"), "file.a -> file.a", 3},
 		{"a protection that is null", inside("  lifecycle { prevent_destroy = null }"), "This is true or false", 5},
-		{"another block", inside("  lifecycle {\n    precondition { condition = true }\n  }"), "tofa does not have precondition", 6},
+		{"another block", inside("  lifecycle {\n    condition {}\n  }"), "Blocks are not allowed here", 6},
+		{"a condition without condition", inside("  lifecycle {\n    precondition { error_message = \"\" }\n  }"), `"condition" is required`, 6},
+		{"self too early", inside("  lifecycle {\n    precondition { condition = self.mode == \"\" }\n  }"), "only a postcondition has self", 6},
+		{"self elsewhere", inside("  mode = self.path"), "self.path is not declared", 5},
+		{"a condition on itself", inside("  lifecycle {\n    postcondition { condition = file.a.path != \"\" }\n  }"), "file.a -> file.a", 3},
+		{"a condition on nothing", inside("  lifecycle {\n    postcondition { condition = file.b.path != \"\" }\n  }"), "file.b is not declared", 6},
 		{"quotes", inside("  lifecycle { ignore_changes = [\"content\"] }"), "without quotes", 5},
 		{"a variable", inside("  lifecycle { ignore_changes = var.names }"), "It has no variable", 5},
 		{"an expression", inside("  lifecycle { ignore_changes = [content, upper(mode)] }"), "It has no variable", 5},
@@ -49,11 +54,10 @@ func TestLifecycleErrors(t *testing.T) {
 		{"an argument twice", inside("  lifecycle { ignore_matches = { content = [\"a\"], content = [\"b\"] } }"), "write all its expressions in one list", 5},
 		{"an argument in both", inside("  lifecycle {\n    ignore_changes = [content]\n    ignore_matches = { content = [\"a\"] }\n  }"), "ignore_changes already ignores the whole argument \"content\"", 7},
 		{"all and an argument", inside("  lifecycle {\n    ignore_matches = { content = [\"a\"] }\n    ignore_changes = all\n  }"), "keep it in one of the two", 6},
-		{"a host", "host \"me\" {\n  connection = \"local\"\n  lifecycle {}\n}\n", `Only a resource has a lifecycle, not a block "host"`, 3},
+		{"a host", "host \"me\" {\n  connection = \"local\"\n  lifecycle {}\n}\n", `Only a resource or a data source has a lifecycle, not a block "host"`, 3},
 		{"an action", "action \"command\" \"a\" {\n  lifecycle {}\n}\n", `not a block "action"`, 2},
 		{"a module", "module \"a\" {\n  source = \"./a\"\n  lifecycle {}\n}\n", `not a block "module"`, 3},
 		{"the settings of a provider, that may have one", "provider \"test\" {\n  lifecycle {}\n}\n", "is not in a providers block", 1},
-		{"a data source", "data \"test_thing\" \"a\" {\n  lifecycle {}\n}\n", `not a block "data"`, 2},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
