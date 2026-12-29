@@ -434,10 +434,13 @@ func (s *server) ApplyResourceChange(_ context.Context, r *tfplugin5.ApplyResour
 		response.Diagnostics = problem("Refused", "This name is refused.", "name")
 		return response, nil
 	}
-	if name == "slow" {
+	switch name {
+	case "slow":
 		if err := wait(s.dir); err != nil {
 			return nil, err
 		}
+	case "crash":
+		panic("a test asked for it")
 	}
 	if !values["id"].IsKnown() {
 		values["id"] = cty.StringVal("id of " + name)

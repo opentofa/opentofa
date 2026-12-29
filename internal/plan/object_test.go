@@ -4,6 +4,7 @@
 package plan
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -24,6 +25,10 @@ import (
 type objects struct {
 	*lab
 	dir string
+	// agents are those that are sent to the machines, and said what the engine
+	// tells about it.
+	agents fs.FS
+	said   strings.Builder
 }
 
 func newObjects(t *testing.T) *objects {
@@ -48,7 +53,9 @@ func (o *objects) planned(planner func(*config.Config, *state.Store, Connect) (*
 	} else {
 		engine.Compare(saved)
 	}
-	engine.OpenTunnels(transport.Connector{}.Tunnel)
+	connector := transport.Connector{Agents: o.agents}
+	engine.OpenTunnels(connector.Tunnel)
+	engine.SendProviders(connector.Send, &o.said)
 	configuration, diags := config.Load(o.configuration, nil, engine)
 	if diags.HasErrors() {
 		engine.Close()
