@@ -4,42 +4,17 @@
 package transport
 
 import (
-	"bytes"
-	"compress/gzip"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"testing/fstest"
 
 	"github.com/opentofa/opentofa/internal/agent"
 	"github.com/opentofa/opentofa/internal/resource"
+	"github.com/opentofa/opentofa/internal/transport/transporttest"
 )
-
-// agents returns a file system that holds the agent of this machine.
-func agents(t *testing.T) fstest.MapFS {
-	t.Helper()
-	program := filepath.Join(t.TempDir(), "agent")
-	if out, err := exec.Command("go", "build", "-o", program, "../../cmd/tofa-agent").CombinedOutput(); err != nil {
-		t.Fatalf("go build: %v\n%s", err, out)
-	}
-	content, err := os.ReadFile(program)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var compressed bytes.Buffer
-	writer := gzip.NewWriter(&compressed)
-	if _, err := writer.Write(content); err != nil {
-		t.Fatal(err)
-	}
-	if err := writer.Close(); err != nil {
-		t.Fatal(err)
-	}
-	name := "agents/tofa-agent_" + runtime.GOOS + "_" + runtime.GOARCH + ".gz"
-	return fstest.MapFS{name: {Data: compressed.Bytes()}}
-}
 
 // temporary makes the scripts create their directories in an empty one.
 func temporary(t *testing.T) string {
@@ -57,7 +32,7 @@ func wantEmpty(t *testing.T, dir string) {
 }
 
 func TestDeploy(t *testing.T) {
-	programs := agents(t)
+	programs := transporttest.Agents(t)
 	dir := temporary(t)
 	// A shell that writes something when it starts does not matter.
 	client, err := deploy(exec.Command("sh", "-c", "echo welcome; "+script), programs)

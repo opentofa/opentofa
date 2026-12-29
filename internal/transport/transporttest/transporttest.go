@@ -8,6 +8,8 @@ package transporttest
 
 import (
 	"bufio"
+	"bytes"
+	"compress/gzip"
 	"errors"
 	"fmt"
 	"io"
@@ -15,11 +17,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
+	"testing/fstest"
 	"time"
 )
 
@@ -121,8 +126,10 @@ func (s *SSH) WantNothingLeft(t *testing.T, opened int) {
 			t.Errorf("the process %d of ssh is still there", pid)
 		}
 	}
-	if left, err := filepath.Glob(filepath.Join(os.Getenv("TMPDIR"), "tofa-tunnel-*")); err != nil || len(left) > 0 {
-		t.Errorf("got %v and %v, want no directory left", left, err)
+	for _, pattern := range []string{"tofa-tunnel-*", "tmp.*", "plugin-dir*"} {
+		if left, err := filepath.Glob(filepath.Join(os.Getenv("TMPDIR"), pattern)); err != nil || len(left) > 0 {
+			t.Errorf("got %v and %v, want nothing left", left, err)
+		}
 	}
 }
 
@@ -149,14 +156,69 @@ func serve(arguments []string) error {
 	if host == Unreachable {
 		return fmt.Errorf("ssh: connect to host %s port 22: No route to host", host)
 	}
-	control, err := net.Listen("unix", option("-S"))
+	if path := option("-S"); path != "" {
+		control, err := net.Listen("unix", path)
+		if err != nil {
+			return err
+		}
+		go accept(control, host)
+	}
+	command := exec.Command("sh", "-c", arguments[len(arguments)-1])
+	// The machine only sees the end of ssh, and the other way round.
+	command.Stdout, command.Stderr = struct{ io.Writer }{os.Stdout}, struct{ io.Writer }{os.Stderr}
+	input, err := command.StdinPipe()
 	if err != nil {
 		return err
 	}
-	go accept(control, host)
-	command := exec.Command("sh", "-c", arguments[len(arguments)-1])
-	command.Stdin, command.Stdout = os.Stdin, os.Stdout
-	return command.Run()
+	if err := command.Start(); err != nil {
+		return err
+	}
+	go func() {
+		_, _ = io.Copy(input, os.Stdin)
+		_ = input.Close()
+	}()
+	err = command.Wait()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.Exited() {
+		os.Exit(exit.ExitCode())
+	}
+	return err
+}
+
+// agent builds the agent of this computer once.
+var agent = sync.OnceValues(func() ([]byte, error) {
+	directory, err := os.MkdirTemp("", "agent")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = os.RemoveAll(directory) }()
+	program := filepath.Join(directory, "agent")
+	build := exec.Command("go", "build", "-o", program, "github.com/opentofa/opentofa/cmd/tofa-agent")
+	build.Env = append(os.Environ(), "CGO_ENABLED=0")
+	if out, err := build.CombinedOutput(); err != nil {
+		return nil, fmt.Errorf("go build: %w: %s", err, out)
+	}
+	content, err := os.ReadFile(program)
+	if err != nil {
+		return nil, err
+	}
+	var compressed bytes.Buffer
+	writer := gzip.NewWriter(&compressed)
+	if _, err = writer.Write(content); err == nil {
+		err = writer.Close()
+	}
+	return compressed.Bytes(), err
+})
+
+// Agents returns the agent of this computer, as this program embeds those of the
+// machines once they are built.
+func Agents(t *testing.T) fstest.MapFS {
+	t.Helper()
+	content, err := agent()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fstest.MapFS{"agents/tofa-agent_" + runtime.GOOS + "_" + runtime.GOARCH + ".gz": {Data: content}}
 }
 
 func record(arguments []string) error {

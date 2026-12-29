@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -19,7 +20,15 @@ import (
 	"github.com/opentofa/opentofa/internal/transport/transporttest"
 )
 
-func TestMain(m *testing.M) { transporttest.Main(m) }
+func TestMain(m *testing.M) {
+	if does := os.Getenv(fakeKey); does != "" {
+		if err := serveFake(does); err != nil {
+			panic(err)
+		}
+		return
+	}
+	transporttest.Main(m)
+}
 
 // api starts a server that answers hello, and returns its address.
 func api(t *testing.T) string {
