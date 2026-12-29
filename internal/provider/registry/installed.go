@@ -19,13 +19,18 @@ var ThisPlatform = Platform{OS: runtime.GOOS, Arch: runtime.GOARCH}
 type Installed struct {
 	dir   string
 	locks Locks
-	// checked holds the programs by address, once their hash is checked.
-	checked map[Address]string
+	// checked holds the programs, once their hash is checked.
+	checked map[installedProgram]string
+}
+
+type installedProgram struct {
+	address  Address
+	platform Platform
 }
 
 // NewInstalled returns the providers of the configuration of a directory.
 func NewInstalled(dir string) *Installed {
-	return &Installed{dir: dir, checked: map[Address]string{}}
+	return &Installed{dir: dir, checked: map[installedProgram]string{}}
 }
 
 // NewInstalledAs returns the providers of a configuration whose versions are
@@ -34,15 +39,20 @@ func NewInstalledAs(locks Locks) *Installed {
 	if locks == nil {
 		locks = Locks{}
 	}
-	return &Installed{locks: locks, checked: map[Address]string{}}
+	return &Installed{locks: locks, checked: map[installedProgram]string{}}
 }
 
 // Locks returns the versions of the providers, nil when none was asked for.
 func (i *Installed) Locks() Locks { return i.locks }
 
-// Program returns the path of the program of a provider, whose files are those
-// that the lock file tells.
+// Program returns the path of the program of a provider for this computer, whose
+// files are those that the lock file tells.
 func (i *Installed) Program(address Address, constraint Constraint) (string, error) {
+	return i.ProgramFor(address, constraint, ThisPlatform)
+}
+
+// ProgramFor returns the path of the program of a provider for a platform.
+func (i *Installed) ProgramFor(address Address, constraint Constraint, platform Platform) (string, error) {
 	if i.locks == nil {
 		locks, err := ReadLocks(i.dir)
 		if err != nil {
@@ -57,28 +67,32 @@ func (i *Installed) Program(address Address, constraint Constraint) (string, err
 	if !constraint.Allows(lock.Version) {
 		return "", fmt.Errorf("the version %s of %s does not fit %s: run tofa init -upgrade", lock.Version, LockFile, constraint)
 	}
-	if program, ok := i.checked[address]; ok {
+	wanted, command, where := installedProgram{address, platform}, "tofa init", "on this computer"
+	if platform != ThisPlatform {
+		command, where = "tofa init -platform="+platform.String(), "for "+platform.String()
+	}
+	if program, ok := i.checked[wanted]; ok {
 		return program, nil
 	}
 	cache, err := CacheDir(Providers)
 	if err != nil {
 		return "", err
 	}
-	dir := filepath.Join(versionDir(cache, address, lock.Version), ThisPlatform.String())
+	dir := filepath.Join(versionDir(cache, address, lock.Version), platform.String())
 	hash, err := HashPackage(dir)
 	if errors.Is(err, fs.ErrNotExist) {
-		return "", fmt.Errorf("%s %s is not installed on this computer: run tofa init", address.Short(), lock.Version)
+		return "", fmt.Errorf("%s %s is not installed %s: run %s", address.Short(), lock.Version, where, command)
 	}
 	if err != nil {
 		return "", err
 	}
 	if !lock.Has(hash) {
-		return "", fmt.Errorf("%s is not what %s tells: it was changed, or %s does not know this platform yet. Run tofa init, which checks it again", dir, LockFile, LockFile)
+		return "", fmt.Errorf("%s is not what %s tells: it was changed, or %s does not know this platform yet. Run %s, which checks it again", dir, LockFile, LockFile, command)
 	}
 	program, err := findProgram(dir, address.program())
 	if err != nil {
 		return "", err
 	}
-	i.checked[address] = program
+	i.checked[wanted] = program
 	return program, nil
 }

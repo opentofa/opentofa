@@ -30,6 +30,8 @@ type Requirement struct {
 	Constraint Constraint
 	// From tells where it is declared.
 	From string
+	// OnMachine tells that the provider runs on a machine too.
+	OnMachine bool
 }
 
 // Installer installs the providers of a configuration.
@@ -37,6 +39,8 @@ type Installer struct {
 	// Cache is the directory of the providers.
 	Cache    string
 	Platform Platform
+	// Machines are the platforms of the machines, for the providers that run on them.
+	Machines []Platform
 	// Upgrade tells to choose the newest versions again.
 	Upgrade bool
 	// Unsigned holds the providers accepted without a signature.
@@ -66,12 +70,31 @@ func (i *Installer) Install(ctx context.Context, requirements []Requirement, bef
 	order := slices.SortedFunc(maps.Keys(needed), func(a, b Address) int { return strings.Compare(a.String(), b.String()) })
 	for _, address := range order {
 		lock, err := i.install(ctx, address, needed[address], before[address.String()])
+		if err == nil && slices.ContainsFunc(needed[address], func(one Requirement) bool { return one.OnMachine }) {
+			lock, err = i.installForMachines(ctx, address, needed[address], lock)
+		}
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", address.Short(), err)
 		}
 		after[address.String()] = lock
 	}
 	return after, nil
+}
+
+// installForMachines installs the version that was chosen for the platforms of the
+// machines, and returns its lock with their hashes.
+func (i *Installer) installForMachines(ctx context.Context, address Address, needed []Requirement, lock *Lock) (_ *Lock, err error) {
+	other := *i
+	other.Upgrade = false
+	for _, other.Platform = range i.Machines {
+		if other.Platform == i.Platform {
+			continue
+		}
+		if lock, err = other.install(ctx, address, needed, lock); err != nil {
+			return nil, err
+		}
+	}
+	return lock, nil
 }
 
 // install returns the new lock of a provider, once it is in the cache.
@@ -81,6 +104,9 @@ func (i *Installer) install(ctx context.Context, address Address, needed []Requi
 		return nil, err
 	}
 	name := address.Short() + " " + lock.Version
+	if i.Platform != ThisPlatform {
+		name += " for " + i.Platform.String()
+	}
 
 	parent := versionDir(i.Cache, address, lock.Version)
 	if err := os.MkdirAll(parent, 0o700); err != nil {

@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 )
 
@@ -35,6 +36,17 @@ type Platform struct {
 }
 
 func (p Platform) String() string { return p.OS + "_" + p.Arch }
+
+// ParsePlatform reads a platform such as linux_arm64. It has nothing that would
+// change a path.
+func ParsePlatform(text string) (Platform, error) {
+	system, processor, ok := strings.Cut(text, "_")
+	odd := func(one rune) bool { return (one < 'a' || one > 'z') && (one < '0' || one > '9') }
+	if !ok || system == "" || processor == "" || strings.ContainsFunc(system+processor, odd) {
+		return Platform{}, fmt.Errorf("%q is not a platform such as linux_arm64", text)
+	}
+	return Platform{OS: system, Arch: processor}, nil
+}
 
 // Version is a version that a registry has.
 type Version struct {
