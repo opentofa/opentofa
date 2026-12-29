@@ -9,6 +9,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -29,8 +30,12 @@ func functions(dir string, read readerOfText) map[string]function.Function {
 		"alltrue":      allTrue,
 		"base64encode": base64Encode,
 		"can":          tryfunc.CanFunc,
+		"compact":      stdlib.CompactFunc,
 		"concat":       stdlib.ConcatFunc,
 		"contains":     stdlib.ContainsFunc,
+		"distinct":     stdlib.DistinctFunc,
+		"element":      keepMarks(stdlib.ElementFunc),
+		"flatten":      flatten,
 		"floor":        stdlib.FloorFunc,
 		"format":       stdlib.FormatFunc,
 		"join":         stdlib.JoinFunc,
@@ -42,9 +47,11 @@ func functions(dir string, read readerOfText) map[string]function.Function {
 		"max":          stdlib.MaxFunc,
 		"merge":        stdlib.MergeFunc,
 		"min":          stdlib.MinFunc,
+		"one":          one,
 		"range":        stdlib.RangeFunc,
 		"regex":        stdlib.RegexFunc,
 		"replace":      stdlib.ReplaceFunc,
+		"slice":        keepMarks(stdlib.SliceFunc),
 		"split":        stdlib.SplitFunc,
 		"strcontains":  contains,
 		"sum":          sum,
@@ -111,6 +118,80 @@ var sum = function.New(&function.Spec{
 })
 
 func notNull(result *cty.RefinementBuilder) *cty.RefinementBuilder { return result.NotNull() }
+
+// flatten replaces the lists inside a list by their elements. Unlike the
+// function of cty, a result that is not known yet stays sensitive, and is not
+// known either when a sensitive element may be a list.
+var flatten = function.New(&function.Spec{
+	Params: []function.Parameter{{Name: "list", Type: cty.DynamicPseudoType, AllowDynamicType: true, AllowUnknown: true, AllowMarked: true}},
+	Type:   function.StaticReturnType(cty.DynamicPseudoType),
+	Impl: func(args []cty.Value, _ cty.Type) (cty.Value, error) {
+		list, marks := args[0].UnmarkDeep()
+		result, err := stdlib.FlattenFunc.Call([]cty.Value{list})
+		if err != nil {
+			return result, err
+		}
+		if !result.IsKnown() {
+			return result.WithMarks(marks), nil
+		}
+		return stdlib.FlattenFunc.Call(args)
+	},
+})
+
+// one returns the only element of a list, or null when the list is empty.
+var one = function.New(&function.Spec{
+	Params: []function.Parameter{{Name: "list", Type: cty.DynamicPseudoType}},
+	Type: func(args []cty.Value) (cty.Type, error) {
+		t := args[0].Type()
+		switch {
+		case t.IsListType() || t.IsSetType():
+			return t.ElementType(), nil
+		case t.IsTupleType() && t.Length() == 0:
+			return cty.DynamicPseudoType, nil
+		case t.IsTupleType() && t.Length() == 1:
+			return t.TupleElementType(0), nil
+		}
+		return cty.NilType, errNotOne
+	},
+	Impl: func(args []cty.Value, t cty.Type) (cty.Value, error) {
+		if !args[0].Length().IsKnown() {
+			return cty.UnknownVal(t), nil
+		}
+		switch args[0].LengthInt() {
+		case 0:
+			return cty.NullVal(t), nil
+		case 1:
+			return args[0].AsValueSlice()[0], nil
+		}
+		return cty.UnknownVal(t), errNotOne
+	},
+})
+
+var errNotOne = function.NewArgErrorf(0, "must be a list of zero or one element")
+
+// keepMarks returns a function of cty whose result stays sensitive when an
+// argument is not known yet. The function handles the marks of the others.
+func keepMarks(f function.Function) function.Function {
+	params := f.Params()
+	for i := range params {
+		params[i].AllowMarked, params[i].AllowUnknown, params[i].AllowDynamicType = true, true, true
+	}
+	return function.New(&function.Spec{
+		Params: params,
+		Type:   function.StaticReturnType(cty.DynamicPseudoType),
+		Impl: func(args []cty.Value, _ cty.Type) (cty.Value, error) {
+			result, err := f.Call(args)
+			if err != nil || !slices.ContainsFunc(args, func(arg cty.Value) bool { return !arg.IsKnown() }) {
+				return result, err
+			}
+			for _, arg := range args {
+				_, marks := arg.UnmarkDeep()
+				result = result.WithMarks(marks)
+			}
+			return result, nil
+		},
+	})
+}
 
 // base64Encode encodes a text in base64.
 var base64Encode = function.New(&function.Spec{
