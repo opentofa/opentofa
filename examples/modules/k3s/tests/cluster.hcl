@@ -23,6 +23,10 @@ run "default" {
     error_message = "The secrets of the cluster are not protected."
   }
   assert {
+    condition     = !strcontains(file.config.content, "token") && length(file.token) == 0
+    error_message = "A cluster of one server needs no token."
+  }
+  assert {
     condition     = !strcontains(command.cluster.delete, "/var/lib/rancher")
     error_message = "The data must be kept, unless asked."
   }
@@ -38,6 +42,57 @@ run "api_names" {
   assert {
     condition = strcontains(file.config.content, "tls-san: [\"k3s.example.org\",\"192.0.2.10\"]\n")
   }
+}
+
+run "first_server" {
+  variables {
+    token = "0123456789abcdef0123456789abcdef"
+  }
+  assert {
+    condition     = strcontains(file.config.content, "token-file: /etc/rancher/k3s/token\ncluster-init: true\n")
+    error_message = "The first server must make the cluster."
+  }
+  assert {
+    condition     = file.token[0].mode == "0600" && length(command.member) == 0
+    error_message = "The token must be for root only, and the first server never leaves by itself."
+  }
+}
+
+run "other_server" {
+  variables {
+    token = "0123456789abcdef0123456789abcdef"
+    join  = "192.0.2.10"
+  }
+  assert {
+    condition     = strcontains(file.config.content, "server: https://192.0.2.10:6443\n") && !strcontains(file.config.content, "cluster-init")
+    error_message = "Another server must join the first one."
+  }
+  assert {
+    condition     = strcontains(command.member[0].delete, "--server=https://192.0.2.10:6443 delete node ")
+    error_message = "A server must leave the cluster when it is removed."
+  }
+}
+
+run "join_without_token" {
+  variables {
+    join = "192.0.2.10"
+  }
+  expect_error = "null value"
+}
+
+run "wrong_join" {
+  variables {
+    token = "0123456789abcdef0123456789abcdef"
+    join  = "https://192.0.2.10"
+  }
+  expect_error = "not the name or the IPv4 address"
+}
+
+run "short_token" {
+  variables {
+    token = "secret"
+  }
+  expect_error = "at least 32 letters"
 }
 
 run "delete_data" {
