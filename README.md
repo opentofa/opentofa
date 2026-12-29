@@ -80,7 +80,7 @@ resource "file" "motd" {
 | `removed` | [what to do with a resource that is no longer declared](#objects-that-stay): `from` and `lifecycle` | |
 | `resource "TYPE" "NAME"` | `host`, optionally `depends_on`, `privileged`, `rollback`, `create_only` and a [`lifecycle`](#arguments-that-change-by-themselves) block, and the arguments of the type | `TYPE.NAME` |
 | `action "TYPE" "NAME"` | `host`, optionally `triggered_by`, `privileged` and `rollback`, and the arguments of the type | |
-| `output "NAME"` | `value`, optionally `description` and `sensitive` | |
+| `output "NAME"` | `value`, optionally `description`, `sensitive` and [`precondition`](#conditions) blocks | |
 | `module "NAME"` | `source`, `version` for a [remote module](#remote-modules), optionally `depends_on`, and the variables of the module | `module.NAME` |
 | `trust "REPOSITORY"` | `keys`: see [Remote modules](#remote-modules) | |
 | `remote_state "NAME"` | `source` or a `state` block: see [Outputs of another configuration](#outputs-of-another-configuration) | `remote_state.NAME` |
@@ -807,6 +807,41 @@ resource "file" "cache" {
   before the machines are compared.
 - As in Terraform, nothing remembers a trigger: if the apply fails between both
   changes, the next plan no longer replaces the object.
+
+### Conditions
+
+A `precondition` is checked before a resource is handled, and a `postcondition` after it:
+
+```hcl
+resource "file" "site" {
+  host    = host.web1
+  path    = "/etc/nginx/sites-enabled/app"
+  content = templatefile("site.conf", { port = var.port })
+  lifecycle {
+    precondition {
+      condition     = var.port > 1024
+      error_message = "The application does not run as root: its port is over 1024."
+    }
+    postcondition {
+      condition     = strcontains(self.content, "listen")
+      error_message = "The site listens to nothing."
+    }
+  }
+}
+```
+
+- `condition` can use all that the resource can, with `each` and `count`.
+  `error_message` is optional, and cannot show a sensitive value.
+- `self` is the resource, in a `postcondition` only. For a resource of a machine, it holds the declared
+  arguments: nothing else is read. For one of a provider, it is the whole object.
+- What a condition uses is a dependency.
+- A condition is checked by `validate`, `test` and `plan` as soon as its values are known. The
+  plan names those that depend on what does not exist yet: the apply checks them.
+  A false `precondition` stops it before the change; a false `postcondition` leaves the change,
+  and stops what depends on it.
+- `destroy`, `run` and `import` check no condition.
+- A [data source](#data-sources) can have both. It is not read before its `precondition` is true.
+- An `output` can have `precondition` blocks, without `lifecycle`. The value is not saved when one is false.
 
 `lifecycle` has no other setting.
 
