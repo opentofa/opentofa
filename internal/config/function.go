@@ -10,6 +10,8 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math/big"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -34,6 +36,7 @@ func functions(dir string, read readerOfText) map[string]function.Function {
 		"alltrue":      allTrue,
 		"base64encode": base64Encode,
 		"can":          tryfunc.CanFunc,
+		"cidrhost":     cidrHost,
 		"coalesce":     coalesce,
 		"coalescelist": stdlib.CoalesceListFunc,
 		"compact":      stdlib.CompactFunc,
@@ -308,6 +311,36 @@ var nonsensitive = function.New(&function.Spec{
 		value, marks := args[0].Unmark()
 		delete(marks, sensitive)
 		return value.WithMarks(marks), nil
+	},
+})
+
+// cidrHost returns an address of a network by its number. A negative number
+// counts from the end.
+var cidrHost = function.New(&function.Spec{
+	Params:       []function.Parameter{{Name: "network", Type: cty.String}, {Name: "number", Type: cty.Number}},
+	Type:         function.StaticReturnType(cty.String),
+	RefineResult: notNull,
+	Impl: func(args []cty.Value, _ cty.Type) (cty.Value, error) {
+		unknown := cty.UnknownVal(cty.String)
+		network, err := netip.ParsePrefix(args[0].AsString())
+		if err != nil {
+			return unknown, function.NewArgErrorf(0, "must be a network such as 10.0.0.0/24")
+		}
+		number, accuracy := args[1].AsBigFloat().Int(nil)
+		if accuracy != big.Exact || number == nil {
+			return unknown, function.NewArgErrorf(1, "must be a whole number")
+		}
+		first := network.Masked().Addr()
+		size := new(big.Int).Lsh(big.NewInt(1), uint(first.BitLen()-network.Bits()))
+		if number.Sign() < 0 {
+			number.Add(number, size)
+		}
+		if number.Sign() < 0 || number.Cmp(size) >= 0 {
+			return unknown, function.NewArgErrorf(1, "%s only has %s addresses", network, size)
+		}
+		bytes := first.AsSlice()
+		address, _ := netip.AddrFromSlice(number.Add(number, new(big.Int).SetBytes(bytes)).FillBytes(bytes))
+		return cty.StringVal(address.String()), nil
 	},
 })
 
