@@ -277,5 +277,5 @@ func (r *resolver) assert(one assertion, known scope) hcl.Diagnostics {
 	if diags.HasErrors() {
 		return diags
 	}
-	return known.judge(one, one.condition.Range(), "Assertion failed")
+	return known.judge(one, one.condition.Range(), "Assertion failed", true)
 }

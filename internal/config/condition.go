@@ -34,8 +34,9 @@ func decodeAssertion(block *hcl.Block) (assertion, hcl.Diagnostics) {
 }
 
 // judge evaluates a condition whose references all have a value. A false one
-// gives an error, which points to the subject.
-func (s scope) judge(one assertion, subject hcl.Range, summary string) hcl.Diagnostics {
+// gives an error, which points to the subject. A test also gets the values; the
+// one of a variable may be a secret that is refused.
+func (s scope) judge(one assertion, subject hcl.Range, summary string, values bool) hcl.Diagnostics {
 	value, diags := s.of(one.condition)
 	if !diags.HasErrors() {
 		value, diags = convertTo(value, cty.Bool, one.condition)
@@ -66,10 +67,13 @@ func (s scope) judge(one assertion, subject hcl.Range, summary string) hcl.Diagn
 			detail = text.AsString()
 		}
 	}
+	if values {
+		detail += s.describe(one.condition)
+	}
 	return hcl.Diagnostics{{
 		Severity: hcl.DiagError,
 		Summary:  summary,
-		Detail:   detail + s.describe(one.condition),
+		Detail:   detail,
 		Subject:  &subject,
 	}}
 }

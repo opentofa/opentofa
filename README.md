@@ -84,7 +84,8 @@ variable "port" {
 }
 ```
 
-The condition only refers to the variable. `can(regex("^[a-z]+$", var.name))` is
+The condition only refers to the variable. The value is not in the error, unless the
+message has it: it may be a secret given by mistake. `can(regex("^[a-z]+$", var.name))` is
 true when a text has a form, and `alltrue([for name in var.names : ...])` when
 all the elements of a list are right.
 

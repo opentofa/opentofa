@@ -433,7 +433,7 @@ func (v *Variable) evaluate(known scope) (cty.Value, hcl.Diagnostics) {
 	known.values = map[string]cty.Value{v.Address(): value}
 	var diags hcl.Diagnostics
 	for _, one := range v.validations {
-		diags = append(diags, known.judge(one, subject, "Invalid value")...)
+		diags = append(diags, known.judge(one, subject, "Invalid value", false)...)
 	}
 	return value, diags
 }

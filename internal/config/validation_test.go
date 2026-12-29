@@ -46,12 +46,15 @@ func TestValidation(t *testing.T) {
 		line              int
 	}{
 		{"port", "8080", "", 0},
-		{"port", "70000", "Invalid value; The port 70000 does not exist.\nvar.port is 70000", 1},
-		{"name", "a b", "The condition is false.\nvar.name is \"a b\"", 9},
-		{"password", "hunter2", "The password is too short.\nvar.password is (sensitive value)", 13},
+		{"port", "70000", "Invalid value; The port 70000 does not exist.", 1},
+		{"name", "a b", "The condition is false.", 9},
+		{"password", "hunter2", "The password is too short.", 13},
 		{"unset", "", "The condition is false.", 21},
 	} {
 		_, diags := Load(dir, map[string]string{tt.name: tt.value})
+		if strings.Contains(diags.Error(), "a b") || strings.Contains(diags.Error(), "hunter2") {
+			t.Errorf("%s: the refused value is in the error: %v", tt.name, diags)
+		}
 		if tt.want != "" {
 			wantError(t, diags, tt.want, tt.line)
 		} else if diags.HasErrors() {
