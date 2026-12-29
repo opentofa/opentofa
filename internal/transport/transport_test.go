@@ -83,6 +83,7 @@ func TestDeployFailures(t *testing.T) {
 		{"no agent for the platform", script, "has no agent for "},
 		{"refused connection", "echo Permission denied >&2; exit 255", "Permission denied"},
 		{"silent end", "exit 0", "did not answer"},
+		{"endless line", "head -c 100000 /dev/zero", "a line has more than 65536 bytes"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

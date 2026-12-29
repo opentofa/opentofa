@@ -6,6 +6,7 @@ package transport
 import (
 	"bufio"
 	"embed"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -73,11 +74,12 @@ func sendAgent(process *agent.Process, agents fs.FS) (string, error) {
 // write when it starts.
 func readPlatform(output *bufio.Reader) (string, error) {
 	for {
-		line, err := output.ReadString('\n')
+		// Neither its text nor its memory is trusted.
+		line, err := agent.ReadLine(output, agent.MaxLine)
 		if name, ok := strings.CutPrefix(strings.TrimSpace(line), platformMark); ok {
 			return platform(name), nil
 		}
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			return "", io.ErrUnexpectedEOF
 		} else if err != nil {
 			return "", err
