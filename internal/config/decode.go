@@ -53,6 +53,9 @@ type Resource struct {
 	// Rollback is the number of seconds after which a change is undone when the
 	// machine can no longer be reached, null when it never is.
 	Rollback cty.Value
+	// CreateOnly is a boolean, true when an object that exists is left as it is.
+	// It is unknown when it depends on a variable without value.
+	CreateOnly cty.Value
 	// HostName and Dependencies are the name of the host and the addresses
 	// of the resources this one depends on, directly or through other
 	// declarations.
@@ -69,6 +72,7 @@ type Resource struct {
 
 	privileged hcl.Expression
 	rollback   hcl.Expression
+	createOnly hcl.Expression
 	repetition repetition
 }
 
@@ -113,6 +117,7 @@ var resourceSchema = &hcl.BodySchema{
 		{Name: "depends_on"},
 		{Name: "privileged"},
 		{Name: "rollback"},
+		{Name: "create_only"},
 	},
 }
 
@@ -215,6 +220,7 @@ func decodeBlock(block *hcl.Block, schema *hcl.BodySchema, after string) (*Resou
 		Attributes: attributes,
 		Privileged: cty.False,
 		Rollback:   cty.NullVal(cty.Number),
+		CreateOnly: cty.False,
 		Range:      block.DefRange,
 		repetition: times,
 	}
@@ -229,6 +235,9 @@ func decodeBlock(block *hcl.Block, schema *hcl.BodySchema, after string) (*Resou
 	}
 	if attribute, ok := content.Attributes["rollback"]; ok {
 		resource.rollback = attribute.Expr
+	}
+	if attribute, ok := content.Attributes["create_only"]; ok {
+		resource.createOnly = attribute.Expr
 	}
 	return resource, diags
 }
