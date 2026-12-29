@@ -20,3 +20,63 @@ run "default" {
     error_message = "The file does not come before the other ones."
   }
 }
+
+run "name" {
+  variables {
+    name = "05-access"
+  }
+  assert {
+    condition = output.path == "/etc/ssh/sshd_config.d/05-access.conf"
+  }
+}
+
+run "no_setting" {
+  variables {
+    settings = {}
+  }
+  assert {
+    condition = file.settings.content == ""
+  }
+}
+
+run "value_on_two_lines" {
+  variables {
+    settings = { MaxAuthTries = "3\nPort 2222" }
+  }
+  expect_error = "a value on one line"
+}
+
+run "wrong_name" {
+  variables {
+    name = "../sshd"
+  }
+  expect_error = "name of the file"
+}
+
+run "refused_keyword" {
+  variables {
+    settings = { Port = 2222 }
+  }
+  expect_error = "does not manage"
+}
+
+run "refused_keyword_in_lower_case" {
+  variables {
+    settings = { pubkeyauthentication = false }
+  }
+  expect_error = "does not manage"
+}
+
+run "keyword_given_twice" {
+  variables {
+    settings = { MaxAuthTries = 3, maxauthtries = 6 }
+  }
+  expect_error = "given twice"
+}
+
+run "wrong_rollback" {
+  variables {
+    rollback = 5
+  }
+  expect_error = "from 10 to 600"
+}
