@@ -63,7 +63,7 @@ const (
 type bucketFiles struct {
 	Bucket
 	client *s3.Client
-	// here is the directory of the state on this computer.
+	// here is the directory of the state on this computer, empty to only read.
 	here localFiles
 	// seal and open encrypt and decrypt the lock.
 	seal func(text []byte) ([]byte, error)
@@ -115,6 +115,17 @@ func NewBucketStore(configuration, keyFile string, bucket Bucket) (*Store, error
 	})
 	store := NewStore(configuration, keyFile)
 	store.files = &bucketFiles{Bucket: bucket, client: client, here: localFiles(filepath.Join(configuration, Directory)), seal: store.encrypt, open: store.open}
+	return store, nil
+}
+
+// ReadBucket returns the store of a state in a bucket that belongs to another
+// configuration, to read it only.
+func ReadBucket(keyFile string, bucket Bucket) (*Store, error) {
+	store, err := NewBucketStore("", keyFile, bucket)
+	if err != nil {
+		return nil, err
+	}
+	store.files.(*bucketFiles).here = ""
 	return store, nil
 }
 

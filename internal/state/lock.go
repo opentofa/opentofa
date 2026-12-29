@@ -91,6 +91,9 @@ func (b *bucketFiles) sealLock(info lockInfo) ([]byte, error) {
 }
 
 func (b *bucketFiles) lock() (unlock func() error, err error) {
+	if b.here == "" {
+		return nil, errors.New("the state of another configuration is only read")
+	}
 	// Two commands of this computer do not need the bucket to exclude each other.
 	unlockHere, err := b.here.lock()
 	if err != nil {

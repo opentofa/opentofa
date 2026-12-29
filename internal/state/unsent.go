@@ -56,6 +56,9 @@ func (b *bucketFiles) unsent() localFiles { return localFiles(b.here.path(unsent
 // hasUnsent tells whether a former command left a state here. One that another
 // command of this computer is sending is not.
 func (b *bucketFiles) hasUnsent() (bool, error) {
+	if b.here == "" {
+		return false, nil
+	}
 	found, err := b.unsent().exists(fileName)
 	if err != nil || !found {
 		return false, err
