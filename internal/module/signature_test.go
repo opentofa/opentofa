@@ -5,10 +5,16 @@ package module
 
 import (
 	"bytes"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +22,7 @@ import (
 	"github.com/ProtonMail/go-crypto/openpgp"
 	"github.com/ProtonMail/go-crypto/openpgp/armor"
 	"github.com/ProtonMail/go-crypto/openpgp/packet"
+	"golang.org/x/crypto/ssh"
 
 	"github.com/opentofa/opentofa/internal/module/moduletest"
 	"github.com/opentofa/opentofa/internal/provider/registry/registrytest"
@@ -177,6 +184,71 @@ func TestAlteredObjects(t *testing.T) {
 		}
 		refused("name of the tag", good, bytes.Replace(other, []byte("tag v0.9.0"), []byte("tag v1.0.0"), 1))
 		refused("two signatures", bytes.Replace(good, []byte("gpgsig "), []byte("gpgsig x\ngpgsig "), 1), nil)
+	}
+}
+
+// securityKey signs as a key on a device, which tells whether somebody touched it.
+type securityKey struct {
+	t       *testing.T
+	private ed25519.PrivateKey
+	flags   byte
+}
+
+const application = "ssh:"
+
+func (k securityKey) PublicKey() ssh.PublicKey {
+	public := k.private.Public().(ed25519.PublicKey)
+	key, err := ssh.ParsePublicKey(ssh.Marshal(struct {
+		Kind        string
+		Public      []byte
+		Application string
+	}{ssh.KeyAlgoSKED25519, public, application}))
+	if err != nil {
+		k.t.Fatal(err)
+	}
+	return key
+}
+
+func (k securityKey) Sign(_ io.Reader, content []byte) (*ssh.Signature, error) {
+	of, digest := sha256.Sum256([]byte(application)), sha256.Sum256(content)
+	rest := []byte{k.flags, 0, 0, 0, 1}
+	signed := slices.Concat(of[:], rest, digest[:])
+	return &ssh.Signature{Format: ssh.KeyAlgoSKED25519, Blob: ed25519.Sign(k.private, signed), Rest: rest}, nil
+}
+
+// TestKindsOfSSH refuses the good signatures that prove too little.
+func TestKindsOfSSH(t *testing.T) {
+	_, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	large, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := ssh.NewSignerFromKey(large)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		name   string
+		signer ssh.Signer
+		want   string
+	}{
+		{"touched", securityKey{t, private, 1}, ""},
+		{"not touched", securityKey{t, private, 0}, "nobody touched the security key"},
+		{"RSA with SHA-1", old, "it uses SHA-1"},
+	} {
+		key := moduletest.NewSSHFrom(tt.signer)
+		commit := commitText(key)
+		found, err := prove("v1", objectID(treeID, kindCommit, commit), commit, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = found.signer(repository, []Trust{trust(t, repository, key.Public())})
+		if tt.want == "" && err != nil || tt.want != "" && (err == nil || !strings.Contains(err.Error(), tt.want)) {
+			t.Errorf("%s: got %v, want %q", tt.name, err, tt.want)
+		}
 	}
 }
 

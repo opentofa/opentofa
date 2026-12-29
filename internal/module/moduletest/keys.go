@@ -78,8 +78,11 @@ func NewSSH(t *testing.T) *SSH {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &SSH{signer, "git"}
+	return NewSSHFrom(signer)
 }
+
+// NewSSHFrom returns a key that signs in its own way.
+func NewSSHFrom(signer ssh.Signer) *SSH { return &SSH{signer, "git"} }
 
 // Public returns the line of the key.
 func (k *SSH) Public() string { return string(ssh.MarshalAuthorizedKey(k.signer.PublicKey())) }

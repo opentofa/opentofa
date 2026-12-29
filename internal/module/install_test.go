@@ -4,6 +4,7 @@
 package module
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"io"
@@ -712,4 +713,20 @@ func TestWithoutGit(t *testing.T) {
 	w.mustInstall(nginx + " 1.0.0")
 	_, err := w.install(nginx + " 2.0.0")
 	w.wantError(err, "git is needed to install remote modules")
+}
+
+type noInput struct{ io.Writer }
+
+func (noInput) Close() error { return nil }
+
+// TestObjectThatChanged reads an object that does not hold what its name tells.
+func TestObjectThatChanged(t *testing.T) {
+	const id = "ce013625030ba8dba906f756967f9e9ca394464a"
+	for content, want := range map[string]string{"hello\n": "", "Hello\n": "does not hold what its name tells"} {
+		from := &objects{input: noInput{io.Discard}, output: bufio.NewReader(strings.NewReader(id + " blob 6\n" + content + "\n"))}
+		_, body, err := from.read(id, 100)
+		if want == "" && (err != nil || string(body) != content) || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Errorf("got %q and %v, want %q", body, err, want)
+		}
+	}
 }
