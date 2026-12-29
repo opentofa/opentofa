@@ -19,6 +19,10 @@ func TestActions(t *testing.T) {
 		{"not a resource", "action \"command\" \"x\" {\n  host = host.a\n  triggered_by = [host.a]\n}\n", "list of references to resources"},
 		{"twice", "action \"command\" \"x\" { host = host.a }\naction \"command\" \"x\" { host = host.a }\n", "already declared"},
 		{"depends_on an action", "resource \"file\" \"d\" {\n  host = host.a\n  depends_on = [action.command]\n}\n", "list of references to resources"},
+		{"after an unknown action", "resource \"file\" \"d\" {\n  host = host.a\n  depends_on = [action.command.y]\n}\n", "action.command.y is not declared"},
+		{"triggered by an action", "action \"command\" \"x\" {\n  host = host.a\n  triggered_by = [action.command.y]\n}\n", "list of references to resources or modules"},
+		{"value of an action", "action \"command\" \"x\" {\n  host = host.a\n  command = \"a\"\n}\noutput \"o\" { value = action.command.x.command }\n", "An action has no value"},
+		{"cycle through an action", "action \"command\" \"x\" {\n  host = host.a\n  triggered_by = [file.d]\n}\nresource \"file\" \"d\" {\n  host = host.a\n  depends_on = [action.command.x]\n}\n", "action.command.x -> file.d -> action.command.x"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -42,5 +46,43 @@ func TestActions(t *testing.T) {
 				t.Errorf("got %v, want the resources only", config.Order)
 			}
 		})
+	}
+}
+
+func TestDependenciesOnActions(t *testing.T) {
+	const text = `host "a" { address = "a" }
+resource "file" "b" { host = host.a }
+action "command" "x" {
+  for_each     = toset(["1", "2"])
+  host         = host.a
+  triggered_by = [file.b]
+}
+resource "file" "one" {
+  host       = host.a
+  depends_on = [action.command.x["1"]]
+}
+resource "file" "all" {
+  host       = host.a
+  depends_on = [action.command.x]
+}
+`
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "main.hcl"), []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	config, diags := Load(dir, nil, nil)
+	if diags.HasErrors() {
+		t.Fatal(diags)
+	}
+	for address, want := range map[string][]string{
+		"file.one": {`action.command.x["1"]`, "file.b"},
+		"file.all": {`action.command.x["1"]`, `action.command.x["2"]`, "file.b"},
+	} {
+		if got := config.Resources[address].Dependencies; !slices.Equal(got, want) {
+			t.Errorf("%s: got %v, want %v", address, got, want)
+		}
+	}
+	if config.Order[0] != "file.b" {
+		t.Errorf("got the order %v", config.Order)
 	}
 }

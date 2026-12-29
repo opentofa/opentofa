@@ -86,3 +86,31 @@ func TestRunAction(t *testing.T) {
 	_, diags = RunAction("action.command.other")(configuration, l.store, l.connect)
 	wantDetail(t, diags, "is not declared")
 }
+
+func TestCheckAfterAnAction(t *testing.T) {
+	l := newLab(t)
+	// The check comes after what the action writes, and the file c after it.
+	resources := func(a string) []string {
+		return []string{
+			l.file("a", "a", a, ""), l.file("b", "b", "b\n", ""), l.logs(),
+			"resource \"check\" \"log\" {\n  host = host.me\n  command = \"test -s " + l.path("log") + "\"\n  timeout = 0\n  depends_on = [action.command.log]\n}\n",
+			l.file("c", "c", "c\n", "depends_on = [check.log]"),
+		}
+	}
+	l.apply(l.want([]string{"file.a: create", "file.b: create", "action.command.log: run", "check.log: create", "file.c: create"}, resources("1\n")...))
+	l.wantRuns(1)
+	l.want(nil, resources("1\n")...)
+
+	// The check succeeds when the plan is made, and no longer does after the action.
+	broken := resources("2\n")
+	broken[2] = strings.Replace(broken[2], "echo ran >>", "echo ran; : >", 1)
+	broken[4] = l.file("c", "c", "d\n", "depends_on = [check.log]")
+	plan := l.want([]string{"file.a: update", "action.command.log: run", "file.c: update"}, broken...)
+	if err := l.try(plan); err == nil || !strings.Contains(err.Error(), "check.log: still not met") {
+		t.Errorf("got %v, want the check to fail", err)
+	}
+	l.wantFile("c", "c\n")
+
+	// What was removed does not wait for an action that is no longer there.
+	l.apply(l.want([]string{"file.c: delete", "check.log: forget", "file.b: delete", "file.a: delete"}))
+}
