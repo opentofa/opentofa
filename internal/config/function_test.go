@@ -124,6 +124,11 @@ func TestFunctions(t *testing.T) {
 		{"nonsensitive", "nonsensitive(\"a\")", "a", ""},
 		{"nonsensitive null", "tostring(nonsensitive(null) == null)", "true", ""},
 		{"shown in a template", "templatefile(\"shown.tpl\", { t = \"a\" })", "a", ""},
+		{"md5", "md5(\"hello world\")", "5eb63bbbe01eeed093cb22bb8f5acdc3", ""},
+		{"md5 of an accent", "md5(\"é\")", "66ddcd97cfdeabb2f6fb8a999b4bc76f", ""},
+		{"md5 of nothing", "md5(\"\")", "d41d8cd98f00b204e9800998ecf8427e", ""},
+		{"md5 of null", "md5(null)", "", "must not be null"},
+		{"md5 in a template", "templatefile(\"md5.tpl\", { t = \"hello world\" })", "5eb63bbbe01eeed093cb22bb8f5acdc3", ""},
 		{"unknown", "nope()", "", "no function named"},
 	}
 	for _, tt := range tests {
@@ -137,6 +142,7 @@ func TestFunctions(t *testing.T) {
 				os.WriteFile(filepath.Join(dir, "start.tpl"), []byte(`${startswith(t, "a")}`), 0o600),
 				os.WriteFile(filepath.Join(dir, "first.tpl"), []byte(`${try(v.none, "none")} ${coalesce("", "a")} ${coalescelist([], ["b"])[0]}`), 0o600),
 				os.WriteFile(filepath.Join(dir, "shown.tpl"), []byte(`${nonsensitive(t)}`), 0o600),
+				os.WriteFile(filepath.Join(dir, "md5.tpl"), []byte("${md5(t)}"), 0o600),
 				os.WriteFile(filepath.Join(dir, "nested.tpl"), []byte("${templatefile(\"motd\", {})}"), 0o600),
 				os.WriteFile(filepath.Join(dir, "binary"), []byte{0xff}, 0o600),
 				os.WriteFile(filepath.Join(dir, "main.hcl"), []byte("locals { x = "+tt.expr+" }\n"), 0o600)); err != nil {
@@ -301,6 +307,10 @@ variable "later_secret_any" { sensitive = true }
 		{"nonsensitive([var.secret])", cty.TupleVal([]cty.Value{cty.StringVal("hunter2")}), true},
 		{"nonsensitive([var.secret][0])", cty.StringVal("hunter2"), false},
 		{"try(nonsensitive(var.later_secret), \"a\")", cty.DynamicVal, false},
+
+		{"md5(var.secret)", cty.StringVal("2ab96390c7dbe3439de74d0c9b0b1767"), true},
+		{"md5(var.later)", cty.UnknownVal(cty.String).RefineNotNull(), false},
+		{"md5(var.later_secret)", cty.UnknownVal(cty.String).RefineNotNull(), true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.expr, func(t *testing.T) {
@@ -328,6 +338,7 @@ func TestFunctionErrorsHideSensitiveValues(t *testing.T) {
 		"startswith([var.secret], \"a\")",
 		"try(var.secret.none, var.secret + 1)", "coalesce({}, var.secret)", "coalescelist(var.secret)",
 		"nonsensitive(var.secret, 1)",
+		"md5([var.secret])",
 	} {
 		_, diags := load(t, map[string]string{"main.hcl": "variable \"secret\" {\n  default = \"hunter2\"\n  sensitive = true\n}\nlocals { x = " + expr + " }\n"})
 		if !diags.HasErrors() || strings.Contains(diags.Error(), "hunter2") {
