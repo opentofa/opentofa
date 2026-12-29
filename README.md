@@ -38,6 +38,7 @@ tofa force-unlock ID              # remove the lock of a command that was killed
 tofa plan -var NAME=VALUE         # give a value to a variable
 tofa plan -unit=NAME              # of a stack, work on one unit only
 tofa plan -ssh-config=FILE        # give a configuration file to ssh
+tofa plan -no-color               # show no color, with any command
 tofa -chdir=DIR plan              # go to a directory first, with any command
 tofa -version                     # show the version
 tofa -help                        # show the commands and the options
@@ -1791,6 +1792,22 @@ tofa graph -type=plan-destroy | dot -Tsvg >removal.svg
 - The changes of a machine are also made one by one, which the graph does not show.
 - The names are shown, with the keys of the loops, and no other value. A cycle is an
   error, which names what is in it.
+
+### Colors
+
+On a terminal, `tofa` shows in color what each change does, the lines of the
+contents that change, the errors and the warnings. The colors only repeat what the
+text tells. They are left out:
+
+- of what goes to a file or to another program, such as the log of most CIs: the
+  output and the errors are considered apart;
+- with `-no-color`, before or after the name of the command;
+- when the environment variable [`NO_COLOR`](https://no-color.org) is not empty,
+  which is enough for all the commands of a CI, or when `TERM` is `dumb`.
+
+`tofa show -json`, `tofa output`, `tofa docs`, `tofa graph`, what `tofa discover`
+declares and `-json` never have any in what they give. A saved plan is kept
+without colors, and `tofa show` adds them.
 
 ### Saved plan
 
