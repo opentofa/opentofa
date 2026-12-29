@@ -24,6 +24,14 @@ func TestFunctions(t *testing.T) {
 		{"maps", "join(\",\", keys(merge({ b = 1 }, { a = 2 })))", "a,b", ""},
 		{"part of a text", "tostring(strcontains(\"abc\", \"bc\"))", "true", ""},
 		{"for", "join(\",\", [for name in [\"a\", \"b\"] : upper(name)])", "A,B", ""},
+		{"length of an object", "tostring(length({ a = 1, b = \"x\" }))", "2", ""},
+		{"length of a list", "tostring(length([1, 2, 3]))", "3", ""},
+		{"length of a number", "tostring(length(1))", "", "must be a list, a map or a tuple"},
+		{"regex", "regex(\"[a-z]+\", \"12ab\")", "ab", ""},
+		{"can", "tostring(can(regex(\"^[a-z]+$\", \"12ab\")))", "false", ""},
+		{"all true", "tostring(alltrue([for n in [1, 2] : n < 3]))", "true", ""},
+		{"not all true", "tostring(alltrue([true, false]))", "false", ""},
+		{"all of nothing", "tostring(alltrue([]))", "true", ""},
 		{"unknown", "nope()", "", "no function named"},
 	}
 	for _, tt := range tests {
