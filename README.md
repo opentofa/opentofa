@@ -457,8 +457,9 @@ resource "nftables" "filter" {
 
 The rules are checked, then replace the table at once. They are loaded again
 when the machine starts, before the network. When the loaded table is not the
-one that was applied, `plan` shows it as `nft` writes it. A set that the rules
-fill themselves is seen as such a change.
+one that was applied, `plan` shows it as `nft` writes it. The
+elements of the sets are not compared when the table has one with the flag
+`dynamic`, which its rules fill.
 
 With `rollback`, rules that close the port of SSH are undone.
 
