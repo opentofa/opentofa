@@ -57,6 +57,8 @@ type Config struct {
 	parser   *reader
 	settings map[string]settings
 	trust    map[string]trust
+	// removed holds the rules of the removed blocks by address.
+	removed map[string]BlockRule
 	// state is where the state block is, nil when there is none.
 	state *hcl.Range
 	// resolver is the one that evaluated the configuration.
@@ -132,6 +134,7 @@ func read(parser *reader, dir string) (config *Config, diags hcl.Diagnostics) {
 		Providers: map[string]*Source{},
 		settings:  map[string]settings{},
 		trust:     map[string]trust{},
+		removed:   map[string]BlockRule{},
 
 		RemoteStates: map[string]*RemoteState{},
 		Tunnels:      map[string]*Tunnel{},

@@ -26,6 +26,10 @@ type Rules struct {
 type BlockRules struct {
 	// blocks holds them by address without any key.
 	blocks map[string]BlockRule
+	// removed holds those of the removed blocks, and modules where the modules are
+	// called, by address without any key too.
+	removed map[string]BlockRule
+	modules map[string]*hcl.Range
 	// unread holds why a module cannot be read, by start of address.
 	unread map[string]hcl.Diagnostics
 }
@@ -38,7 +42,7 @@ type BlockRule struct {
 
 // BlockRules reads the rules of all the resources.
 func (c *Config) BlockRules() *BlockRules {
-	all := &BlockRules{blocks: map[string]BlockRule{}, unread: map[string]hcl.Diagnostics{}}
+	all := &BlockRules{blocks: map[string]BlockRule{}, removed: map[string]BlockRule{}, modules: map[string]*hcl.Range{}, unread: map[string]hcl.Diagnostics{}}
 	all.add(c.parser, c.dir, "", nil)
 	return all
 }
@@ -52,9 +56,13 @@ func (b *BlockRules) add(files *reader, dir, prefix string, callers []string) {
 	for address, resource := range module.Resources {
 		b.blocks[prefix+address] = BlockRule{Rules: resource.Rules, Range: resource.Range}
 	}
+	for address, rule := range module.removed {
+		b.removed[prefix+address] = rule
+	}
 	callers = append(slices.Clone(callers), absolute(dir))
 	for _, name := range slices.Sorted(maps.Keys(module.Modules)) {
 		call := module.Modules[name]
+		b.modules[prefix+call.Address()] = &call.Range
 		inside := prefix + call.Address() + "."
 		inner, diags := files.enter(dir, call)
 		if diags.HasErrors() {
@@ -65,10 +73,13 @@ func (b *BlockRules) add(files *reader, dir, prefix string, callers []string) {
 	}
 }
 
-// Of returns the rules of the block that made what has an address, false when the files
-// no longer have it. The diagnostics tell that a module that may have it cannot be read.
+// Of returns the rules of the block that made what has an address, or of the removed block
+// that names it, false when the files have neither. The diagnostics tell that a module that may have it cannot be read.
 func (b *BlockRules) Of(address string) (BlockRule, bool, hcl.Diagnostics) {
 	address = withoutKeys(address)
+	if rule, ok := b.removal(address); ok {
+		return rule, true, nil
+	}
 	for prefix, diags := range b.unread {
 		if strings.HasPrefix(address, prefix) {
 			return BlockRule{}, false, diags

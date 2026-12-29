@@ -135,6 +135,7 @@ var rootSchema = &hcl.BodySchema{
 		stateHeader,
 		{Type: "remote_state", LabelNames: []string{"name"}},
 		{Type: tunnelRoot, LabelNames: []string{"name"}},
+		{Type: removedRoot},
 	},
 }
 
@@ -191,7 +192,7 @@ func (c *Config) decode(content *hcl.BodyContent) hcl.Diagnostics {
 			continue
 		}
 		// The settings of a provider are its own: they may have such a block.
-		if block.Type != "resource" && block.Type != "provider" {
+		if block.Type != "resource" && block.Type != "provider" && block.Type != removedRoot {
 			if lifecycleDiags := noLifecycle(block); lifecycleDiags.HasErrors() {
 				diags = append(diags, lifecycleDiags...)
 				continue
@@ -222,6 +223,8 @@ func (c *Config) decode(content *hcl.BodyContent) hcl.Diagnostics {
 			diags = append(diags, c.decodeRemoteState(block)...)
 		case tunnelRoot:
 			diags = append(diags, c.decodeTunnel(block)...)
+		case removedRoot:
+			diags = append(diags, c.decodeRemoved(block)...)
 		}
 	}
 	return diags

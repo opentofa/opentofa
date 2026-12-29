@@ -44,6 +44,7 @@ type target struct {
 func Check(configuration *config.Config) hcl.Diagnostics {
 	_, diags := targets(configuration)
 	_, actionDiags := actionTargets(configuration)
+	diags = append(diags, configuration.BlockRules().StillDeclared()...)
 	return append(diags, actionDiags...)
 }
 

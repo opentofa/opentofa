@@ -200,6 +200,8 @@ func New(configuration *config.Config, store *state.Store, connect Connect) (_ *
 	}
 	given, waiting, outputDiags := outputs(configuration)
 	diags = append(diags, outputDiags...)
+	rules := configuration.BlockRules()
+	diags = append(diags, rules.StillDeclared()...)
 	if diags.HasErrors() {
 		return nil, diags
 	}
@@ -208,7 +210,7 @@ func New(configuration *config.Config, store *state.Store, connect Connect) (_ *
 		return nil, append(diags, failure("Cannot read the state", err, nil))
 	}
 
-	plan := &Plan{state: recorded, store: store, machines: newMachines(connect).limit(engineOf(configuration)), outputs: given, later: waiting, configuration: configuration, rules: configuration.BlockRules(), engine: engineOf(configuration)}
+	plan := &Plan{state: recorded, store: store, machines: newMachines(connect).limit(engineOf(configuration)), outputs: given, later: waiting, configuration: configuration, rules: rules, engine: engineOf(configuration)}
 	plan.files = managedFiles(configuration, declared, recorded)
 	defer func() {
 		if diags.HasErrors() {
