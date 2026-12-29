@@ -4,6 +4,7 @@
 package plan
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -47,8 +48,11 @@ type Saved struct {
 	// has it, nil for this computer.
 	Home   string        `json:"home"`
 	Bucket *state.Bucket `json:"bucket,omitempty"`
-	// Clear tells that the configuration keeps its state in clear.
+	// Clear tells that the configuration keeps its state in clear. This file is
+	// then in clear too.
 	Clear bool `json:"clear,omitempty"`
+	// Sealed tells that the file that was read is encrypted.
+	Sealed bool `json:"-"`
 	// State is the sum of the state.
 	State string `json:"state"`
 	// Locks are the versions of the providers.
@@ -92,7 +96,7 @@ func (p *Plan) Save(home, sum string, locks registry.Locks) (*Saved, error) {
 	return saved, err
 }
 
-// Write puts the plan in a file, encrypted. It only replaces another plan.
+// Write puts the plan in a file, encrypted as the state is. It only replaces another plan.
 func (s *Saved) Write(path, keyFile string) (keyCreated bool, err error) {
 	if _, err := os.Lstat(path); err == nil {
 		if _, err := ReadSaved(path, keyFile); err != nil {
@@ -100,6 +104,13 @@ func (s *Saved) Write(path, keyFile string) (keyCreated bool, err error) {
 		}
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return false, err
+	}
+	if s.Clear {
+		text, err := state.Readable(s)
+		if err != nil {
+			return false, err
+		}
+		return false, state.WriteClear(path, text)
 	}
 	text, err := json.Marshal(s)
 	if err != nil {
@@ -110,7 +121,7 @@ func (s *Saved) Write(path, keyFile string) (keyCreated bool, err error) {
 
 // ReadSaved reads the plan of a file.
 func ReadSaved(path, keyFile string) (*Saved, error) {
-	text, err := state.ReadSealed(path, keyFile)
+	text, sealed, err := state.ReadSealed(path, keyFile)
 	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, state.ErrNoKey) {
 		return nil, err
 	}
@@ -118,12 +129,19 @@ func ReadSaved(path, keyFile string) (*Saved, error) {
 		return nil, fmt.Errorf("this is not a saved plan that the key can read: %w", err)
 	}
 	saved := &Saved{}
+	// The values that it keeps as JSON are given as they were before they were
+	// indented.
+	var compact bytes.Buffer
+	if json.Compact(&compact, text) == nil {
+		text = compact.Bytes()
+	}
 	if err := json.Unmarshal(text, saved); err != nil || saved.Kind != savedKind {
-		return nil, fmt.Errorf("%s is not a saved plan", path)
+		return nil, fmt.Errorf("this is not a saved plan: %s", path)
 	}
 	if saved.Format != savedFormat {
 		return nil, fmt.Errorf("%s has the format %d and this version reads the format %d", path, saved.Format, savedFormat)
 	}
+	saved.Sealed = sealed
 	return saved, nil
 }
 

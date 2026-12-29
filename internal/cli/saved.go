@@ -34,7 +34,11 @@ func savePlan(changes *plan.Plan, from source, sum string, locks registry.Locks,
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(stdout, "The plan is saved, encrypted. Apply it with: %s\n", inDirectory("", "apply "+shellWord(path)))
+	how := "encrypted"
+	if saved.Clear {
+		how = "in clear as the state is: whoever can read the file reads its secrets"
+	}
+	_, err = fmt.Fprintf(stdout, "The plan is saved, %s. Apply it with: %s\n", how, inDirectory("", "apply "+shellWord(path)))
 	return err
 }
 
@@ -47,10 +51,41 @@ func readPlan(path string) (*plan.Saved, string, error) {
 	return saved, key, err
 }
 
+// readTrustedPlan reads a plan to do what it says. Only the owners of the key can
+// write an encrypted one. Anyone can write one in clear: it is refused unless its
+// configuration keeps its state in clear.
+func readTrustedPlan(path string) (*plan.Saved, string, error) {
+	saved, key, err := readPlan(path)
+	if err != nil || saved.Sealed {
+		return saved, key, err
+	}
+	inClear, err := keepsInClear(saved)
+	if err == nil && !inClear {
+		err = fmt.Errorf("%s is not encrypted, and its configuration, in %s, does not have encrypted = false: anyone may have written it. Make the plan again", path, saved.Configuration.Dir)
+	}
+	return saved, key, err
+}
+
+// keepsInClear tells whether the configuration of a plan, or its stack, keeps the
+// state in clear now.
+func keepsInClear(saved *plan.Saved) (bool, error) {
+	dir := saved.Configuration.Dir
+	if filepath.Clean(saved.Home) == filepath.Clean(dir) {
+		at, err := placeOf(newSource(dir))
+		return at.inClear, err
+	}
+	// The home of a unit is .tofa/units/NAME, next to its stack.
+	stack, diags := config.ReadStack(filepath.Dir(filepath.Dir(filepath.Dir(saved.Home))))
+	if diags.HasErrors() {
+		return false, &configurationError{Diagnostics: diags, files: stack.Files}
+	}
+	return stack != nil && stack.Clear, nil
+}
+
 // applySaved makes the changes of the plan of a file, which was read before: it
 // asks nothing.
 func applySaved(from source, path string, wave int, stdout, stderr io.Writer) int {
-	planned, key, err := readPlan(path)
+	planned, key, err := readTrustedPlan(path)
 	if err != nil {
 		return failure(stderr, err)
 	}

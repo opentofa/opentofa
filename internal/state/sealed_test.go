@@ -26,10 +26,10 @@ func TestSealed(t *testing.T) {
 	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
 		t.Errorf("got %v and %v, want the mode 0600", info.Mode(), err)
 	}
-	if text, err := ReadSealed(path, key); err != nil || string(text) != "hunter2" {
+	if text, sealed, err := ReadSealed(path, key); err != nil || !sealed || string(text) != "hunter2" {
 		t.Errorf("got %q and %v", text, err)
 	}
-	if _, err := ReadSealed(path, filepath.Join(dir, "other.txt")); !errors.Is(err, ErrNoKey) {
+	if _, _, err := ReadSealed(path, filepath.Join(dir, "other.txt")); !errors.Is(err, ErrNoKey) {
 		t.Errorf("got %v, want %v", err, ErrNoKey)
 	}
 }

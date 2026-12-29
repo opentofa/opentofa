@@ -69,7 +69,7 @@ func installPlan(from source, path string, upgrade, migrate bool, unsigned []reg
 	if migrate {
 		return usageError(stderr, "a saved plan has its own place for the state: init takes no -migrate-state with it")
 	}
-	saved, _, err := readPlan(path)
+	saved, _, err := readTrustedPlan(path)
 	if err != nil {
 		return failure(stderr, err)
 	}

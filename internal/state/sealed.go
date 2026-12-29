@@ -21,10 +21,20 @@ func WriteSealed(path, keyFile string, text []byte) (keyCreated bool, err error)
 	return store.KeyCreated, err
 }
 
-// ReadSealed returns the text of a file that WriteSealed wrote.
-func ReadSealed(path, keyFile string) ([]byte, error) {
+// WriteClear replaces a file by a text in clear, that only its owner can read.
+func WriteClear(path string, text []byte) error { return writeFile(path, text) }
+
+// ReadSealed returns the text of a file that WriteSealed or WriteClear wrote, and
+// whether it was encrypted: only the owners of the key can write such a file.
+func ReadSealed(path, keyFile string) (text []byte, sealed bool, err error) {
 	store := &Store{files: localFiles(filepath.Dir(path)), keyFile: keyFile}
-	return store.decrypt(filepath.Base(path))
+	name := filepath.Base(path)
+	text, err = store.files.read(name)
+	if err != nil || !isSealed(text) {
+		return text, false, err
+	}
+	text, err = store.open(name, text)
+	return text, true, err
 }
 
 // Sum identifies the content of a state: it changes each time that the state is
