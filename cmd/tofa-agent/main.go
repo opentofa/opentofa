@@ -6,10 +6,14 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"syscall"
 
 	"github.com/opentofa/opentofa/internal/agent"
 )
@@ -18,7 +22,17 @@ func main() {
 	root := flag.String("root", "/", "directory the resources are under")
 	guard := flag.String("guard", "", "directory of the change to undo without a confirmation")
 	restarted := flag.Bool("restarted", false, "the machine restarted before the confirmation")
+	provider := flag.Bool("provider", false, "run the provider that the input holds")
+	privileged := flag.Bool("privileged", false, "run the provider as root")
 	flag.Parse()
+
+	if *provider {
+		if err := provide(*privileged); err != nil {
+			fmt.Fprintf(os.Stderr, "tofa-agent: %s\n", err)
+			os.Exit(1)
+		}
+		return
+	}
 
 	if *guard != "" {
 		wait := agent.Guard
@@ -56,4 +70,36 @@ func elevate(root string) (*agent.Client, error) {
 		return nil, err
 	}
 	return process.Client()
+}
+
+// provide runs the provider that the input holds, in a directory next to this
+// program that is deleted at the end.
+func provide(privileged bool) error {
+	program, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	if privileged && os.Geteuid() != 0 {
+		sudo, err := exec.LookPath("sudo")
+		if err != nil {
+			return err
+		}
+		return syscall.Exec(sudo, []string{"sudo", "-n", "--", program, "--provider"}, os.Environ())
+	}
+	// The user could not delete what root leaves in a directory of root.
+	directory, err := os.MkdirTemp(filepath.Dir(program), "provider-")
+	if err != nil {
+		return err
+	}
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM)
+	go func() {
+		<-signals
+		// The provider ends with this process.
+		_ = os.RemoveAll(directory)
+		os.Exit(1)
+	}()
+	// A write that nobody reads only fails: there is still something to delete.
+	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
+	return errors.Join(agent.Provide(directory, os.Stdin, os.Stdout, os.Stderr), os.RemoveAll(directory))
 }
