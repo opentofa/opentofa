@@ -15,7 +15,7 @@ import (
 
 // broughtBy returns what came with the object that a change removes.
 func (p *Plan) broughtBy(change *Change) map[string]string {
-	if change.Action != Delete && change.Previous == nil {
+	if change.Action != Delete && change.Previous == nil || change.inPlace {
 		return nil
 	}
 	p.mutex.Lock()

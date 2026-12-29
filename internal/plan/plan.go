@@ -114,6 +114,10 @@ type Change struct {
 	// before is where the object to replace is.
 	at, before place
 	dependsOn  []string
+	// replacedBy holds what asks for another object with replace_triggered_by, and
+	// inPlace tells that it is made where the former one was.
+	replacedBy []string
+	inPlace    bool
 	// rules are those of the lifecycle of the resource.
 	rules config.Rules
 	// operation is set for an action. The causes are the changes that trigger
@@ -253,6 +257,7 @@ func New(configuration *config.Config, store *state.Store, connect Connect) (_ *
 			plan.Changes = append(plan.Changes, change)
 		}
 	}
+	diags = append(diags, plan.replaceTriggered(configuration)...)
 	removed, err := plan.removals(configuration, claimed, renamed)
 	if err != nil {
 		diags = append(diags, failure("Cannot plan the removals", err, nil))

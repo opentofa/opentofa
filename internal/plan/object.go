@@ -127,6 +127,9 @@ func (e *Engine) Value(resource *config.Resource) (cty.Value, hcl.Diagnostics) {
 	if err != nil {
 		return cty.DynamicVal, hcl.Diagnostics{failure("Cannot start a provider", err, resource.Range.Ptr())}
 	}
+	if diags := e.checkTriggers(resource); diags.HasErrors() {
+		return cty.DynamicVal, diags
+	}
 	schema := running.Resources[resource.Type]
 	if e.saved == nil || resource.Undetermined {
 		return schema.Unknown(resource.Declared), running.Validate(e.context, resource.Type, resource.Declared)
@@ -212,6 +215,7 @@ func (e *Engine) compare(schema *provider.Schema, address string, resource *conf
 			o.causes = append(o.causes, provider.PathText(path))
 		}
 	}
+	o.causes = append(o.causes, e.replacedBy(resource)...)
 	switch {
 	case len(o.causes) > 0 || o.recorded.Unfinished:
 		o.action = Replace

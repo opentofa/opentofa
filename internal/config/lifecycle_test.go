@@ -17,10 +17,15 @@ func TestLifecycleErrors(t *testing.T) {
 		line             int
 	}{
 		{"two blocks", inside("  lifecycle {}\n  lifecycle {}"), "is already declared at", 6},
-		{"another setting", inside("  lifecycle {\n    ignore_changes = all\n    create_before_destroy = true\n  }"), "prevent_destroy and destroy: tofa does not have create_before_destroy", 7},
+		{"another setting", inside("  lifecycle {\n    ignore_changes = all\n    create_before_destroy = true\n  }"), "destroy and replace_triggered_by: tofa does not have create_before_destroy", 7},
 		{"a protection that depends on a variable", inside("  lifecycle { prevent_destroy = var.names }"), "without any variable", 5},
 		{"a protection that is a list", inside("  lifecycle { prevent_destroy = [true] }"), "This is true or false", 5},
 		{"a destroy that is not constant", inside("  lifecycle { destroy = length(var.names) > 0 }"), "This is true or false", 5},
+		{"a trigger that is a variable", inside("  lifecycle { replace_triggered_by = [var.names] }"), "a list of references to resources", 5},
+		{"a trigger that is a value", inside("  lifecycle { replace_triggered_by = [length(var.names)] }"), "a list of references to resources", 5},
+		{"a trigger that is not in a list", inside("  lifecycle { replace_triggered_by = file.a }"), "list", 5},
+		{"a trigger that is not declared", inside("  lifecycle { replace_triggered_by = [file.z.mode] }"), "file.z is not declared", 5},
+		{"a trigger that is the resource", inside("  lifecycle { replace_triggered_by = [file.a] }"), "file.a -> file.a", 3},
 		{"a protection that is null", inside("  lifecycle { prevent_destroy = null }"), "This is true or false", 5},
 		{"another block", inside("  lifecycle {\n    precondition { condition = true }\n  }"), "tofa does not have precondition", 6},
 		{"quotes", inside("  lifecycle { ignore_changes = [\"content\"] }"), "without quotes", 5},

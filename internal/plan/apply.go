@@ -271,6 +271,9 @@ func (c *Change) make(key string, current *resource.Object, expected bool) (*res
 		if err := c.remove(c.before, c.Previous, expected); err != nil {
 			return nil, err
 		}
+		if c.inPlace {
+			current = nil
+		}
 	}
 	if current.Satisfies(c.Desired) {
 		return current, nil

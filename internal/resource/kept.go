@@ -29,6 +29,9 @@ func (a Argument) attributes(name string) []string {
 	return []string{name}
 }
 
+// AttributesOf returns the names of the attributes that an argument of a type gives.
+func AttributesOf(kind Type, name string) []string { return kind.Arguments()[name].attributes(name) }
+
 // Identifies tells whether an argument chooses which object of a type is
 // managed: with another value, it is another object.
 func Identifies(kind Type, name string) bool {

@@ -51,6 +51,8 @@ func (c *Change) loss() string {
 		return c.Address + " would be deleted and made again, as its creation failed"
 	case c.object != nil && c.object.action == Replace:
 		return fmt.Sprintf("%s would be deleted and made again, for the change of %s", c.Address, strings.Join(c.object.causes, ", "))
+	case c.inPlace:
+		return fmt.Sprintf("%s would be deleted and made again, for the change of %s", c.Address, strings.Join(c.replacedBy, ", "))
 	case c.Previous != nil:
 		return fmt.Sprintf("%s would be deleted from %s (%s), as it is declared elsewhere", c.Address, c.Recorded.Host, printable(c.Previous.Attributes[c.kind.Key()]))
 	case c.Action == Delete:

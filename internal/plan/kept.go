@@ -159,7 +159,7 @@ func (c *Change) rest(object *resource.Object) *resource.Object {
 // rebase makes a change start from the object that is on the machine now: what is
 // ignored may have changed since the plan was made.
 func (c *Change) rebase(current *resource.Object) error {
-	if !c.keeps && c.target.matches == nil {
+	if !c.keeps && c.target.matches == nil || c.inPlace {
 		return nil
 	}
 	desired := c.target.object

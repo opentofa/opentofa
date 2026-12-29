@@ -137,7 +137,7 @@ func pathInside(ty cty.Type, from cty.Path, reference hcl.Traversal) (cty.Path, 
 }
 
 func inSet(path cty.Path) error {
-	return fmt.Errorf("%s is a set, whose elements have no name: it can only be ignored as a whole", PathText(path))
+	return fmt.Errorf("%s is a set, whose elements have no name: it can only be named as a whole", PathText(path))
 }
 
 func orObject(path cty.Path) string {

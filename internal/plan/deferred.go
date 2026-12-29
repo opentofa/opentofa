@@ -114,13 +114,18 @@ func (p *Plan) settle(change *Change, expected bool) error {
 	if now.unanswered != nil {
 		return now.unanswered
 	}
+	now.replacedBy = change.replacedBy
+	if err := now.replaceInPlace(); err != nil {
+		return err
+	}
+	if loss := now.loss(); loss != "" && t.declared.Rules.PreventDestroy {
+		return errProtected(loss)
+	}
 	switch {
 	case change.deferred.placed:
 		if !expected && !change.rest(now.Actual).Equal(change.rest(change.Actual)) {
 			return changed(t.key)
 		}
-	case now.Previous != nil && t.declared.Rules.PreventDestroy:
-		return errProtected(now.loss())
 	case now.Recorded == nil && now.Action == Update:
 		return fmt.Errorf("%s already exists, which the plan could not tell: plan again", t.key)
 	}
@@ -128,7 +133,7 @@ func (p *Plan) settle(change *Change, expected bool) error {
 	change.Action, change.Recorded, change.Former, change.Drifted, change.Applied = now.Action, now.Recorded, now.Former, now.Drifted, now.Applied
 	change.Actual, change.Previous, change.Desired, change.brought, change.foreign = now.Actual, now.Previous, now.Desired, now.brought, now.foreign
 	change.sensitive, change.rollback, change.createOnly, change.optionsChanged = now.sensitive, now.rollback, now.createOnly, now.optionsChanged
-	change.at, change.before = now.at, now.before
+	change.at, change.before, change.inPlace = now.at, now.before, now.inPlace
 	change.target, change.keeps, change.keptFrom, change.keptDrift = now.target, now.keeps, now.keptFrom, now.keptDrift
 	change.matched, change.matchedDrift, change.sameContent = now.matched, now.matchedDrift, now.sameContent
 	return nil

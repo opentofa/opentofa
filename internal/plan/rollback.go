@@ -59,7 +59,7 @@ func (c *Change) undoOf(found *resource.Object) []agent.Request {
 		return nil
 	}
 	requests := []agent.Request{c.at.restore(c.Desired.Attributes[c.kind.Key()], found, c.Desired.Options)}
-	if c.Previous != nil && c.before.host.Endpoint() == c.at.host.Endpoint() {
+	if c.Previous != nil && !c.inPlace && c.before.host.Endpoint() == c.at.host.Endpoint() {
 		requests = append(requests, c.before.restore("", c.Previous, nil))
 	}
 	return requests

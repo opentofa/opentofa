@@ -200,6 +200,7 @@ func decodeExternal(block *hcl.Block, source *Source) (*Resource, hcl.Diagnostic
 		CreateOnly: cty.False,
 		Ignored:    settings.ignored,
 		Rules:      settings.rules,
+		triggers:   settings.triggers,
 		Range:      block.DefRange,
 		repetition: times,
 		body:       remain,
@@ -314,7 +315,7 @@ func (r *resolver) addExternal(address string, block *Resource) hcl.Diagnostics 
 		declared:   block.Range,
 		repetition: block.repetition,
 		references: references,
-		links:      after,
+		links:      append(after, linksOfTriggers(block.triggers)...),
 		after:      []string{providerNode(block.Provider.Name)},
 		evaluate: func(known scope) (cty.Value, hcl.Diagnostics) {
 			return r.repeat(known, block.repetition, func(one instance, known scope) (cty.Value, hcl.Diagnostics) {
@@ -332,6 +333,7 @@ func (r *resolver) addExternal(address string, block *Resource) hcl.Diagnostics 
 					resource.Dependencies = union(resource.Dependencies, addresses)
 					resource.After = union(resource.After, addresses)
 				}
+				diags = append(diags, r.setTriggers(known, &resource)...)
 				declared, bodyDiags := known.body(block.body, spec)
 				if diags = append(diags, bodyDiags...); diags.HasErrors() {
 					return cty.DynamicVal, at(diags, block.Range)

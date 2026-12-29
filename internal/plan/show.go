@@ -87,19 +87,24 @@ func (c *Change) show(text *strings.Builder) {
 	case Create:
 		c.showDifference(text, nil, c.Desired)
 	case Update:
+		if len(c.replacedBy) > 0 {
+			fmt.Fprintf(text, "  deleted and made again if it is there, for the change of: %s\n", strings.Join(c.replacedBy, ", "))
+		}
 		if c.Recorded == nil && c.overwrites() {
 			text.WriteString("  already exists: it will be overwritten\n")
 		}
 		c.showDifference(text, c.Actual, c.Desired)
 	case Replace:
-		if c.Previous != nil {
+		if c.inPlace {
+			fmt.Fprintf(text, "  deleted and made again, for the change of: %s\n", strings.Join(c.replacedBy, ", "))
+		} else if c.Previous != nil {
 			fmt.Fprintf(text, "  %s on %s will be deleted\n", printable(c.Previous.Attributes[c.kind.Key()]), c.Recorded.Host)
 			showBrought(text, c.Previous)
 		}
 		if c.rules.Spared {
 			fmt.Fprintf(text, "  %s on %s is left as it is, as destroy = false tells\n", printable(c.Recorded.Attributes[c.kind.Key()]), c.Recorded.Host)
 		}
-		if c.Actual != nil && c.overwrites() {
+		if c.Actual != nil && !c.inPlace && c.overwrites() {
 			text.WriteString("  the new one already exists: it will be overwritten\n")
 		}
 		c.showDifference(text, c.Actual, c.Desired)

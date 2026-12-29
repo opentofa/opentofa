@@ -66,6 +66,8 @@ type Resource struct {
 	Ignored *Ignored
 	// Rules tell what may happen to its object.
 	Rules Rules
+	// ReplaceTriggers tell which other changes replace its object.
+	ReplaceTriggers []Trigger
 	// Keeps tells which parts of the object of a provider keep their value once it
 	// exists, and Secret names its attributes whose kept value is sensitive.
 	Keeps  provider.Ignored
@@ -97,6 +99,7 @@ type Resource struct {
 	createOnly hcl.Expression
 	onDelete   hcl.Expression
 	repetition repetition
+	triggers   []trigger
 	body       hcl.Body
 }
 
@@ -300,6 +303,7 @@ func decodeBlock(block *hcl.Block, schema *hcl.BodySchema, after string) (*Resou
 		OnDelete:   cty.False,
 		Ignored:    settings.ignored,
 		Rules:      settings.rules,
+		triggers:   settings.triggers,
 		Range:      block.DefRange,
 		repetition: times,
 	}

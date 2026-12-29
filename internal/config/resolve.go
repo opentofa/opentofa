@@ -291,7 +291,7 @@ func (r *resolver) addBlock(address string, block *Resource, add func(resource R
 		declared:    block.Range,
 		repetition:  block.repetition,
 		expressions: used,
-		links:       append([]link{host}, after...),
+		links:       slices.Concat([]link{host}, after, linksOfTriggers(block.triggers)),
 		evaluate: func(known scope) (cty.Value, hcl.Diagnostics) {
 			return r.repeat(known, block.repetition, func(one instance, known scope) (cty.Value, hcl.Diagnostics) {
 				resource := *block
@@ -308,6 +308,7 @@ func (r *resolver) addBlock(address string, block *Resource, add func(resource R
 				}
 				hostBlock, _ := target(host.block)
 				resource.Dependencies = union(explicit, r.dependencies(known, used), r.inherited[hostBlock], r.after)
+				diags = append(diags, r.setTriggers(known, &resource)...)
 				added := add(resource, explicit)
 				value, valueDiags := added.evaluate(known)
 				return value, append(diags, valueDiags...)
