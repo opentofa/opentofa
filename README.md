@@ -16,6 +16,7 @@ tofa init -platform=linux_arm64   # also for a machine that runs one of them
 tofa validate                     # check the configuration of a directory
 tofa test                         # run the tests of a configuration or a module
 tofa docs                         # show the documentation of a module, in Markdown
+tofa graph                        # show what waits for what, in the DOT language
 tofa plan                         # show the changes to make
 tofa apply                        # show the changes, then make them once confirmed
 tofa apply -auto-approve          # make them without asking
@@ -1505,8 +1506,8 @@ sources and other values.
 `unit.NAME.OUTPUT` is an output of another unit, which is then applied before.
 What is sensitive stays so: the variable that gets it needs `sensitive = true`.
 
-`validate`, `init`, `plan`, `apply`, `destroy` and `output` work on every unit,
-one after the other, and stop at the first failure. `destroy` goes backwards.
+`validate`, `init`, `graph`, `plan`, `apply`, `destroy` and `output` work on every
+unit, one after the other, and stop at the first failure. `destroy` goes backwards.
 `apply` shows the plan of each unit and asks for each one, unless `-auto-approve` is
 given: the plan of a unit depends on what the former ones gave. For the same
 reason, `plan` does not plan a unit whose dependencies were never applied, and
@@ -1583,6 +1584,34 @@ nothing. `apply` shows the same plan and asks before making the changes.
   [stack](#stacks) always come one after the other.
 - `apply` refuses to touch a resource that changed since the plan was shown,
   and checks each one after its change.
+
+### Graph
+
+`tofa graph` writes what depends on what, in the DOT language, which
+[Graphviz](https://graphviz.org) draws:
+
+```bash
+tofa graph | dot -Tsvg >graph.svg
+tofa graph -type=plan-destroy | dot -Tsvg >removal.svg
+```
+
+- An arrow goes from what waits to what it waits for, and what comes first is on
+  the left.
+- The hosts, the resources, the actions, the providers, the data sources, the
+  tunnels and the remote states are there, each one with its shape, and each
+  instance of a [loop](#loops) on its own. The variables, the local values and the
+  outputs are not: what uses them has an arrow to what they come from.
+- A [module](#modules) has a frame, and a node with its name that comes after all
+  of it, as what uses the module does. So does a unit of a [stack](#stacks);
+  `-unit` draws one only.
+- As `validate`, it reaches no host and needs no value for the variables, but the
+  providers must be installed. The instances that depend on a variable without value
+  are drawn as one, `[?]`.
+- `-type=plan-destroy` draws the removal of what the state has, where a resource waits for
+  those that depend on it. It reads the state, and no host.
+- The changes of a machine are also made one by one, which the graph does not show.
+- The names are shown, with the keys of the loops, and no other value. A cycle is an
+  error, which names what is in it.
 
 ### Saved plan
 
