@@ -105,8 +105,9 @@ func (s *Store) encrypt(text []byte) ([]byte, error) {
 	return encrypted.Bytes(), nil
 }
 
-func (s *Store) decrypt(path string) ([]byte, error) {
-	text, err := os.ReadFile(path)
+// decrypt reads a file of the state.
+func (s *Store) decrypt(name string) ([]byte, error) {
+	text, err := s.files.read(name)
 	if err != nil {
 		return nil, err
 	}
@@ -123,14 +124,14 @@ func (s *Store) decrypt(path string) ([]byte, error) {
 	reader, err := age.Decrypt(bytes.NewReader(text), s.keys.identities...)
 	var otherKey *age.NoIdentityMatchError
 	if errors.As(err, &otherKey) {
-		return nil, fmt.Errorf("%s was encrypted with another key than those of %s: set TOFA_KEY_FILE to the file of its key, or add its key to your file", path, s.keyFile)
+		return nil, fmt.Errorf("%s was encrypted with another key than those of %s: set TOFA_KEY_FILE to the file of its key, or add its key to your file", s.files.path(name), s.keyFile)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return nil, fmt.Errorf("%s: %w", s.files.path(name), err)
 	}
 	decrypted, err := io.ReadAll(reader)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return nil, fmt.Errorf("%s: %w", s.files.path(name), err)
 	}
 	return decrypted, nil
 }

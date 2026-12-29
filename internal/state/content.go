@@ -14,8 +14,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"os"
-	"path/filepath"
 	"time"
 )
 
@@ -40,12 +38,12 @@ func (r *Resource) Record(digest string, at time.Time) {
 func (s *Store) PutContent(content []byte) (digest string, err error) {
 	sum := sha256.Sum256(content)
 	digest = hex.EncodeToString(sum[:])
-	path, err := s.contentPath(digest)
+	name, err := s.contentName(digest)
 	if err != nil {
 		return "", err
 	}
-	if _, err := os.Stat(path); err == nil {
-		return digest, nil
+	if exists, err := s.files.exists(name); err != nil || exists {
+		return digest, err
 	}
 	var compressed bytes.Buffer
 	writer := gzip.NewWriter(&compressed)
@@ -55,43 +53,40 @@ func (s *Store) PutContent(content []byte) (digest string, err error) {
 	if err := writer.Close(); err != nil {
 		return "", err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return "", err
-	}
 	encrypted, err := s.encrypt(compressed.Bytes())
 	if err != nil {
 		return "", err
 	}
-	return digest, writeFile(path, encrypted)
+	return digest, s.files.write(name, encrypted)
 }
 
 // Content returns a saved content. The error is fs.ErrNotExist when it is
 // not kept any more.
 func (s *Store) Content(digest string) (content []byte, err error) {
-	path, err := s.contentPath(digest)
+	name, err := s.contentName(digest)
 	if err != nil {
 		return nil, err
 	}
 	s.mutex.Lock()
-	compressed, err := s.decrypt(path)
+	compressed, err := s.decrypt(name)
 	s.mutex.Unlock()
 	if errors.Is(err, fs.ErrNotExist) {
-		path = filepath.Join(s.dir, contentsName, digest)
-		compressed, err = os.ReadFile(path)
+		name = contentsName + "/" + digest
+		compressed, err = s.files.read(name)
 	}
 	if err != nil {
 		return nil, err
 	}
 	reader, err := gzip.NewReader(bytes.NewReader(compressed))
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return nil, fmt.Errorf("%s: %w", s.files.path(name), err)
 	}
 	content, err = io.ReadAll(reader)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return nil, fmt.Errorf("%s: %w", s.files.path(name), err)
 	}
 	if sum := sha256.Sum256(content); hex.EncodeToString(sum[:]) != digest {
-		return nil, fmt.Errorf("%s is damaged: its content does not match its name", path)
+		return nil, fmt.Errorf("%s is damaged: its content does not match its name", s.files.path(name))
 	}
 	return content, nil
 }
@@ -130,23 +125,20 @@ func (s *Store) Prune(state *State) error {
 	kept := map[string]bool{}
 	for _, resource := range state.Resources {
 		for _, version := range resource.Versions {
-			path, err := s.contentPath(version.SHA256)
+			name, err := s.contentName(version.SHA256)
 			if err != nil {
 				return err
 			}
-			kept[filepath.Base(path)] = true
+			kept[name] = true
 		}
 	}
-	entries, err := os.ReadDir(filepath.Join(s.dir, contentsName))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
+	names, err := s.files.list(contentsName)
 	if err != nil {
 		return err
 	}
-	for _, entry := range entries {
-		if !kept[entry.Name()] {
-			if err := os.Remove(filepath.Join(s.dir, contentsName, entry.Name())); err != nil {
+	for _, name := range names {
+		if !kept[name] {
+			if err := s.files.remove(name); err != nil {
 				return err
 			}
 		}
@@ -154,16 +146,16 @@ func (s *Store) Prune(state *State) error {
 	return nil
 }
 
-// contentPath returns the file of a content. Its name depends on a secret of
+// contentName returns the name of the file of a content. It depends on a secret of
 // the state: a digest in clear would let anyone check a guess.
-func (s *Store) contentPath(digest string) (string, error) {
+func (s *Store) contentName(digest string) (string, error) {
 	salt, err := s.contentSalt()
 	if err != nil {
 		return "", err
 	}
 	mac := hmac.New(sha256.New, salt)
 	mac.Write([]byte(digest))
-	return filepath.Join(s.dir, contentsName, hex.EncodeToString(mac.Sum(nil))), nil
+	return contentsName + "/" + hex.EncodeToString(mac.Sum(nil)), nil
 }
 
 func (s *Store) contentSalt() ([]byte, error) {

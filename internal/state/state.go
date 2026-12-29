@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/opentofa/opentofa/internal/agent"
@@ -143,7 +142,9 @@ type Store struct {
 	// KeyCreated tells that there was no key and that one was made.
 	KeyCreated bool
 
+	// dir is the directory of the state on this computer.
 	dir     string
+	files   files
 	keyFile string
 	// mutex protects the keys: several contents are read at the same time.
 	mutex sync.Mutex
@@ -157,36 +158,21 @@ type Store struct {
 // created before the first lock. The key file is created when something is
 // saved for the first time.
 func NewStore(configuration, keyFile string) *Store {
-	return &Store{dir: filepath.Join(configuration, Directory), keyFile: keyFile}
+	dir := filepath.Join(configuration, Directory)
+	return &Store{dir: dir, files: localFiles(dir), keyFile: keyFile}
 }
 
-// Lock keeps other processes from changing the state until the returned
-// function is called or the process ends.
-func (s *Store) Lock() (unlock func() error, err error) {
-	if err := os.MkdirAll(s.dir, 0o700); err != nil {
-		return nil, err
-	}
-	file, err := os.OpenFile(filepath.Join(s.dir, lockName), os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		return nil, err
-	}
-	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		_ = file.Close()
-		if errors.Is(err, syscall.EWOULDBLOCK) {
-			return nil, ErrLocked
-		}
-		return nil, err
-	}
-	return file.Close, nil
-}
+// Lock keeps other commands from changing the state until the returned function
+// is called.
+func (s *Store) Lock() (unlock func() error, err error) { return s.files.lock() }
 
 // Read returns the state, empty when nothing was applied yet.
 func (s *Store) Read() (*State, error) {
-	path := filepath.Join(s.dir, fileName)
-	text, err := s.decrypt(path)
+	name := fileName
+	text, err := s.decrypt(name)
 	if errors.Is(err, fs.ErrNotExist) {
-		path = filepath.Join(s.dir, clearName)
-		text, err = os.ReadFile(path)
+		name = clearName
+		text, err = s.files.read(name)
 		s.clear = err == nil
 	}
 	if errors.Is(err, fs.ErrNotExist) {
@@ -197,10 +183,10 @@ func (s *Store) Read() (*State, error) {
 	}
 	state := &State{}
 	if err := json.Unmarshal(text, state); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return nil, fmt.Errorf("%s: %w", s.files.path(name), err)
 	}
 	if state.Format != format {
-		return nil, fmt.Errorf("%s has the format %d and this version reads the format %d", path, state.Format, format)
+		return nil, fmt.Errorf("%s has the format %d and this version reads the format %d", s.files.path(name), state.Format, format)
 	}
 	if state.Resources == nil {
 		state.Resources = map[string]*Resource{}
@@ -231,10 +217,10 @@ func (s *Store) Write(state *State) error {
 	if err != nil {
 		return err
 	}
-	if err := writeFile(filepath.Join(s.dir, fileName), encrypted); err != nil {
+	if err := s.files.write(fileName, encrypted); err != nil {
 		return err
 	}
-	if err := os.Remove(filepath.Join(s.dir, clearName)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := s.files.remove(clearName); err != nil {
 		return err
 	}
 	s.clear = false
