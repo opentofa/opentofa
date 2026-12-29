@@ -280,6 +280,14 @@ func TestActionAfterAnObject(t *testing.T) {
 	o.content("id of a\nid of a\nid of a\n")
 }
 
+func TestActionAfterTheRemovalOfAnObject(t *testing.T) {
+	o := newObjects(t)
+	o.apply(o.expect([]string{"test_thing.a: create", "action.command.note: run"}, thing("a", `name = "a"`),
+		"action \"command\" \"note\" {\n  host = host.me\n  command = \"echo '${test_thing.a.id}' >> "+o.path("s")+"\"\n  on_delete = true\n  triggered_by = [test_thing.a]\n}"))
+	o.apply(o.expect([]string{"test_thing.a: delete", "action.command.note: run"}))
+	o.content("id of a\nid of a\n")
+}
+
 func TestDestroyObjects(t *testing.T) {
 	o := newObjects(t)
 	blocks := []string{thing("a", `name = "a"`), thing("b", `name = "${test_thing.a.id}"`), o.secret("test_thing.b.id")}

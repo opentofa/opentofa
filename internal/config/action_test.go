@@ -49,6 +49,22 @@ func TestActions(t *testing.T) {
 	}
 }
 
+func TestActionAfterARemoval(t *testing.T) {
+	for value, want := range map[string]string{"true": "", "[]": "bool required"} {
+		dir := t.TempDir()
+		text := "host \"a\" { address = \"a\" }\naction \"command\" \"x\" {\n  host = host.a\n  on_delete = " + value + "\n}\n"
+		if err := os.WriteFile(filepath.Join(dir, "main.hcl"), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		config, diags := Load(dir, nil, nil)
+		if want != "" {
+			wantError(t, diags, want, 0)
+		} else if diags.HasErrors() || !config.Actions["action.command.x"].OnDelete.True() {
+			t.Errorf("got %v, want an action also done after a removal", diags)
+		}
+	}
+}
+
 func TestDependenciesOnActions(t *testing.T) {
 	const text = `host "a" { address = "a" }
 resource "file" "b" { host = host.a }
