@@ -747,7 +747,7 @@ overwrites a file that the plan could not see. A `count` or a `for_each`
 cannot depend on such a value.
 
 An attribute that the provider says is sensitive is never shown, nor are the
-files and the outputs that use it. The state has it, encrypted.
+files and the outputs that use it. The state has it, encrypted by default.
 
 The objects are read again by each plan, which shows what changed outside of
 `tofa`:
@@ -1162,7 +1162,8 @@ host "web1" {
 ```
 
 `source` is the directory of the other configuration, which tells where its
-state is. Without this directory, a [`state` block](#state-in-a-bucket) tells it:
+state is and whether it is [encrypted](#state-in-clear). Without this directory, a
+[`state` block](#state-in-a-bucket) tells it:
 
 ```hcl
 remote_state "network" {
@@ -1174,7 +1175,8 @@ remote_state "network" {
 }
 ```
 
-The other state is only read, without its lock, and needs the same key. An
+The other state is only read, without its lock, and needs the same key when it is
+encrypted. Such a block has `encrypted = false` when the other state is in clear. An
 output that is sensitive there is sensitive here. `validate` and `test` do not
 read it: its outputs are unknown to them, as a variable without a value, so a
 test cannot check what depends on them.
@@ -1219,6 +1221,7 @@ sources and other values.
 | `unit "NAME"` | `source`, the directory of a configuration, which starts with `./` or `../`; `inputs`, the values of its variables; `depends_on`, a list of units |
 | `locals` | values for the inputs, which can use functions and other locals |
 | `state "s3"` | as [in a configuration](#state-in-a-bucket): the state of a unit is at `PATH/NAME` |
+| `state "local"` | whether the states on this computer are [encrypted](#state-in-clear) |
 
 `unit.NAME.OUTPUT` is an output of another unit, which is then applied before.
 What is sensitive stays so: the variable that gets it needs `sensitive = true`.
@@ -1239,8 +1242,8 @@ tofa -chdir=live/prod show -json -unit=web
 ```
 
 A stack takes no `-var`; the variables of the environment, `TOFA_VAR_NAME`, go to
-the units that do not get a value for them. Without a `state` block, the states are
-in `.tofa/units`, next to the stack. The configuration of a unit has no `state`
+the units that do not get a value for them. Without a `state "s3"` block, the states
+are in `.tofa/units`, next to the stack. `encrypted = false` is for all the units. The configuration of a unit has no `state`
 block. Two stacks must not have the same bucket and path: they would share their
 states.
 
@@ -1316,7 +1319,12 @@ asks nothing. It takes no `-var`.
   which changes differ.
 
 The file is encrypted with the key of the state, which is needed to show it and to
-apply it. Run `apply` in the directory where `plan` was run, or in the same
+apply it. When the configuration keeps its [state in clear](#state-in-clear), the
+file is in clear too, with the values of the sensitive variables, and `plan` tells it:
+delete it once it is applied. As anyone can write such a file, `apply` and `init`
+refuse it unless the configuration in its directory still has `encrypted = false`.
+
+Run `apply` in the directory where `plan` was run, or in the same
 one on another computer. A directory without any configuration is refused, and a state that is
 on the first computer is not on the other one. If the
 providers are not installed there, `tofa init -plan=web.plan` installs those of the
@@ -1331,7 +1339,7 @@ during an `apply`. It holds the address of the hosts, the attributes of the
 resources and the SHA-256 sums of their contents. The last ten contents applied
 for each resource are saved beside it. `tofa show -json` shows it.
 
-All of it is encrypted with [age](https://age-encryption.org/). The key is in
+By default, all of it is encrypted with [age](https://age-encryption.org/). The key is in
 `tofa/key.txt` in the configuration directory of the user
 (`~/.config` on Linux), or in the file named by `TOFA_KEY_FILE`. The
 first `apply` creates it. **Keep a copy of the key: without it, the state cannot
@@ -1339,6 +1347,45 @@ be read.** The file has the format of `age-keygen`. When it holds several keys,
 each one can read the state.
 
 A state that an older version saved in clear is encrypted by the next `apply`.
+
+### State in clear
+
+`encrypted = false` keeps the state in clear, on this computer:
+
+```hcl
+state "local" {
+  encrypted = false
+}
+```
+
+or in a bucket, as another argument of its [`state "s3"` block](#state-in-a-bucket).
+It is a constant: neither a variable, an option nor the environment changes it.
+
+No key is needed nor created. The state is `state.json`, indented, and each content
+is in `contents/`, as it is, under its SHA-256 sum. The lock of a bucket, what waits
+in `.tofa/unsent/` and the [saved plans](#saved-plan) are in clear too.
+
+**The state holds secrets**: the sensitive values, the contents of the files and what
+the providers keep. `tofa` still hides them on the screen, and only the owner of the
+files can read them, but:
+
+- do not commit `.tofa/`: put it in `.gitignore`;
+- whoever can read the bucket reads the secrets, and whoever can write in it can
+  change the state without being noticed, which decides what the next `apply` changes
+  or deletes. With encryption, `tofa` refuses a state that was changed without the key.
+
+**Changing it.** Add or remove `encrypted = false`: `plan` tells that the form of the
+state will change, and the next `apply` changes it, with all the contents, even when
+there is nothing else to do. It asks before it writes in clear what was encrypted.
+An encrypted state needs its key for this, and no longer after. `state rm` and
+`import` change the form too, and tell it; `tofa init -migrate-state` does it at once. The former
+files are deleted once the new ones are there, but the copies that exist elsewhere,
+such as the versions that a bucket keeps, stay as they were: once the state is
+encrypted, change the secrets that were in clear.
+
+A configuration without `encrypted = false` refuses a state in clear that it finds in
+a bucket, unless this computer left it there: someone could have put it in place of the
+encrypted one. If it is yours, `tofa init -migrate-state` encrypts it.
 
 ### State in a bucket
 
@@ -1361,10 +1408,10 @@ or the profile `AWS_PROFILE` of `~/.aws/config` and `~/.aws/credentials`. They
 need the rights to list the bucket, and to read, write and delete the objects
 of the path.
 
-The state, the contents and the lock are encrypted on the computer, with the
-same key as a local state, which every computer needs. The bucket sees neither
-their content nor their sums, only the number, the sizes and the dates of the
-objects.
+Unless the block has [`encrypted = false`](#state-in-clear), the state, the
+contents and the lock are encrypted on the computer, with the same key as a local
+state, which every computer needs. The bucket sees neither their content nor their
+sums, only the number, the sizes and the dates of the objects.
 
 **The lock.** `apply`, `destroy`, `run` and `state rm` lock the state. Another
 command is told who holds the lock and since when. A command that is
@@ -1378,7 +1425,7 @@ refuses a server that ignores them. It cannot see a server made of several
 nodes that only checks them on each node: ask its documentation.
 
 **A lost network.** A change whose state cannot be sent stops the command. The
-state is kept, encrypted, in `.tofa/unsent/`, and the bucket stays locked.
+state is kept, encrypted as in the bucket, in `.tofa/unsent/`, and the bucket stays locked.
 `tofa push` sends it once the bucket answers, unless another command changed the
 state in the meantime. The other commands refuse to work before that.
 
