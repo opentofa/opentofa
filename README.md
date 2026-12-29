@@ -520,6 +520,19 @@ output "messages" {
   `module.motd["web1"].file.motd`. A resource that moves into a module, or out of
   one, keeps what it manages: only the state changes.
 
+`examples/modules/nginx/` is a complete one: it installs nginx on a machine of
+the Debian or Red Hat family, serves a page and reloads the server when the
+site changes. `lab/config/` uses it.
+
+| Variable | Meaning |
+| --- | --- |
+| `host` | machine to serve the site from |
+| `page` | page of the site, in HTML |
+| `name` | name of the site, unique on the machine, `"site"` by default |
+| `port` | port to listen on, `8080` by default |
+
+Its output `url` is the address of the site.
+
 ## Actions
 
 An action is an operation, not a state: it is done once the resources of its
