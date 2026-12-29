@@ -26,6 +26,8 @@ const (
 	Delete Operation = "delete"
 	// Prune removes what came with deleted objects and that nothing needs.
 	Prune Operation = "prune"
+	// Survey describes what an object has on the machine, without changing it.
+	Survey Operation = "survey"
 	// Run does an action, whose arguments are the attributes of the object.
 	Run Operation = "run"
 	// Protect starts a guard, which undoes the next changes unless they are
@@ -61,7 +63,8 @@ type Request struct {
 // Response is the result of a request.
 type Response struct {
 	// Object is the object that was read, nil when it is absent. After a write
-	// or a prune, it only tells what came with the object or what is left.
+	// or a prune, it only tells what came with the object or what is left. The
+	// content of the one of a survey is read by ReadSurvey.
 	Object *resource.Object `json:"object,omitempty"`
 	Error  string           `json:"error,omitempty"`
 	// Unanswered is the reason why the machine cannot tell whether the object
@@ -111,6 +114,8 @@ func Execute(root string, request Request) (*resource.Object, error) {
 			return nil, custom.DeleteWith(root, request.Key, request.Options)
 		}
 		return nil, kind.Delete(root, request.Key)
+	case Survey:
+		return survey(root, kind, request)
 	case Prune:
 		if !brings {
 			return nil, fmt.Errorf("nothing comes with a %s", request.Type)
@@ -139,6 +144,36 @@ func writeAndCompare(root string, kind resource.Bringer, object *resource.Object
 		return there || name == object.Attributes[kind.Key()]
 	})
 	return &resource.Object{Brought: brought}, nil
+}
+
+// surveyor is a type that can tell what an object has on a machine.
+type surveyor interface {
+	Survey(root, key string) (*resource.Survey, error)
+}
+
+func survey(root string, kind resource.Type, request Request) (*resource.Object, error) {
+	from, ok := kind.(surveyor)
+	if !ok {
+		return nil, fmt.Errorf("a %s has nothing else on a machine", request.Type)
+	}
+	found, err := from.Survey(root, request.Key)
+	if err != nil || found == nil {
+		return nil, err
+	}
+	content, err := json.Marshal(found)
+	return &resource.Object{Content: content}, err
+}
+
+// ReadSurvey returns the survey that an object holds, nil without an object.
+func ReadSurvey(object *resource.Object) (*resource.Survey, error) {
+	if object == nil {
+		return nil, nil
+	}
+	found := &resource.Survey{}
+	if err := json.Unmarshal(object.Content, found); err != nil {
+		return nil, fmt.Errorf("the agent gave an unexpected survey: %w", err)
+	}
+	return found, nil
 }
 
 func run(root string, request Request) error {
