@@ -5,6 +5,7 @@ package cli
 
 import (
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -83,6 +84,28 @@ func TestTunnelFailure(t *testing.T) {
 	_, stderr := run(t, ExitError, "", "-chdir="+dir, "apply", "-auto-approve")
 	wantContains(t, stderr, "Failure of tunnel.api: the SSH server of closed refuses a tunnel to ")
 	ssh.WantNothingLeft(t, 1)
+}
+
+func TestImportThroughATunnel(t *testing.T) {
+	ssh := transporttest.Install(t)
+	dir, _ := tunnelled(t, "web")
+	run(t, ExitOK, "", "-chdir="+dir, "apply", "-auto-approve")
+	// The object stays, and the state forgets it.
+	if err := os.RemoveAll(filepath.Join(dir, ".tofa")); err != nil {
+		t.Fatal(err)
+	}
+	stdout, _ := run(t, ExitOK, "", "-chdir="+dir, "import", "test_thing.a", "a", "-ssh-config", "/lab")
+	wantContains(t, stdout, "test_thing.a: imported")
+	ssh.WantNothingLeft(t, 2)
+	if !slices.ContainsFunc(slices.Collect(maps.Values(ssh.Started(t))), func(arguments []string) bool { return slices.Contains(arguments, "/lab") }) {
+		t.Error("the import did not give its configuration to ssh")
+	}
+
+	dir, _ = tunnelled(t, transporttest.Closed)
+	_, stderr := run(t, ExitError, "", "-chdir="+dir, "import", "test_thing.a", "a")
+	wantContains(t, stderr, "Failure of tunnel.api")
+	wantContains(t, stderr, "the SSH server of closed refuses a tunnel to ")
+	ssh.WantNothingLeft(t, 3)
 }
 
 // TestTunnelReachesNothing checks and tests a configuration whose tunnel goes
