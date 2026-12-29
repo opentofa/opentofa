@@ -12,11 +12,13 @@ import (
 	"time"
 
 	"github.com/opentofa/opentofa/internal/agent"
+	"github.com/opentofa/opentofa/internal/provider/providertest"
 	"github.com/opentofa/opentofa/internal/transport"
 )
 
 // TestMain is also the guard that the tests start: it is this same program.
 func TestMain(m *testing.M) {
+	providertest.Serve()
 	if len(os.Args) == 3 && os.Args[1] == "--guard" {
 		if err := agent.Guard(os.Args[2]); err != nil {
 			os.Exit(1)
