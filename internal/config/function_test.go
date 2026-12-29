@@ -22,6 +22,7 @@ func TestFunctions(t *testing.T) {
 		{"template in a template", "templatefile(\"nested.tpl\", {})", "", "templatefile"},
 		{"sets", "join(\",\", toset([\"b\", \"a\", \"b\"]))", "a,b", ""},
 		{"maps", "join(\",\", keys(merge({ b = 1 }, { a = 2 })))", "a,b", ""},
+		{"part of a text", "tostring(strcontains(\"abc\", \"bc\"))", "true", ""},
 		{"for", "join(\",\", [for name in [\"a\", \"b\"] : upper(name)])", "A,B", ""},
 		{"unknown", "nope()", "", "no function named"},
 	}
