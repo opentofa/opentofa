@@ -11,12 +11,8 @@ import (
 )
 
 func TestNftables(t *testing.T) {
-	rules, loaded, units := nftablesRules, nftablesLoaded, systemdUnits
-	t.Cleanup(func() { nftablesRules, nftablesLoaded, systemdUnits = rules, loaded, units })
-	work := t.TempDir()
-	nftablesRules, nftablesLoaded, systemdUnits = filepath.Join(work, "rules"), filepath.Join(work, "loaded"), t.TempDir()
 	// The fake nft keeps the table in $FAKE/table and shows it in capitals.
-	dir := fakeCommands(t, map[string]string{
+	dir, copies := FakeNftables(t, map[string]string{
 		"nft": `case "$*" in
 "--stateless list table inet demo") [ -f "$FAKE/table" ] || { echo "Error: No such file or directory" >&2; exit 1; }; grep -q dynamic "$FAKE/table" && cat "$FAKE/table" "$FAKE/elements" || tr a-z A-Z <"$FAKE/table" ;;
 "--stateless --terse list table inet demo") cat "$FAKE/table" ;;
@@ -81,7 +77,7 @@ esac
 	if got := read(); got != nil {
 		t.Errorf("got %+v, want no table", got)
 	}
-	if left, err := filepath.Glob(filepath.Join(work, "*", "*")); err != nil || len(left) > 0 {
+	if left, err := filepath.Glob(filepath.Join(copies, "..", "*", "*")); err != nil || len(left) > 0 {
 		t.Errorf("got %v (%v), want no file", left, err)
 	}
 	if left, err := os.ReadDir(systemdUnits); err != nil || len(left) > 0 {
