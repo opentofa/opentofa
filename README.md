@@ -705,6 +705,33 @@ and one that is added by hand is shown. `ignore_changes = [rules]` would hide bo
 - The next `apply` records what is on the machine in the state, with the expressions: they
   are also used to remove the object once it is no longer declared.
 
+### Protected objects
+
+`prevent_destroy` refuses a plan that would delete the object, with the meaning that it
+has in Terraform and OpenTofu:
+
+```hcl
+resource "directory" "data" {
+  host = host.web1
+  path = "/srv/data"
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+```
+
+- `plan`, `apply` and `destroy` stop there, before any change: when the object would be
+  replaced, when `count` or `for_each` no longer has it, or when its module is no
+  longer called as many times.
+- A resource of a machine is only deleted and made again when it moves: when its host, or the argument
+  that tells which object it is, such as the `path` of a file, changes. A change in place is no
+  removal, even if it writes another content.
+- **Without its block, the object is no longer protected**: the setting is read in the
+  configuration, not in the state. Removing the whole resource from the files deletes
+  the object, as in Terraform.
+- `tofa state rm` still works, and leaves the object as it is.
+- It is `true` or `false`, without any variable.
+
 `lifecycle` has no other setting.
 
 ## Existing machines
