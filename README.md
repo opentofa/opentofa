@@ -69,6 +69,7 @@ resource "file" "motd" {
 | `action "TYPE" "NAME"` | `host`, optionally `triggered_by`, `privileged` and `rollback`, and the arguments of the type | |
 | `output "NAME"` | `value`, optionally `description` and `sensitive` | |
 | `module "NAME"` | `source`, optionally `depends_on`, and the variables of the module | `module.NAME` |
+| `remote_state "NAME"` | `source` or a `state` block: see [Outputs of another configuration](#outputs-of-another-configuration) | `remote_state.NAME` |
 | `state "s3"` | `bucket`, `path`, `region`, optionally `endpoint`: see [State in a bucket](#state-in-a-bucket) | |
 
 `-var` gives a variable a value that replaces its default, for `validate`,
@@ -865,6 +866,39 @@ An output that uses a sensitive value needs `sensitive = true`: `plan`,
 tofa output -raw database    # only the value, without quotes
 tofa output -json            # all the outputs, for another program
 ```
+
+### Outputs of another configuration
+
+A `remote_state` block reads the outputs that the last `apply` of another
+configuration saved:
+
+```hcl
+remote_state "network" {
+  source = "../network"
+}
+
+host "web1" {
+  address = remote_state.network.web_address
+}
+```
+
+`source` is the directory of the other configuration, which tells where its
+state is. Without this directory, a [`state` block](#state-in-a-bucket) tells it:
+
+```hcl
+remote_state "network" {
+  state "s3" {
+    bucket = "my-states"
+    path   = "network/prod"
+    region = "eu-west-3"
+  }
+}
+```
+
+The other state is only read, without its lock, and needs the same key. An
+output that is sensitive there is sensitive here. `validate` and `test` do not
+read it: its outputs are unknown to them, as a variable without a value, so a
+test cannot check what depends on them.
 
 ## Hosts
 
