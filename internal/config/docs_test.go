@@ -81,6 +81,7 @@ func TestDocsOfDeclarations(t *testing.T) {
 		"a.hcl": `
 providers {
   random = { source = "./missing" }
+  tls    = { source = "hashicorp/tls", version = "~> 4.0" }
 }
 module "inner" { source = "../missing" }
 resource "random_id" "a" { byte_length = 2 }
@@ -110,8 +111,8 @@ action "command" "c" {
 			{Address: "action.command.c[INDEX]"},
 		},
 		Resources: []string{"file", "random_id"},
-		Providers: []SourceDocs{{"random", "./missing"}},
-		Modules:   []SourceDocs{{"inner", "../missing"}},
+		Providers: []SourceDocs{{Name: "random", Source: "./missing"}, {"tls", "hashicorp/tls", "~> 4.0"}},
+		Modules:   []SourceDocs{{Name: "inner", Source: "../missing"}},
 	}
 	if !reflect.DeepEqual(docs, want) {
 		t.Errorf("got %+v, want %+v", docs, want)

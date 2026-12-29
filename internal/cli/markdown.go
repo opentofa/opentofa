@@ -93,7 +93,11 @@ func markdown(docs *config.Docs) string {
 	sources := func(title string, list []config.SourceDocs) {
 		var body string
 		for _, one := range list {
-			body += "- " + code(one.Name) + ", from " + code(one.Source) + "\n"
+			body += "- " + code(one.Name) + ", from " + code(one.Source)
+			if one.Version != "" {
+				body += ", version " + code(one.Version)
+			}
+			body += "\n"
 		}
 		if body != "" {
 			section(title, body)

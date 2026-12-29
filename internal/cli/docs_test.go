@@ -18,6 +18,7 @@ func TestDocs(t *testing.T) {
 
 providers {
   random = { source = "./missing" }
+  tls    = { source = "hashicorp/tls", version = "~> 4.0" }
 }
 module "inner" { source = "../missing" }
 
@@ -97,6 +98,7 @@ A wrong value is refused, with one of these messages:
 ## Providers
 
 - ` + "`random`, from `./missing`" + `
+- ` + "`tls`, from `hashicorp/tls`, version `~> 4.0`" + `
 
 ## Modules it calls
 

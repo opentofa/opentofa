@@ -61,8 +61,9 @@ type ActionDocs struct {
 	Triggers []string
 }
 
-// SourceDocs names something and tells where it comes from.
-type SourceDocs struct{ Name, Source string }
+// SourceDocs names something and tells where it comes from. The version, only
+// for a published provider, tells which ones fit.
+type SourceDocs struct{ Name, Source, Version string }
 
 // ReadDocs reads what a directory tells to those who use it, usually a module.
 // It resolves no reference: the variables need no value, no provider is
@@ -91,11 +92,11 @@ func ReadDocs(dir string) (*Docs, hcl.Diagnostics) {
 			case "resource":
 				types[block.Labels[0]] = true
 			case "module":
-				docs.Modules = append(docs.Modules, SourceDocs{block.Labels[0], config.Modules[block.Labels[0]].Source})
+				docs.Modules = append(docs.Modules, SourceDocs{Name: block.Labels[0], Source: config.Modules[block.Labels[0]].Source})
 			case "providers":
 				for _, attribute := range inOrder(block.Body.Attributes) {
 					source, _ := readSource(attribute.Expr)
-					docs.Providers = append(docs.Providers, SourceDocs{attribute.Name, source.written})
+					docs.Providers = append(docs.Providers, SourceDocs{attribute.Name, source.written, source.Constraint.String()})
 				}
 			}
 		}
