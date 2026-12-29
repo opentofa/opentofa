@@ -30,7 +30,7 @@ tofa -help                  # show the commands and the options
 ## Configuration
 
 A configuration is made of the `.hcl` files of a directory. Hidden files and
-subdirectories are ignored, and the names of the files do not matter.
+subdirectories are ignored, unless a [module](#modules) names them, and the names of the files do not matter.
 
 ```hcl
 variable "domain" {
@@ -62,6 +62,7 @@ resource "file" "motd" {
 | `resource "TYPE" "NAME"` | `host`, optionally `depends_on`, `privileged` and `rollback`, and the arguments of the type | `TYPE.NAME` |
 | `action "TYPE" "NAME"` | `host`, optionally `triggered_by`, `privileged` and `rollback`, and the arguments of the type | |
 | `output "NAME"` | `value`, optionally `description` and `sensitive` | |
+| `module "NAME"` | `source`, optionally `depends_on`, and the variables of the module | `module.NAME` |
 
 `-var` gives a variable a value that replaces its default, for `validate`,
 `plan`, `apply` and `destroy`; it can be repeated.
@@ -72,7 +73,7 @@ is, and the values of the other types as in HCL: `-var 'ports=[80, 443]'`.
 
 An expression can call these functions: `concat`, `contains`, `file` (the
 content of a text file, whose path starts from the directory of the
-configuration), `format`, `join`, `jsonencode`, `keys`, `length`, `lookup`,
+configuration, or of the module that calls it), `format`, `join`, `jsonencode`, `keys`, `length`, `lookup`,
 `lower`, `merge`, `range`, `replace`, `split`, `templatefile`, `tolist`, `tomap`, `tonumber`,
 `toset`, `tostring`, `trimspace`, `upper` and `values`.
 
@@ -97,7 +98,7 @@ command line is wrong.
 
 ### Loops
 
-`for_each` declares a `host`, a `resource` or an `action` once for each element
+`for_each` declares a `host`, a `resource`, an `action` or a `module` once for each element
 of a map or of a set of strings, and `count` a number of times:
 
 ```hcl
@@ -465,6 +466,59 @@ resource "service" "nginx" {
   depends_on = [package.nginx]
 }
 ```
+
+## Modules
+
+A module is a directory of configuration that others call, with their own
+values. This one, in `modules/motd/`, writes a welcome message:
+
+```hcl
+variable "host" { type = host }
+
+variable "text" {
+  type    = string
+  default = "Welcome"
+}
+
+resource "file" "motd" {
+  host    = var.host
+  path    = "/etc/motd"
+  content = "${var.text}\n"
+}
+
+output "path" { value = file.motd.path }
+```
+
+A `module` block calls it:
+
+```hcl
+module "motd" {
+  for_each = host.web
+  source   = "./modules/motd"
+  host     = host.web[each.key]
+  text     = "This is ${each.key}"
+}
+
+output "messages" {
+  value = [for motd in module.motd : motd.path]
+}
+```
+
+- `source` is the path of the directory from the one of the file. It starts
+  with `./` or `../`, and cannot use a variable.
+- The other arguments are the variables of the module. Those without a default
+  are required, and `null` stands for the default.
+- A module declares no `host`: it gets its machines through variables whose type
+  is `host`. The caller gives a reference, such as `host.web1`, and the module
+  uses `var.host` as the host of its resources, or reads `var.host.address`.
+- A module only sees its own declarations, and its caller only sees its
+  outputs, such as `module.motd["web1"].path`. What uses an output, or has the
+  module in its `depends_on` or `triggered_by`, comes after all the resources of
+  the module.
+- A module can call other ones, but not itself.
+- Its resources and actions have its name in their address, such as
+  `module.motd["web1"].file.motd`. A resource that moves into a module, or out of
+  one, keeps what it manages: only the state changes.
 
 ## Actions
 
