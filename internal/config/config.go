@@ -59,8 +59,9 @@ func Load(dir string, inputs map[string]string, engine Engine) (*Config, hcl.Dia
 	return evaluate(newReader(), dir, inputs, engine)
 }
 
-func evaluate(files *reader, dir string, inputs map[string]string, engine Engine) (*Config, hcl.Diagnostics) {
-	config, diags := read(files, dir)
+func evaluate(files *reader, dir string, inputs map[string]string, engine Engine) (config *Config, diags hcl.Diagnostics) {
+	config, diags = read(files, dir)
+	defer func() { diags = config.withoutSecrets(diags) }()
 	config.inputs, config.Engine = inputs, engine
 	if diags.HasErrors() {
 		return config, diags
@@ -85,8 +86,9 @@ func evaluate(files *reader, dir string, inputs map[string]string, engine Engine
 
 // read reads the blocks of the files of a directory. Their references are not
 // resolved. The parser holds the files that were already read.
-func read(parser *reader, dir string) (*Config, hcl.Diagnostics) {
-	config := &Config{
+func read(parser *reader, dir string) (config *Config, diags hcl.Diagnostics) {
+	defer func() { diags = config.withoutSecrets(diags) }()
+	config = &Config{
 		dir:       dir,
 		parser:    parser,
 		Files:     parser.Files(),

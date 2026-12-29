@@ -4,7 +4,6 @@
 package config
 
 import (
-	"fmt"
 	"maps"
 	"path/filepath"
 	"regexp"
@@ -73,7 +72,7 @@ func ReadDocs(dir string) (*Docs, hcl.Diagnostics) {
 	config, diags := read(newReader(), dir)
 	docs := &Docs{Files: config.Files, HasHosts: len(config.Hosts) > 0}
 	if diags.HasErrors() {
-		return docs, docs.withoutSecrets(diags)
+		return docs, diags
 	}
 	types := map[string]bool{}
 	for _, path := range slices.Sorted(maps.Keys(config.Files)) {
@@ -123,29 +122,6 @@ func inOrder(attributes hclsyntax.Attributes) []*hclsyntax.Attribute {
 	return slices.SortedFunc(maps.Values(attributes), func(a, b *hclsyntax.Attribute) int {
 		return a.SrcRange.Start.Byte - b.SrcRange.Start.Byte
 	})
-}
-
-// withoutSecrets removes the source of the diagnostics on the sensitive
-// variables, which may show their default. Their position goes to the text.
-func (d *Docs) withoutSecrets(diags hcl.Diagnostics) hcl.Diagnostics {
-	for _, diagnostic := range diags {
-		if diagnostic.Subject == nil || d.Files[diagnostic.Subject.Filename] == nil {
-			continue
-		}
-		for _, block := range blocksOf(d.Files[diagnostic.Subject.Filename]) {
-			attribute, ok := block.Body.Attributes["sensitive"]
-			if block.Type != "variable" || !ok || !block.Range().Overlaps(*diagnostic.Subject) {
-				continue
-			}
-			if value, valueDiags := attribute.Expr.Value(nil); !valueDiags.HasErrors() && value.RawEquals(cty.False) {
-				continue
-			}
-			diagnostic.Detail = fmt.Sprintf("At %s, in a sensitive variable: %s", diagnostic.Subject, diagnostic.Detail)
-			diagnostic.Subject, diagnostic.Context = nil, nil
-			break
-		}
-	}
-	return diags
 }
 
 func describeVariable(variable *Variable, block *hclsyntax.Block, source []byte) VariableDocs {

@@ -6,6 +6,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/zclconf/go-cty/cty"
@@ -132,5 +133,24 @@ func TestInputsFromEnvironment(t *testing.T) {
 	}
 	if got := config.Locals["all"].Value.AsString(); got != "option environment" {
 		t.Errorf("got %q, want the option before the environment", got)
+	}
+}
+
+// TestErrorsHideSensitiveDefaults checks that no error can show the line of a
+// default that is sensitive.
+func TestErrorsHideSensitiveDefaults(t *testing.T) {
+	for name, text := range map[string]string{
+		"type":       "variable \"a\" {\n  type = number\n  sensitive = true\n  default = \"hunter2\"\n}\n",
+		"validation": "variable \"a\" {\n  sensitive = true\n  validation {\n    condition = \"hunter2\"\n    error_message = \"no\"\n  }\n  default = 1\n}\n",
+	} {
+		_, diags := load(t, map[string]string{"main.hcl": text})
+		if !diags.HasErrors() {
+			t.Errorf("%s: got no error", name)
+		}
+		for _, diagnostic := range diags {
+			if diagnostic.Subject != nil || diagnostic.Context != nil || !strings.Contains(diagnostic.Detail, "main.hcl:") {
+				t.Errorf("%s: got %v at %v, want the position in the text only", name, diagnostic, diagnostic.Subject)
+			}
+		}
 	}
 }

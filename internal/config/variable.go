@@ -4,6 +4,7 @@
 package config
 
 import (
+	"fmt"
 	"maps"
 	"os"
 	"slices"
@@ -229,4 +230,50 @@ func convertTo(value cty.Value, ty cty.Type, expr hcl.Expression) (cty.Value, hc
 		}}
 	}
 	return converted, nil
+}
+
+// withoutSecrets removes the source of the diagnostics that would show the
+// default of a sensitive variable. Their position goes to the text.
+func (c *Config) withoutSecrets(diags hcl.Diagnostics) hcl.Diagnostics {
+	for _, diagnostic := range diags {
+		if diagnostic.Subject == nil || c.Files[diagnostic.Subject.Filename] == nil {
+			continue
+		}
+		for _, block := range blocksOf(c.Files[diagnostic.Subject.Filename]) {
+			attribute, ok := block.Body.Attributes["sensitive"]
+			if block.Type != "variable" || !ok || !showsValue(diagnostic, block) {
+				continue
+			}
+			if value, valueDiags := attribute.Expr.Value(nil); !valueDiags.HasErrors() && value.RawEquals(cty.False) {
+				continue
+			}
+			diagnostic.Detail = fmt.Sprintf("At %s, in a sensitive variable: %s", diagnostic.Subject, diagnostic.Detail)
+			diagnostic.Subject, diagnostic.Context = nil, nil
+			break
+		}
+	}
+	return diags
+}
+
+// showsValue tells whether the lines that a diagnostic shows have the default of
+// a variable, its type, which has those of its attributes, or a validation, which
+// may hold the same value.
+func showsValue(diagnostic *hcl.Diagnostic, block *hclsyntax.Block) bool {
+	var held []hcl.Range
+	for _, name := range []string{"default", "type"} {
+		if attribute, ok := block.Body.Attributes[name]; ok {
+			held = append(held, attribute.SrcRange)
+		}
+	}
+	for _, inner := range block.Body.Blocks {
+		held = append(held, inner.Range())
+	}
+	for _, shown := range []*hcl.Range{diagnostic.Subject, diagnostic.Context} {
+		if shown != nil && slices.ContainsFunc(held, func(one hcl.Range) bool {
+			return one.Filename == shown.Filename && one.Start.Line <= shown.End.Line && shown.Start.Line <= one.End.Line
+		}) {
+			return true
+		}
+	}
+	return false
 }
