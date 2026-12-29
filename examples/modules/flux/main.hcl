@@ -5,6 +5,8 @@
 # directory of a public Git repository.
 
 locals {
+  # A cluster that does not answer is not one without Flux.
+  answers    = "${var.kubectl} get --raw /readyz >/dev/null || exit 75"
   directory  = "/usr/local/share/flux"
   components = "source-controller kustomize-controller helm-controller"
   install    = "${var.kubectl} apply --server-side --force-conflicts --kustomize ${local.directory}"
@@ -34,7 +36,7 @@ resource "file" "kustomization" {
 
 resource "command" "install" {
   host       = var.host
-  unless     = "${var.kubectl} --namespace flux-system get deployment ${local.components}"
+  unless     = "${local.answers}; ${var.kubectl} --namespace flux-system get deployment ${local.components}"
   create     = local.install
   privileged = true
   depends_on = [download.install, file.kustomization]
@@ -60,7 +62,7 @@ resource "file" "repository" {
 resource "command" "repository" {
   count      = var.repository == null ? 0 : 1
   host       = var.host
-  unless     = "${var.kubectl} diff --server-side --force-conflicts --field-manager=tofa --filename ${file.repository[0].path}"
+  unless     = "${local.answers}; ${var.kubectl} diff --server-side --force-conflicts --field-manager=tofa --filename ${file.repository[0].path}"
   create     = local.follow
   privileged = true
   depends_on = [check.ready]

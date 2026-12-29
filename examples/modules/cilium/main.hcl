@@ -6,6 +6,8 @@
 
 locals {
   directory = "/usr/local/share/cilium"
+  # A cluster that does not answer is not one without Cilium.
+  answers = "${var.kubectl} get --raw /readyz >/dev/null || exit 75"
 }
 
 resource "directory" "cilium" {
@@ -61,7 +63,7 @@ resource "download" "gateway_api" {
 resource "command" "gateway_api" {
   count      = var.gateway_api == null ? 0 : 1
   host       = var.host
-  unless     = "${var.kubectl} get crd gateways.gateway.networking.k8s.io"
+  unless     = "${local.answers}; ${var.kubectl} get crd gateways.gateway.networking.k8s.io"
   create     = "${var.kubectl} apply --server-side --filename ${download.gateway_api[0].path}"
   privileged = true
 }
@@ -69,7 +71,7 @@ resource "command" "gateway_api" {
 # "install" refuses a cluster that already has a release: it never undoes an upgrade.
 resource "command" "cilium" {
   host       = var.host
-  unless     = "${var.kubectl} --namespace kube-system get daemonset cilium"
+  unless     = "${local.answers}; ${var.kubectl} --namespace kube-system get daemonset cilium"
   create     = "${archive.helm.path}/helm install cilium ${download.chart.path} --kubeconfig ${var.kubeconfig} --namespace kube-system --values ${file.values.path}"
   privileged = true
   depends_on = [command.gateway_api]
