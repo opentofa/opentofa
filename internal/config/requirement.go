@@ -25,7 +25,10 @@ type Requirements struct {
 // modules that it calls. It resolves no reference and starts no provider. The
 // result is never nil: its files give the source of the diagnostics.
 func ReadRequirements(dir string) (*Requirements, hcl.Diagnostics) {
-	parser := newReader()
+	return readRequirements(newReader(), dir)
+}
+
+func readRequirements(parser *reader, dir string) (*Requirements, hcl.Diagnostics) {
 	required := &Requirements{Files: parser.Files()}
 	return required, required.add(parser, dir, nil, map[string]bool{})
 }

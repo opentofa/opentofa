@@ -153,10 +153,11 @@ func (c *Config) setInputs(inputs map[string]string) hcl.Diagnostics {
 	maps.Copy(all, inputs)
 	for name := range c.Variables {
 		_, given := inputs[name]
-		if text, ok := os.LookupEnv(environmentPrefix + name); ok && !given {
+		if text, ok := os.LookupEnv(environmentPrefix + name); ok && !given && c.parser.saved == nil {
 			all[name] = text
 		}
 	}
+	c.inputs = all
 	for _, name := range slices.Sorted(maps.Keys(all)) {
 		variable, ok := c.Variables[name]
 		if !ok {
