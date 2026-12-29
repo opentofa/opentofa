@@ -18,7 +18,7 @@ func TestSameFormInBothVersions(t *testing.T) {
 	calls := map[protoreflect.Name]protoreflect.Name{
 		"PrepareProviderConfig": "ValidateProviderConfig", "Configure": "ConfigureProvider", "ValidateResourceTypeConfig": "ValidateResourceConfig",
 		"UpgradeResourceState": "UpgradeResourceState", "ReadResource": "ReadResource", "PlanResourceChange": "PlanResourceChange",
-		"ApplyResourceChange": "ApplyResourceChange",
+		"ApplyResourceChange": "ApplyResourceChange", "ValidateDataSourceConfig": "ValidateDataResourceConfig", "ReadDataSource": "ReadDataSource",
 	}
 	old := tfplugin5.File_tfplugin5_tfplugin5_proto.Services().ByName("Provider").Methods()
 	recent := tfplugin6.File_tfplugin6_tfplugin6_proto.Services().ByName("Provider").Methods()

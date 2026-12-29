@@ -93,3 +93,11 @@ func (s *server6) PlanResourceChange(ctx context.Context, r *tfplugin6.PlanResou
 func (s *server6) ApplyResourceChange(ctx context.Context, r *tfplugin6.ApplyResourceChange_Request) (*tfplugin6.ApplyResourceChange_Response, error) {
 	return answer(ctx, s.server.ApplyResourceChange, r, &tfplugin5.ApplyResourceChange_Request{}, &tfplugin6.ApplyResourceChange_Response{})
 }
+
+func (s *server6) ValidateDataResourceConfig(ctx context.Context, r *tfplugin6.ValidateDataResourceConfig_Request) (*tfplugin6.ValidateDataResourceConfig_Response, error) {
+	return answer(ctx, s.server.ValidateDataSourceConfig, r, &tfplugin5.ValidateDataSourceConfig_Request{}, &tfplugin6.ValidateDataResourceConfig_Response{})
+}
+
+func (s *server6) ReadDataSource(ctx context.Context, r *tfplugin6.ReadDataSource_Request) (*tfplugin6.ReadDataSource_Response, error) {
+	return answer(ctx, s.server.ReadDataSource, r, &tfplugin5.ReadDataSource_Request{}, &tfplugin6.ReadDataSource_Response{})
+}

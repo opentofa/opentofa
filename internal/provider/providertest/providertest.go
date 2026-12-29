@@ -108,7 +108,8 @@ func (service) GRPCClient(context.Context, *plugin.GRPCBroker, *grpc.ClientConn)
 	return nil, errors.New("this is a provider")
 }
 
-// The type of resource is test_thing. Its name cannot change, its size can. Its
+// The type of resource is test_thing, and a data source of the same name finds the
+// object that has a name. Its name cannot change, its size can. Its
 // id, its secret and the labels of its rules are computed.
 var (
 	configType = cty.Object(map[string]cty.Type{"dir": cty.String})
@@ -116,6 +117,7 @@ var (
 	thingType  = cty.Object(map[string]cty.Type{
 		"name": cty.String, "size": cty.Number, "id": cty.String, "secret": cty.String, "rule": cty.List(ruleType),
 	})
+	dataType = cty.Object(map[string]cty.Type{"name": cty.String, "size": cty.Number, "id": cty.String, "secret": cty.String})
 )
 
 const (
@@ -164,7 +166,50 @@ func (*server) GetSchema(context.Context, *tfplugin5.GetProviderSchema_Request) 
 				}},
 			},
 		}},
+		DataSourceSchemas: map[string]*tfplugin5.Schema{typeName: {
+			Block: &tfplugin5.Schema_Block{
+				Attributes: []*tfplugin5.Schema_Attribute{
+					attribute("name", cty.String, required),
+					attribute("size", cty.Number, computed),
+					attribute("id", cty.String, computed),
+					attribute("secret", cty.String, func(a *tfplugin5.Schema_Attribute) { a.Computed, a.Sensitive = true, true }),
+				},
+			},
+		}},
 	}, nil
+}
+
+func (*server) ValidateDataSourceConfig(_ context.Context, r *tfplugin5.ValidateDataSourceConfig_Request) (*tfplugin5.ValidateDataSourceConfig_Response, error) {
+	declared, err := msgpack.Unmarshal(r.Config.Msgpack, dataType)
+	if err != nil {
+		return nil, err
+	}
+	response := &tfplugin5.ValidateDataSourceConfig_Response{}
+	if name := declared.GetAttr("name"); name.IsKnown() && name.AsString() == "" {
+		response.Diagnostics = problem("Invalid name", "A name is not empty.", "name")
+	}
+	return response, nil
+}
+
+func (s *server) ReadDataSource(_ context.Context, r *tfplugin5.ReadDataSource_Request) (*tfplugin5.ReadDataSource_Response, error) {
+	declared, err := msgpack.Unmarshal(r.Config.Msgpack, dataType)
+	if err != nil {
+		return nil, err
+	}
+	data, err := os.ReadFile(Path(s.dir, declared.GetAttr("name").AsString()))
+	if errors.Is(err, fs.ErrNotExist) {
+		return &tfplugin5.ReadDataSource_Response{Diagnostics: problem("No such object", "No object has this name.", "name")}, nil
+	} else if err != nil {
+		return nil, err
+	}
+	found, err := ctyjson.Unmarshal(data, thingType)
+	if err != nil {
+		return nil, err
+	}
+	values := found.AsValueMap()
+	delete(values, "rule")
+	state, err := msgpack.Marshal(cty.ObjectVal(values), dataType)
+	return &tfplugin5.ReadDataSource_Response{State: &tfplugin5.DynamicValue{Msgpack: state}}, err
 }
 
 func (*server) PrepareProviderConfig(_ context.Context, r *tfplugin5.PrepareProviderConfig_Request) (*tfplugin5.PrepareProviderConfig_Response, error) {
