@@ -44,10 +44,10 @@ resource "file" "token" {
 }
 
 resource "file" "config" {
-  host       = var.host
-  path       = "${directory.config.path}/config.yaml"
-  mode       = "0600"
-  content    = templatefile("config.yaml.tpl", {
+  host = var.host
+  path = "${directory.config.path}/config.yaml"
+  mode = "0600"
+  content = templatefile("config.yaml.tpl", {
     api_names = var.api_names
     join      = var.join
     token     = local.shared ? file.token[0].path : null
