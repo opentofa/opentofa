@@ -65,9 +65,13 @@ func TestCommand(t *testing.T) {
 		}
 	})
 
-	t.Run("configuration of the lab", func(t *testing.T) {
-		if out, err := exec.Command(bin, "validate", filepath.Join("..", "..", "lab", "config")).CombinedOutput(); err != nil {
-			t.Errorf("%v: %s", err, out)
+	t.Run("configurations of the lab", func(t *testing.T) {
+		for _, name := range []string{"config", "cluster"} {
+			command := exec.Command(bin, "validate", filepath.Join("..", "..", "lab", name))
+			command.Env = append(os.Environ(), "TOFA_VAR_token="+strings.Repeat("0", 32))
+			if out, err := command.CombinedOutput(); err != nil {
+				t.Errorf("%s: %v: %s", name, err, out)
+			}
 		}
 	})
 
