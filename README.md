@@ -1207,7 +1207,7 @@ outputs, an example and what to know before using it.
 | [firewall](examples/modules/firewall/README.md) | closes every port but the given ones |
 | [dns](examples/modules/dns/README.md) | answers the DNS questions of one interface, such as the one of a VPN |
 | [openvpn](examples/modules/openvpn/README.md) | runs an OpenVPN server that gives access to its machine |
-| [k3s](examples/modules/k3s/README.md) | runs a Kubernetes cluster of one machine, without a network |
+| [k3s](examples/modules/k3s/README.md) | runs a Kubernetes cluster of one or several servers, without a network |
 | [cilium](examples/modules/cilium/README.md) | gives this cluster its network |
 | [flux](examples/modules/flux/README.md) | makes a cluster follow a Git repository |
 

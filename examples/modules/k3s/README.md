@@ -53,6 +53,58 @@ module "k3s" {
 }
 ```
 
+### Several servers
+
+A cluster of three servers goes on when one of them is lost, and one of five when two
+are. Each server is a call of the module, after the former one:
+
+```hcl
+variable "token" {
+  type      = string
+  sensitive = true
+}
+
+module "server1" {
+  source = "./modules/k3s"
+  host   = host.server1
+  token  = var.token
+}
+
+module "server2" {
+  source     = "./modules/k3s"
+  host       = host.server2
+  token      = var.token
+  join       = host.server1.address
+  depends_on = [module.server1]
+}
+
+module "server3" {
+  source     = "./modules/k3s"
+  host       = host.server3
+  token      = var.token
+  join       = host.server1.address
+  depends_on = [module.server2]
+}
+```
+
+- With `depends_on`, the servers join one by one, and a later change, such as a new
+  `release`, restarts them one by one: each one answers before the next one stops.
+- Use an odd number of servers: a fourth one does not let a second one be lost.
+- The servers reach each other on the TCP ports 6443, 2379, 2380 and 10250, and on
+  those of the network of the cluster.
+- `openssl rand -hex 32` makes a token. Whoever has it can add a server: give it with
+  the environment variable `TOFA_VAR_token`.
+- A cluster of one server becomes the first one of several when it gets a token, and
+  keeps its data. The token is then the one that it already has, in
+  `/var/lib/rancher/k3s/server/token`.
+- A server whose module is removed leaves the cluster first, through the one that
+  `join` names. Move what runs there before, with `kubectl drain`.
+- The first server is the last one to remove.
+- When a server is lost for good, delete its node with `kubectl delete node` before
+  another one takes its place.
+- Each server has the API. `join` is only one of them: it needs to answer when a
+  server joins or leaves.
+
 ## Good to know
 
 - The cluster has no network of its own, no kube-proxy and no entrance: another
