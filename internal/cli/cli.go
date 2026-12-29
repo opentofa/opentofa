@@ -65,7 +65,8 @@ Command options:
   -raw              with output, write the value of NAME without quotes nor a
                     line end
   -json             with output, as JSON, with the sensitive values; with show,
-                    as JSON, without them
+                    as JSON, without them; with docs, what the files declare,
+                    as JSON
   -write            with docs, put it in README.md, between its two markers
   -package=NAME     with discover, look for what this package has; can be
                     repeated

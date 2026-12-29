@@ -27,6 +27,7 @@ func showDocs(args []string, stdout, stderr io.Writer) int {
 	flags := newFlags("docs")
 	write := flags.Bool("write", false)
 	check := flags.Bool("check", false)
+	asJSON := flags.Bool("json", false)
 	from, code, ok := parseSource(flags, args, stdout, stderr)
 	if !ok {
 		return code
@@ -39,6 +40,12 @@ func showDocs(args []string, stdout, stderr io.Writer) int {
 	}
 	if *write && *check {
 		return usageError(stderr, "docs has -write or -check, not both")
+	}
+	if *asJSON && (*write || *check) {
+		return usageError(stderr, "docs writes Markdown in README.md: it has no -json with -write or -check")
+	}
+	if *asJSON {
+		return describeConfiguration(from.dir, stdout, stderr)
 	}
 	docs, diags := config.ReadDocs(from.dir)
 	if diags.HasErrors() {
