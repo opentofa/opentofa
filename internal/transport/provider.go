@@ -102,6 +102,11 @@ func (c Connector) Send(ctx context.Context, host Host, privileged bool, program
 	if err != nil {
 		return nil, fmt.Errorf("cannot send the provider to %s: %w", p.name(), p.process.Fail(err))
 	}
+	if ctx.Err() != nil {
+		// It may only see it later.
+		p.Stop()
+		return nil, ctx.Err()
+	}
 	return p, nil
 }
 
