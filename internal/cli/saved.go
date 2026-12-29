@@ -142,5 +142,5 @@ func show(args []string, stdout, stderr io.Writer) int {
 	if *asJSON {
 		return printTo(stdout, string(saved.JSON)+"\n")
 	}
-	return printTo(stdout, saved.Text)
+	return printTo(stdout, paintPlan(stdout, saved.Text))
 }

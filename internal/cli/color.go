@@ -12,8 +12,12 @@ import (
 // The styles are among the basic ones, which each terminal shows as its user
 // chose. They only repeat what the text tells.
 const (
-	red    = "\x1b[31m"
-	yellow = "\x1b[33m"
+	bold    = "\x1b[1m"
+	red     = "\x1b[31m"
+	green   = "\x1b[32m"
+	yellow  = "\x1b[33m"
+	magenta = "\x1b[35m"
+	cyan    = "\x1b[36m"
 	// reset ends any style.
 	reset = "\x1b[0m"
 )
@@ -43,7 +47,7 @@ func colored(w io.Writer) bool {
 // paint gives a style to each line of a text, only for an output that shows
 // colors. The text must have no character that acts on a terminal.
 func paint(w io.Writer, style, text string) string {
-	if !colored(w) {
+	if style == "" || !colored(w) {
 		return text
 	}
 	var painted strings.Builder

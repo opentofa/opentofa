@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"strings"
 
 	"github.com/hashicorp/hcl/v2"
 
@@ -140,7 +141,10 @@ func makePlan(planned planner, recall bool, from source, store *state.Store, std
 	if from.asJSON {
 		messages = stderr
 	} else if err == nil {
-		err = changes.Show(stdout)
+		var text strings.Builder
+		if err = changes.Show(&text); err == nil {
+			_, err = io.WriteString(stdout, paintPlan(stdout, text.String()))
+		}
 	}
 	if err == nil && from.out != "" {
 		err = savePlan(changes, from, sum, installed.Locks(), from.out, messages, stderr)
