@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 Chris
+# Copyright (c) 2026 Chris <goabonga@pm.me>
 #
 # Installs the pinned OpenTofu into the folder given as argument. The archive
 # is checked against the SHA-256 sum below before anything is extracted.

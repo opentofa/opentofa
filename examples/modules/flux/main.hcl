@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 Chris
+# Copyright (c) 2026 Chris <goabonga@pm.me>
 
 # Flux, installed once in a cluster: it can then upgrade itself. It applies a
 # directory of a public Git repository.

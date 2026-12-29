@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 Chris
+# Copyright (c) 2026 Chris <goabonga@pm.me>
 
 # A k3s cluster of one node, without a network: another program provides it.
 

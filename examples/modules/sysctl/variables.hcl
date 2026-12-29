@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 Chris
+# Copyright (c) 2026 Chris <goabonga@pm.me>
 
 variable "host" {
   description = "Machine whose kernel is configured."

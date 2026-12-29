@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 Chris
+# Copyright (c) 2026 Chris <goabonga@pm.me>
 
 # Closes every port of a machine but the given ones, over IPv4 and IPv6, on the
 # distributions that have a package named nftables.

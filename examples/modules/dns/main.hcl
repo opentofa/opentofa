@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 Chris
+# Copyright (c) 2026 Chris <goabonga@pm.me>
 
 # A DNS server for what comes from one interface, such as the one of a VPN, on
 # the Debian family. The machine keeps its own DNS.

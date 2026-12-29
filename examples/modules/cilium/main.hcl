@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 Chris
+# Copyright (c) 2026 Chris <goabonga@pm.me>
 
 # Cilium, installed once as the network of a cluster without one. Something else,
 # such as Flux, can then upgrade it: a cluster that has it is left as it is.

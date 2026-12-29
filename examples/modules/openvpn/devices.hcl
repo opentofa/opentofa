@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 Chris
+# Copyright (c) 2026 Chris <goabonga@pm.me>
 
 # The devices. The profile of one is its settings, then its keys. To give a device
 # new keys, delete its .keys file on the machine and apply.

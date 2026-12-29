@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 Chris
+# Copyright (c) 2026 Chris <goabonga@pm.me>
 
 # Settings of the SSH server. When they fail or prevent a new connection, the
 # machine puts the previous ones back by itself.

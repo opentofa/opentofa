@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2026 Chris
+# Copyright (c) 2026 Chris <goabonga@pm.me>
 
 # An OpenVPN server that gives access to its machine only, on the Debian family.
 # The private keys are made on the machine: tofa never reads them.
