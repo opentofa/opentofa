@@ -46,6 +46,9 @@ type State struct {
 	Objects map[string]*Object `json:"objects,omitempty"`
 	// Pending holds the actions that were triggered and are not done yet.
 	Pending map[string]bool `json:"pending,omitempty"`
+	// Actions holds the actions to do once one of their triggers is removed, by
+	// address: they may no longer be declared then.
+	Actions map[string]*Action `json:"actions,omitempty"`
 	// Undo holds, by action that can be undone, what undoes the changes made
 	// since it was last done, the oldest first.
 	Undo map[string][]Undo `json:"undo,omitempty"`
@@ -91,6 +94,14 @@ type Resource struct {
 	DependsOn []string          `json:"depends_on,omitempty"`
 	// Versions are the contents that were applied, the last one first.
 	Versions []Version `json:"versions,omitempty"`
+}
+
+// Action is an action to do on a machine. The attributes of the resource are its
+// arguments.
+type Action struct {
+	Resource
+	// Triggers are the addresses of what triggers it.
+	Triggers []string `json:"triggers"`
 }
 
 // Object is an object that a provider manages.

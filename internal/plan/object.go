@@ -355,6 +355,9 @@ func (p *Plan) applyObject(change *Change, done func(*Change)) error {
 		defer p.mutex.Unlock()
 		if made.Value.IsNull() {
 			delete(p.state.Objects, change.Address)
+			if finished {
+				p.setPending(change)
+			}
 			return p.store.Write(p.state)
 		}
 		recorded, err := o.record(made, schema, change.dependsOn)

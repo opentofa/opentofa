@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/opentofa/opentofa/internal/config"
 	"github.com/opentofa/opentofa/internal/resource"
 	"github.com/opentofa/opentofa/internal/state"
 )
@@ -32,8 +31,7 @@ func (p *Plan) Apply(done func(*Change)) error {
 	// touched holds the changes that may have changed what depends on them.
 	touched := make([]bool, n)
 	triggered := func(i, before int) bool {
-		operation := p.Changes[i].operation
-		return operation != nil && slices.Contains(operation.Triggers, p.Changes[before].Address) && p.Changes[before].triggers()
+		return p.Changes[i].operation != nil && p.Changes[i].causedBy(p.Changes[before])
 	}
 	for i := range finished {
 		finished[i] = make(chan struct{})
@@ -136,7 +134,7 @@ func (p *Plan) apply(change *Change, expected bool, done func(*Change)) error {
 		return p.operate(change, done)
 	}
 	if change.operation != nil {
-		return nil
+		return p.keepAction(change, done)
 	}
 	if change.object != nil {
 		return p.applyObject(change, done)
@@ -174,6 +172,7 @@ func (p *Plan) apply(change *Change, expected bool, done func(*Change)) error {
 func (p *Plan) save(change *Change, found *resource.Object) error {
 	if found == nil {
 		delete(p.state.Resources, change.Address)
+		p.setPending(change)
 		return p.store.Write(p.state)
 	}
 
@@ -184,24 +183,9 @@ func (p *Plan) save(change *Change, found *resource.Object) error {
 			return err
 		}
 	}
-	resource := &state.Resource{
-		Type:       change.at.typeName,
-		Host:       change.Host,
-		Connection: config.ConnectionSSH,
-		Address:    change.at.host.Address,
-		User:       change.at.host.User,
-		Port:       change.at.host.Port,
-		Privileged: change.at.privileged,
-		Attributes: found.Attributes,
-		Brought:    found.Brought,
-		Options:    change.Desired.Options,
-		Sensitive:  change.sensitive,
-		Adopted:    change.adopted(),
-		DependsOn:  change.dependsOn,
-	}
-	if change.at.host.Local {
-		resource.Connection = config.ConnectionLocal
-	}
+	resource := change.at.recorded(change.Host)
+	resource.Attributes, resource.Brought, resource.Options = found.Attributes, found.Brought, change.Desired.Options
+	resource.Sensitive, resource.Adopted, resource.DependsOn = change.sensitive, change.adopted(), change.dependsOn
 	if change.Recorded != nil {
 		resource.Versions = change.Recorded.Versions
 	}

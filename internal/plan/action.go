@@ -6,6 +6,7 @@ package plan
 import (
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -42,7 +43,7 @@ func actionTargets(configuration *config.Config) ([]target, hcl.Diagnostics) {
 			host:      host,
 			reachable: hostKnown,
 			object:    &resource.Object{Attributes: values},
-			known:     known && hostKnown && declared.Privileged.IsKnown() && declared.Rollback.IsKnown() && !declared.Undetermined,
+			known:     known && hostKnown && declared.Privileged.IsKnown() && declared.Rollback.IsKnown() && declared.OnDelete.IsKnown() && !declared.Undetermined,
 		}
 		diags = append(diags, checkRollback(t)...)
 		list = append(list, t)
@@ -54,10 +55,6 @@ func actionTargets(configuration *config.Config) ([]target, hcl.Diagnostics) {
 // addActions adds the actions to the end of the plan. Those that nothing
 // triggers yet are there too: a change made during the apply may do it.
 func (p *Plan) addActions(actions []target) error {
-	changed := map[string]bool{}
-	for _, change := range p.Changes {
-		changed[change.Address] = change.triggers()
-	}
 	for _, t := range actions {
 		var at place
 		if t.reachable {
@@ -76,17 +73,20 @@ func (p *Plan) addActions(actions []target) error {
 			rollback:  rollbackOf(t),
 			operation: t.action,
 			pending:   p.state.Pending[t.action.Address()],
+			onDelete:  t.declared.OnDelete.IsKnown() && t.declared.OnDelete.True(),
+		}
+		recorded := p.state.Actions[change.Address]
+		if change.onDelete && recorded != nil {
+			change.afterRemovals = recorded.Triggers
 		}
 		if !t.known {
 			change.Desired, change.deferred = nil, &deferred{target: t}
 		}
-		for _, trigger := range t.action.Triggers {
-			if changed[trigger] {
-				change.causes = append(change.causes, trigger)
-			}
-		}
-		if change.pending || len(change.causes) > 0 {
+		p.findCauses(change)
+		if change.pending || len(change.causes)+len(change.removals) > 0 {
 			change.Action = Run
+		} else if t.known && !reflect.DeepEqual(change.kept(), recorded) {
+			change.Action = Refresh
 		}
 		change.unprotected = change.rollback > 0 && !p.undoable(change)
 		p.Changes = append(p.Changes, change)
@@ -95,8 +95,125 @@ func (p *Plan) addActions(actions []target) error {
 	declared := func(address string) bool {
 		return slices.ContainsFunc(actions, func(t target) bool { return t.action.Address() == address })
 	}
-	maps.DeleteFunc(p.state.Pending, func(address string, _ bool) bool { return !declared(address) })
+	maps.DeleteFunc(p.state.Pending, func(address string, _ bool) bool { return !declared(address) && p.state.Actions[address] == nil })
 	maps.DeleteFunc(p.state.Undo, func(address string, _ []state.Undo) bool { return !declared(address) })
+	return nil
+}
+
+// findCauses finds the changes of the plan that trigger an action.
+func (p *Plan) findCauses(action *Change) {
+	for _, change := range p.Changes {
+		switch {
+		case !action.causedBy(change):
+		case change.Action == Delete:
+			action.removals = append(action.removals, change.Address)
+		default:
+			action.causes = append(action.causes, change.Address)
+		}
+	}
+	slices.Sort(action.causes)
+}
+
+// causedBy tells whether a change triggers an action.
+func (c *Change) causedBy(change *Change) bool {
+	if change.operation == nil && change.Action == Delete {
+		return slices.Contains(c.afterRemovals, change.Address)
+	}
+	return change.triggers() && slices.Contains(c.operation.Triggers, change.Address)
+}
+
+// kept returns what the state keeps of an action, nil when nothing is to be done
+// after a removal.
+func (c *Change) kept() *state.Action {
+	if !c.onDelete || c.Desired == nil {
+		return nil
+	}
+	kept := &state.Action{Resource: *c.at.recorded(c.Host), Triggers: c.operation.Triggers}
+	kept.Attributes, kept.DependsOn = c.Desired.Attributes, c.operation.Dependencies
+	return kept
+}
+
+// keep puts in the state what it keeps of an action. It tells whether that
+// changes something.
+func (p *Plan) keep(action *Change) bool {
+	kept, recorded := action.kept(), p.state.Actions[action.Address]
+	if reflect.DeepEqual(kept, recorded) {
+		return false
+	}
+	if kept == nil {
+		delete(p.state.Actions, action.Address)
+		return true
+	}
+	if p.state.Actions == nil {
+		p.state.Actions = map[string]*state.Action{}
+	}
+	p.state.Actions[action.Address] = kept
+	return true
+}
+
+// keepAction saves what the state keeps of an action that is not to be done now.
+func (p *Plan) keepAction(change *Change, done func(*Change)) error {
+	if change.Action == None {
+		return nil
+	}
+	p.mutex.Lock()
+	defer p.mutex.Unlock()
+	if change.gone {
+		delete(p.state.Pending, change.Address)
+	}
+	p.keep(change)
+	if err := p.store.Write(p.state); err != nil {
+		return err
+	}
+	done(change)
+	return nil
+}
+
+// addGoneActions adds the actions that are no longer declared and that the state
+// has for the removal of their triggers. Each one comes just after it: what it
+// needs may be removed next.
+func (p *Plan) addGoneActions(actions []target) error {
+	for _, address := range slices.Sorted(maps.Keys(p.state.Actions)) {
+		if slices.ContainsFunc(actions, func(t target) bool { return t.action.Address() == address }) {
+			continue
+		}
+		recorded := p.state.Actions[address]
+		change := &Change{
+			Address:       address,
+			Host:          recorded.Host,
+			Action:        Forget,
+			Desired:       &resource.Object{Attributes: recorded.Attributes},
+			dependsOn:     recorded.DependsOn,
+			operation:     &config.Action{Triggers: recorded.Triggers},
+			pending:       p.state.Pending[address],
+			afterRemovals: recorded.Triggers,
+			gone:          true,
+		}
+		p.findCauses(change)
+		// The last apply may have failed after the removal of a trigger.
+		removed := slices.ContainsFunc(recorded.Triggers, func(trigger string) bool {
+			return p.state.Resources[trigger] == nil && p.state.Objects[trigger] == nil
+		})
+		if len(change.removals) == 0 && (!change.pending || !removed) {
+			p.Changes = append(p.Changes, change)
+			continue
+		}
+		change.Action = Run
+		var err error
+		if change.at, err = p.lastPlace(p.configuration, &recorded.Resource); err != nil {
+			return err
+		}
+		next := slices.IndexFunc(p.Changes, func(other *Change) bool { return p.configuration.Resources[other.Address] == nil })
+		if next < 0 {
+			next = len(p.Changes)
+		}
+		for i, other := range p.Changes {
+			if slices.Contains(change.removals, other.Address) {
+				next = i + 1
+			}
+		}
+		p.Changes = slices.Insert(p.Changes, next, change)
+	}
 	return nil
 }
 
@@ -104,7 +221,8 @@ func (p *Plan) addActions(actions []target) error {
 // action itself waits for is already there: the configuration has this order.
 func (p *Plan) advanceActions() {
 	for i, action := range p.Changes {
-		if action.operation == nil {
+		if action.operation == nil || action.gone || len(action.removals) > 0 {
+			// The removals come last.
 			continue
 		}
 		first := slices.IndexFunc(p.Changes[:i], func(change *Change) bool { return slices.Contains(change.dependsOn, action.Address) })
@@ -156,14 +274,15 @@ func (c *Change) triggers() bool {
 // setPending records that the actions a change triggers are to be done, until
 // they are: a failure in between does not lose them.
 func (p *Plan) setPending(change *Change) (added bool) {
-	if !change.triggers() {
-		return false
-	}
 	for _, other := range p.Changes {
-		if other.operation == nil || !slices.Contains(other.operation.Triggers, change.Address) {
+		if other.operation == nil || !other.causedBy(change) {
 			continue
 		}
 		added = p.keepUndo(change, other) || added
+		if !other.gone && other.deferred == nil {
+			// It may never be done, and its trigger be removed.
+			added = p.keep(other) || added
+		}
 		if p.state.Pending[other.Address] {
 			continue
 		}
@@ -192,7 +311,7 @@ func (p *Plan) operate(change *Change, done func(*Change)) error {
 	}
 	p.mutex.Lock()
 	defer p.mutex.Unlock()
-	if p.state.Pending[change.Address] || p.state.Undo[change.Address] != nil {
+	if p.keep(change) || p.state.Pending[change.Address] || p.state.Undo[change.Address] != nil {
 		delete(p.state.Pending, change.Address)
 		delete(p.state.Undo, change.Address)
 		if err := p.store.Write(p.state); err != nil {

@@ -140,7 +140,7 @@ func (p *Plan) settleAction(change *Change) error {
 	if err != nil {
 		return err
 	}
-	change.Desired, change.at, change.rollback = t.object, at, rollbackOf(t)
+	change.Desired, change.at, change.rollback, change.onDelete = t.object, at, rollbackOf(t), t.declared.OnDelete.True()
 	return nil
 }
 

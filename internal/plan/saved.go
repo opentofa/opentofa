@@ -212,7 +212,8 @@ func (c *Change) sum() (string, error) {
 		CreateOnly, OptionsChanged, Pending, Unprotected bool
 		Deferred, Placed, Unanswered                     bool
 		Rollback                                         int
-		Causes, DependsOn, Triggers                      []string
+		Causes, Removals, DependsOn, Triggers            []string
+		OnDelete                                         bool
 		Values                                           map[string][]byte
 		ObjectCauses                                     []string
 	}{
@@ -222,7 +223,7 @@ func (c *Change) sum() (string, error) {
 		CreateOnly: c.createOnly, OptionsChanged: c.optionsChanged, Pending: c.pending, Unprotected: c.unprotected,
 		Deferred: c.deferred != nil, Placed: c.deferred != nil && c.deferred.placed, Rollback: c.rollback,
 		Unanswered: c.unanswered != nil,
-		Causes:     c.causes, DependsOn: c.dependsOn,
+		Causes:     c.causes, Removals: c.removals, OnDelete: c.onDelete, DependsOn: c.dependsOn,
 	}
 	if c.operation != nil {
 		covered.Triggers = c.operation.Triggers

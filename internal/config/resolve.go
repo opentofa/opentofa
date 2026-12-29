@@ -276,7 +276,7 @@ func (r *resolver) addBlock(address string, block *Resource, add func(resource R
 		return diags
 	}
 	used := expressions(block.Attributes)
-	for _, expression := range []hcl.Expression{block.privileged, block.rollback, block.createOnly} {
+	for _, expression := range []hcl.Expression{block.privileged, block.rollback, block.createOnly, block.onDelete} {
 		if expression != nil {
 			used = append(used, expression)
 		}
@@ -593,6 +593,7 @@ func (r *Resource) evaluate(known scope) (cty.Value, hcl.Diagnostics) {
 	setting(r.privileged, cty.Bool, &r.Privileged)
 	setting(r.rollback, cty.Number, &r.Rollback)
 	setting(r.createOnly, cty.Bool, &r.CreateOnly)
+	setting(r.onDelete, cty.Bool, &r.OnDelete)
 	if !diags.HasErrors() {
 		diags = append(diags, r.checkRollback()...)
 	}

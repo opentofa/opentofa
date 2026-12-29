@@ -102,6 +102,11 @@ type Change struct {
 	operation *config.Action
 	causes    []string
 	pending   bool
+	// afterRemovals holds what triggers the action once it is removed, and
+	// removals what does it in this plan. onDelete tells that the state keeps the
+	// action for that, and gone that it is no longer declared.
+	afterRemovals, removals []string
+	onDelete, gone          bool
 	// object is set for an object of a provider, which is on no machine.
 	object *object
 	// deferred is set when some values are only known during the apply.
@@ -232,6 +237,10 @@ func New(configuration *config.Config, store *state.Store, connect Connect) (_ *
 		return nil, diags
 	}
 	if err := plan.addActions(actions); err != nil {
+		diags = append(diags, failure("Cannot plan the actions", err, nil))
+		return nil, diags
+	}
+	if err := plan.addGoneActions(actions); err != nil {
 		diags = append(diags, failure("Cannot plan the actions", err, nil))
 		return nil, diags
 	}

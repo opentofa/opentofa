@@ -110,17 +110,27 @@ func (c *Change) show(text *strings.Builder) {
 	case Run:
 		if len(c.causes) > 0 {
 			fmt.Fprintf(text, "  after the change of %s\n", strings.Join(c.causes, ", "))
-		} else if c.pending {
+		}
+		if len(c.removals) > 0 {
+			fmt.Fprintf(text, "  after the removal of %s\n", strings.Join(c.removals, ", "))
+		}
+		if len(c.causes)+len(c.removals) == 0 && c.pending {
 			text.WriteString("  still to do since the last apply\n")
 		}
 		c.showDifference(text, nil, c.Desired)
 	case Rename:
 		text.WriteString("  only the state changes\n")
 	case Refresh:
-		if c.optionsChanged {
+		switch {
+		case c.operation != nil && c.onDelete:
+			c.showDifference(text, nil, c.Desired)
+			fmt.Fprintf(text, "  for the removal of %s: only the state changes now\n", strings.Join(c.operation.Triggers, ", "))
+		case c.operation != nil:
+			text.WriteString("  no longer done after a removal: only the state changes\n")
+		case c.optionsChanged:
 			c.showOptions(text)
 			text.WriteString("  for the next changes: only the state changes now\n")
-		} else {
+		default:
 			text.WriteString("  not declared: only the state changes\n")
 		}
 	case Adopt:

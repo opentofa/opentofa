@@ -106,6 +106,23 @@ func each(n int, call func(i int)) {
 	group.Wait()
 }
 
+// recorded returns what the state keeps of a place, on a host.
+func (p place) recorded(hostName string) *state.Resource {
+	recorded := &state.Resource{
+		Type:       p.typeName,
+		Host:       hostName,
+		Connection: config.ConnectionSSH,
+		Address:    p.host.Address,
+		User:       p.host.User,
+		Port:       p.host.Port,
+		Privileged: p.privileged,
+	}
+	if p.host.Local {
+		recorded.Connection = config.ConnectionLocal
+	}
+	return recorded
+}
+
 // place is where the objects of a type are read and written.
 type place struct {
 	host       transport.Host

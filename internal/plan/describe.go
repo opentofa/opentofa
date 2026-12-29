@@ -62,7 +62,7 @@ func (p *Plan) describe(madeAt time.Time) ([]byte, error) {
 		if change.Action == None && change.unanswered == nil {
 			continue
 		}
-		one := changeDescription{Address: change.Address, Host: change.Host, Action: change.Action, Former: change.Former, Drifted: change.Drifted, Unanswered: change.unanswered != nil, TriggeredBy: change.causes}
+		one := changeDescription{Address: change.Address, Host: change.Host, Action: change.Action, Former: change.Former, Drifted: change.Drifted, Unanswered: change.unanswered != nil, TriggeredBy: slices.Concat(change.causes, change.removals)}
 		var err error
 		if one.Before, one.After, err = change.describe(); err != nil {
 			return nil, err
