@@ -94,3 +94,51 @@ func TestValidateCurrentDirectory(t *testing.T) {
 		t.Errorf("exit code: got %d, want %d: %s", code, ExitOK, stderr.String())
 	}
 }
+
+func TestValidateAsJSON(t *testing.T) {
+	type found struct {
+		Valid       bool
+		Errors      int `json:"error_count"`
+		Warnings    int `json:"warning_count"`
+		Diagnostics []diagnostic
+	}
+	valid := configure(t, `host "web1" { address = "10.0.0.11" }`)
+	stdout, stderr := run(t, ExitOK, "", "validate", "-json", valid)
+	if got := decoded[found](t, stdout); !got.Valid || got.Errors != 0 || got.Diagnostics == nil || len(got.Diagnostics) != 0 || stderr != "" {
+		t.Errorf("got %+v and %q", got, stderr)
+	}
+
+	invalid := configure(t, "locals {\n  a = local.b\n  c = var.d\n}\n")
+	stdout, stderr = run(t, ExitError, "", "validate", "-json", invalid)
+	got := decoded[found](t, stdout)
+	if got.Valid || got.Errors != 2 || len(got.Diagnostics) != 2 || stderr != "" {
+		t.Fatalf("got %+v and %q, want two errors", got, stderr)
+	}
+	for i, one := range got.Diagnostics {
+		if one.Severity != "error" || one.Summary == "" || one.Detail == "" || one.Range == nil || one.Range.Start.Line != i+2 || one.Range.Filename != filepath.Join(invalid, "main.hcl") {
+			t.Errorf("got %+v, want an error at the line %d", one, i+2)
+		}
+	}
+
+	for _, dir := range []string{t.TempDir(), filepath.Join(valid, "missing")} {
+		stdout, _ = run(t, ExitError, "", "validate", "-json", dir)
+		if got := decoded[found](t, stdout); got.Valid || got.Errors != 1 {
+			t.Errorf("%s: got %+v, want one error", dir, got)
+		}
+	}
+}
+
+func TestValidateAStackAsJSON(t *testing.T) {
+	dir := configure(t, "unit \"a\" { source = \"./a\" }\nunit \"b\" { source = \"./b\" }\n")
+	for name, text := range map[string]string{"a": "output \"x\" { value = 1 }\n", "b": "locals { x = local.y }\n"} {
+		if err := os.Mkdir(filepath.Join(dir, name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		rewrite(t, filepath.Join(dir, name), text)
+	}
+	stdout, _ := run(t, ExitError, "", "validate", "-json", dir)
+	got := decoded[struct{ Diagnostics []diagnostic }](t, stdout)
+	if len(got.Diagnostics) != 1 || got.Diagnostics[0].Unit != "b" {
+		t.Errorf("got %+v, want the unit of the error", got.Diagnostics)
+	}
+}
