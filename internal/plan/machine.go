@@ -26,7 +26,7 @@ import (
 type Connect func(transport.Host) (transport.Machine, error)
 
 // maxParallel is the number of machines that are connected to, or changed, at
-// the same time.
+// the same time, unless the engine has a limit.
 const maxParallel = 10
 
 // machines holds a connection to each machine that was needed. Several
@@ -34,6 +34,8 @@ const maxParallel = 10
 type machines struct {
 	connect Connect
 	slots   chan struct{}
+	// limited tells that a request takes a slot too.
+	limited bool
 	// patience is how long to wait for a machine that undoes a change.
 	patience time.Duration
 
@@ -45,10 +47,20 @@ func newMachines(connect Connect) *machines {
 	return &machines{connect: connect, slots: make(chan struct{}, maxParallel), patience: 30 * time.Second, open: map[string]*connection{}}
 }
 
+// limit applies the limit of an engine, which may be nil.
+func (m *machines) limit(engine *Engine) *machines {
+	if engine != nil && engine.limit > 0 {
+		m.slots, m.limited = make(chan struct{}, engine.limit), true
+	}
+	return m
+}
+
 // connection is a machine that answers one request at a time.
 type connection struct {
 	// name is the one of the machine in the logs.
-	name    string
+	name string
+	// slots has room for the requests of all the machines, nil without a limit.
+	slots   chan struct{}
 	once    sync.Once
 	mutex   sync.Mutex
 	machine transport.Machine
@@ -58,6 +70,11 @@ type connection struct {
 func (c *connection) Do(request agent.Request) (*resource.Object, error) {
 	c.mutex.Lock()
 	defer c.mutex.Unlock()
+	if c.slots != nil {
+		// The machine is free: a slot is only held while it answers.
+		c.slots <- struct{}{}
+		defer func() { <-c.slots }()
+	}
 	return send(c.name, c.machine, request)
 }
 
@@ -79,6 +96,9 @@ func (m *machines) get(host transport.Host) (*connection, error) {
 	c, ok := m.open[host.Endpoint()]
 	if !ok {
 		c = &connection{name: host.Name()}
+		if m.limited {
+			c.slots = m.slots
+		}
 		m.open[host.Endpoint()] = c
 	}
 	m.mutex.Unlock()

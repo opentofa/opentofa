@@ -45,7 +45,8 @@ func (p *Plan) Apply(done func(*Change)) error {
 		p.engine.applying.Store(true)
 		defer p.engine.applying.Store(false)
 	}
-	slots := make(chan struct{}, maxParallel)
+	// Not those of the requests: a change makes some while it has a slot.
+	slots := make(chan struct{}, cap(p.machines.slots))
 	each(n, func(i int) {
 		defer close(finished[i])
 		for _, before := range previous[i] {

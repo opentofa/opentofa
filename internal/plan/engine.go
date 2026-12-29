@@ -52,6 +52,8 @@ type Engine struct {
 	saved *state.State
 	// recall tells to give the objects as they were last, without planning them.
 	recall bool
+	// limit is the number of operations at the same time, 0 for the usual ones.
+	limit int
 	// values protects what follows. The configurations and the sources are by
 	// name of provider, the objects by address.
 	values     sync.Mutex
@@ -107,6 +109,11 @@ func NewEngine(ctx context.Context, installed Installed) *Engine {
 	}()
 	return e
 }
+
+// Limit bounds what a plan does at the same time: the connections and the requests
+// to the machines, then the changes. Without it, the machines are all read
+// together, and ten of them are connected to, or changed.
+func (e *Engine) Limit(operations int) { e.limit = operations }
 
 // Close stops the providers, then the tunnels that they use.
 func (e *Engine) Close() {

@@ -201,7 +201,7 @@ func New(configuration *config.Config, store *state.Store, connect Connect) (_ *
 		return nil, append(diags, failure("Cannot read the state", err, nil))
 	}
 
-	plan := &Plan{state: recorded, store: store, machines: newMachines(connect), outputs: given, later: waiting, configuration: configuration, engine: engineOf(configuration)}
+	plan := &Plan{state: recorded, store: store, machines: newMachines(connect).limit(engineOf(configuration)), outputs: given, later: waiting, configuration: configuration, engine: engineOf(configuration)}
 	plan.files = managedFiles(configuration, declared, recorded)
 	defer func() {
 		if diags.HasErrors() {

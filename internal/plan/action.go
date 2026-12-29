@@ -254,7 +254,7 @@ func RunAction(address string) func(*config.Config, *state.Store, Connect) (*Pla
 		if err != nil {
 			return nil, append(diags, failure("Cannot read the state", err, nil))
 		}
-		plan := &Plan{state: recorded, store: store, machines: newMachines(connect), configuration: configuration, engine: engineOf(configuration)}
+		plan := &Plan{state: recorded, store: store, machines: newMachines(connect).limit(engineOf(configuration)), configuration: configuration, engine: engineOf(configuration)}
 		pending, undo := maps.Clone(recorded.Pending), maps.Clone(recorded.Undo)
 		if err := plan.addActions(actions[i : i+1]); err != nil {
 			_ = plan.machines.close()
