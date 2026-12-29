@@ -686,6 +686,34 @@ module "firewall" {
 Its output `table` is the name of the table. What comes from an interface that is
 not trusted is not routed to another one.
 
+### DNS server of an interface
+
+`examples/modules/dns/` runs dnsmasq for what comes from one interface, such as
+the one of a VPN, on a machine of the Debian family. The machine keeps its own
+DNS.
+
+```hcl
+module "dns" {
+  source            = "./modules/dns"
+  host              = host.web
+  interface         = "tun0"
+  hosts_directories = ["/etc/dns-names"]
+  local_domains     = ["home.example"]
+}
+```
+
+| Variable | Meaning |
+| --- | --- |
+| `host` | machine that runs the server |
+| `interface` | only interface that gets answers; it may not exist yet |
+| `name` | name of the unit, of its account and of its directory in `/etc`, `"dns"` by default |
+| `hosts_directories` | directories of the files that give the names, in the format of `/etc/hosts`, none by default |
+| `local_domains` | domains only answered from these files, none by default |
+| `upstreams` | servers for every other name, `["127.0.0.53"]` by default |
+
+Its output `unit` is the unit that runs the server. The module makes the
+directories, whose parents must exist; a file that changes there is read at once.
+
 ## Actions
 
 An action is an operation, not a state: it is done once the resources of its
