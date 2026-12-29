@@ -42,7 +42,8 @@ tofa plan -ssh-config=FILE        # give a configuration file to ssh
 tofa plan -no-color               # show no color, with any command
 tofa -chdir=DIR plan              # go to a directory first, with any command
 tofa -version                     # show the version
-tofa -help                        # show the commands and the options
+tofa -help                        # show the commands
+tofa plan -help                   # show the options of a command, any of them
 ```
 
 ## Configuration
