@@ -62,6 +62,7 @@ func makePlan(planned planner, recall bool, from source, store *state.Store, std
 	} else {
 		engine.Compare(recorded)
 	}
+	engine.ReadRemoteStates(remoteOutputs)
 	configuration, diags := from.load(engine)
 	if diags.HasErrors() {
 		return nil, report(stderr, configuration, diags)

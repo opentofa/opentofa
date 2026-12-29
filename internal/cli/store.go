@@ -4,6 +4,7 @@
 package cli
 
 import (
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -72,4 +73,35 @@ func lock(saved *state.Store, stderr io.Writer) (unlock func(), err error) {
 			failure(stderr, err)
 		}
 	}, nil
+}
+
+// remoteOutputs reads the outputs of the state of another configuration. It does
+// not wait for its lock: a state is replaced at once.
+func remoteOutputs(source *config.RemoteState) (map[string]*state.Output, error) {
+	var saved *state.Store
+	from := source.Directory
+	if source.Backend != nil {
+		key, err := keyFile()
+		if err != nil {
+			return nil, err
+		}
+		bucket := state.Bucket(*source.Backend)
+		from = bucket.String()
+		if saved, err = state.ReadBucket(key, bucket); err != nil {
+			return nil, err
+		}
+	} else {
+		var err error
+		if saved, _, err = store(source.Directory); err != nil {
+			return nil, err
+		}
+	}
+	recorded, err := saved.Read()
+	if err != nil {
+		return nil, err
+	}
+	if recorded.Serial == 0 {
+		return nil, fmt.Errorf("there is no state in %s: apply that configuration first", from)
+	}
+	return recorded.Outputs, nil
 }
