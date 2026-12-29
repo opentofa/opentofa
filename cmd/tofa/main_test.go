@@ -53,6 +53,12 @@ func TestCommand(t *testing.T) {
 		}
 	})
 
+	t.Run("configuration of the lab", func(t *testing.T) {
+		if out, err := exec.Command(bin, "validate", filepath.Join("..", "..", "lab", "config")).CombinedOutput(); err != nil {
+			t.Errorf("%v: %s", err, out)
+		}
+	})
+
 	t.Run("usage error", func(t *testing.T) {
 		err := exec.Command(bin, "-unknown").Run()
 		var exit *exec.ExitError
