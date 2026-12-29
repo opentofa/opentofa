@@ -1425,6 +1425,42 @@ with `filename`, `start` and `end`, each with `line`, `column` and `byte`, which
 `unit` are named as in `terraform validate -json`: what reads its diagnostics can
 read these, if it does not ask for `format_version`.
 
+### JSON of the state
+
+`tofa show -json` writes the state. It has no `tofa_version`: it is the one of the state,
+which keeps its `format` whatever version reads it.
+
+| Member | Content |
+| --- | --- |
+| `format` | `1` |
+| `serial` | a number that grows each time the state is written |
+| `resources` | the resources of the machines, by address |
+| `objects` | the objects of the providers, by address, if any |
+| `pending` | the actions that are still to do, by address, if any |
+| `actions` | the actions to do once a resource is removed, by address, if any: the members of a resource, and `triggers` |
+| `outputs` | the outputs of the last apply, by name, if any: `value`, `type` and `sensitive` |
+
+A resource has `type`; `host`, the name of its host, then `connection`, `address`, `user`
+and `port`, to reach it; `privileged`; `sensitive`, when its content is; `adopted`, when it
+was there before; `attributes`; `options`, which tell how to delete it; `matches`, what is
+ignored in its texts; `brought`, the packages that came with it; `depends_on`; and
+`versions`, the `sha256` and the date, `applied_at`, of its last contents, the last one
+first.
+
+An object has `provider`, the name of its provider; `type`; `schema_version`; `value`, its
+attributes; `sensitive`, the names of those that are hidden; `unfinished`, when its
+creation failed; and `depends_on`.
+
+In both, what is `false` or empty is absent. The text `"sensitive"` replaces the sum of a
+sensitive content, an attribute whose name is in `sensitive`, and the value of a sensitive
+output. The contents, what the providers keep for themselves and what undoes the changes are left out.
+
+### JSON of the outputs
+
+`tofa output -json` writes the outputs of the last apply, by name: `value`, `type` and
+`sensitive`. **It shows the sensitive values**, unlike all the others, and has no header:
+it is the form of `terraform output -json`, which existing programs can read.
+
 ## Example modules
 
 These modules can be used as they are or copied. They refuse a wrong value before
@@ -1800,7 +1836,7 @@ plan. A provider given by its path is not in the file.
 By default, the state is kept in `.tofa/`, next to the configuration, and is locked
 during an `apply`. It holds the address of the hosts, the attributes of the
 resources and the SHA-256 sums of their contents. The last ten contents applied
-for each resource are saved beside it. `tofa show -json` shows it.
+for each resource are saved beside it. `tofa show -json` shows it, [as JSON](#json-of-the-state).
 
 By default, all of it is encrypted with [age](https://age-encryption.org/). The key is in
 `tofa/key.txt` in the configuration directory of the user
