@@ -149,3 +149,18 @@ func TestPruneNeedsATypeThatBringsOthers(t *testing.T) {
 		t.Errorf("got %v, want an error", err)
 	}
 }
+
+// The expressions reach the type that compares texts, and a wrong one is an error.
+func TestErasedExpressions(t *testing.T) {
+	root := t.TempDir()
+	client := connect(t, &Server{Root: root})
+	for _, tt := range []struct {
+		expressions []string
+		want        string
+	}{{nil, "only managed on a running system"}, {[]string{"[0-9"}, "missing closing ]"}, {[]string{"a*"}, "empty text"}} {
+		_, err := client.Do(Request{Operation: Read, Type: "nftables", Key: "inet a", Erased: tt.expressions})
+		if err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%q: got %v, want %q", tt.expressions, err, tt.want)
+		}
+	}
+}
