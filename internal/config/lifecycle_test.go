@@ -29,6 +29,7 @@ func TestLifecycleErrors(t *testing.T) {
 		{"an order that is not constant", inside("  lifecycle { create_before_destroy = var.names }"), "This is true or false", 5},
 		{"a protection that is null", inside("  lifecycle { prevent_destroy = null }"), "This is true or false", 5},
 		{"another block", inside("  lifecycle {\n    condition {}\n  }"), "Blocks are not allowed here", 6},
+		{"an action", inside("  lifecycle {\n    action_trigger {\n      events = [after_create]\n      actions = [action.command.a]\n    }\n  }"), "name this resource in the triggered_by of its action block", 6},
 		{"a condition without condition", inside("  lifecycle {\n    precondition { error_message = \"\" }\n  }"), `"condition" is required`, 6},
 		{"self too early", inside("  lifecycle {\n    precondition { condition = self.mode == \"\" }\n  }"), "only a postcondition has self", 6},
 		{"self elsewhere", inside("  mode = self.path"), "self.path is not declared", 5},

@@ -47,6 +47,9 @@ type lifecycle struct {
 	conditions
 }
 
+// actionTrigger is the block that Terraform has for what tofa has in the actions.
+const actionTrigger = "action_trigger"
+
 // conditionsSchema is all that the lifecycle of a data source has.
 var conditionsSchema = &hcl.BodySchema{Blocks: []hcl.BlockHeaderSchema{{Type: precondition}, {Type: postcondition}}}
 
@@ -82,8 +85,16 @@ func decodeLifecycle(blocks hcl.Blocks, data bool) (lifecycle, hcl.Diagnostics) 
 	}
 	content, remain, diags := blocks[0].Body.PartialContent(&hcl.BodySchema{
 		Attributes: []hcl.AttributeSchema{{Name: "ignore_changes"}, {Name: "ignore_matches"}, {Name: "prevent_destroy"}, {Name: "create_before_destroy"}, {Name: "destroy"}, {Name: "replace_triggered_by"}},
-		Blocks:     conditionsSchema.Blocks,
+		Blocks:     append([]hcl.BlockHeaderSchema{{Type: actionTrigger}}, conditionsSchema.Blocks...),
 	})
+	for _, block := range content.Blocks.OfType(actionTrigger) {
+		diags = append(diags, &hcl.Diagnostic{
+			Severity: hcl.DiagError,
+			Summary:  "Unsupported block",
+			Detail:   "An action tells itself what triggers it: name this resource in the triggered_by of its action block, with on_delete = true for its removal. An action that comes before the resource goes in the depends_on of the resource.",
+			Subject:  block.DefRange.Ptr(),
+		})
+	}
 	others, otherDiags := remain.JustAttributes()
 	diags = append(diags, otherDiags...)
 	for _, other := range inFileOrder(others) {
