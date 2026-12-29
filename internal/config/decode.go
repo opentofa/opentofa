@@ -9,6 +9,8 @@ import (
 	"github.com/hashicorp/hcl/v2"
 	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"github.com/zclconf/go-cty/cty"
+
+	"github.com/opentofa/opentofa/internal/provider"
 )
 
 // Host is a machine the resources are applied to.
@@ -62,6 +64,10 @@ type Resource struct {
 	// Ignored tells which arguments are only used to create the object, nil for
 	// none.
 	Ignored *Ignored
+	// Keeps tells which parts of the object of a provider keep their value once it
+	// exists, and Secret names its attributes whose kept value is sensitive.
+	Keeps  provider.Ignored
+	Secret []string
 	// HostName and Dependencies are the name of the host and the addresses
 	// of the resources this one depends on, directly or through other
 	// declarations.

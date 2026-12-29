@@ -25,6 +25,10 @@ type object struct {
 	// last its value.
 	recorded *state.Object
 	last     cty.Value
+	// ignored is what keeps the value that was found, and masked the last value
+	// with these parts as they were found: their changes are not told.
+	ignored provider.Ignored
+	masked  cty.Value
 	// found is the object as it is, whose value is null when it is absent.
 	found provider.Object
 	// declared is null for an object that is no longer declared.
@@ -37,7 +41,21 @@ type object struct {
 	causes []string
 	// sensitive holds the names of the attributes that must not be shown.
 	sensitive []string
+	// secret holds those whose value is kept and was sensitive.
+	secret []string
 }
+
+// former returns the last value of the object, to tell what changed since.
+func (o *object) former() cty.Value {
+	if o.action == Replace || o.masked == cty.NilVal {
+		// The whole object goes.
+		return o.last
+	}
+	return o.masked
+}
+
+// waits tells that a value which makes the object is not known yet.
+func (o *object) waits() bool { return o.planned == nil || !o.planned.Declared.IsWhollyKnown() }
 
 // value returns the value that the object has once the plan is applied.
 func (o *object) value(schema *provider.Schema) cty.Value {
@@ -104,15 +122,18 @@ func (e *Engine) Value(resource *config.Resource) (cty.Value, hcl.Diagnostics) {
 		if recorded == nil || recorded.Type != resource.Type {
 			return schema.Unknown(resource.Declared), nil
 		}
+		resource.Secret = keptSecret(schema, resource, recorded)
 		return running.Upgrade(e.context, resource.Type, recorded.SchemaVersion, recorded.Value)
 	}
+	former := e.objects[address]
 	if made, ok := e.made[address]; ok {
+		resource.Secret = former.secret
 		return made.Value, nil
 	}
 	declared, _ := resource.Declared.UnmarkDeep()
 	_, configured := e.configured[resource.Provider.Name]
-	former := e.objects[address]
 	if former != nil && former.declared.RawEquals(declared) && (former.planned != nil || !configured) {
+		resource.Secret = former.secret
 		return former.value(schema), nil
 	}
 	diags := running.Validate(e.context, resource.Type, declared)
@@ -124,6 +145,7 @@ func (e *Engine) Value(resource *config.Resource) (cty.Value, hcl.Diagnostics) {
 		return cty.DynamicVal, diags
 	}
 	e.objects[address] = compared
+	resource.Secret = compared.secret
 	return compared.value(schema), diags
 }
 
@@ -151,7 +173,8 @@ func (e *Engine) compare(running *provider.Provider, address string, resource *c
 			return nil, diags
 		}
 	}
-	planned, planDiags := running.Plan(e.context, resource.Type, o.found, declared)
+	o.ignored = resource.Keeps
+	planned, planDiags := running.PlanIgnoring(e.context, resource.Type, o.found, declared, o.ignored)
 	if diags = append(diags, planDiags...); diags.HasErrors() {
 		return nil, diags
 	}
@@ -159,6 +182,11 @@ func (e *Engine) compare(running *provider.Provider, address string, resource *c
 	if o.found.Value.IsNull() {
 		return o, diags
 	}
+	o.masked = o.ignored.Keep(o.found.Value, o.last)
+	if !o.ignored.None() {
+		o.secret = keptSecret(schema, resource, o.recorded)
+	}
+	sensitive := union(o.sensitive, o.secret)
 	for _, path := range planned.Replace {
 		if changes(path, o.found.Value, planned.Value) {
 			o.causes = append(o.causes, provider.PathText(path))
@@ -171,15 +199,32 @@ func (e *Engine) compare(running *provider.Provider, address string, resource *c
 		if diags = append(diags, againDiags...); diags.HasErrors() {
 			return nil, diags
 		}
-		o.planned = again
+		// The new object has the declared values.
+		o.planned, o.secret = again, nil
 	case !planned.Value.RawEquals(o.found.Value):
 		o.action = Update
-	case !o.found.Value.RawEquals(o.last) || !slices.Equal(o.recorded.DependsOn, resource.Dependencies) || !slices.Equal(o.recorded.Sensitive, o.sensitive):
+	case !o.found.Value.RawEquals(o.masked) || !slices.Equal(o.recorded.DependsOn, resource.Dependencies) || !slices.Equal(o.recorded.Sensitive, sensitive):
 		o.action = Refresh
 	default:
 		o.action = None
 	}
+	if o.action != Replace {
+		o.sensitive = sensitive
+	}
 	return o, diags
+}
+
+// keptSecret returns the names of the sensitive attributes of an object that keep a
+// value, whatever is declared now.
+func keptSecret(schema *provider.Schema, resource *config.Resource, recorded *state.Object) []string {
+	return slices.DeleteFunc(resource.Keeps.Names(&schema.Block), func(name string) bool { return !slices.Contains(recorded.Sensitive, name) })
+}
+
+// union returns the names of both lists, sorted, each one once.
+func union(a, b []string) []string {
+	all := slices.Concat(a, b)
+	slices.Sort(all)
+	return slices.Compact(all)
 }
 
 // read reads an object of the state, as it was and as it is.
@@ -330,13 +375,13 @@ func (o *object) record(made provider.Object, schema *provider.Schema, dependsOn
 // applyObject makes the change of an object of a provider.
 func (p *Plan) applyObject(change *Change, done func(*Change)) error {
 	o := change.object
-	if o.action != Delete && o.action != Forget && (o.planned == nil || !o.declared.IsWhollyKnown()) {
+	if o.action != Delete && o.action != Forget && o.waits() {
 		// What it depends on now has its values.
 		if _, err := p.evaluate(); err != nil {
 			return err
 		}
 		settled := p.engine.lookup(change.Address)
-		if settled.planned == nil || !settled.declared.IsWhollyKnown() {
+		if settled.waits() {
 			return errors.New("it depends on a value that is still unknown")
 		}
 		if settled.action != o.action && settled.action != None && settled.action != Refresh && (o.action != Replace || settled.action != Update) || o.planned != nil && !conforms(settled.planned.Value, o.planned.Value) {
@@ -393,15 +438,16 @@ func (p *Plan) applyObject(change *Change, done func(*Change)) error {
 		if o.action == Replace {
 			before = none
 		}
-		made, diags := running.Apply(p.engine.context, o.typeName, before, o.planned.Object, o.declared)
+		made, diags := running.Apply(p.engine.context, o.typeName, before, o.planned.Object, o.planned.Declared)
 		if diags.HasErrors() {
 			// What was made before the failure must not be lost.
 			return errors.Join(withoutPosition(p.engine.tunnels.explain(o.source.Name, diags)), save(made, before.Value.IsNull(), false))
 		}
 		result = made
 	}
-	if o.action != None {
-		if err := save(result, false, true); err != nil {
+	// What is ignored is recorded as it is.
+	if o.action != None || !o.found.Value.RawEquals(o.last) {
+		if err := save(result, false, o.action != None); err != nil {
 			return err
 		}
 	}

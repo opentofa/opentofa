@@ -103,6 +103,34 @@ func WrongArgument(argument hcl.Traversal, detail string) *hcl.Diagnostic {
 	return wrongIgnored(detail, argument.SourceRange())
 }
 
+// keptParts returns the parts of the object of a provider that are ignored.
+func keptParts(resource *Resource, schema *provider.Schema) (provider.Ignored, hcl.Diagnostics) {
+	var keeps provider.Ignored
+	if resource.Ignored == nil {
+		return keeps, nil
+	}
+	keeps.All = resource.Ignored.All
+	var diags hcl.Diagnostics
+	for _, argument := range resource.Ignored.Arguments {
+		path, computed, err := schema.Path(argument)
+		switch {
+		case err != nil:
+			diags = append(diags, WrongArgument(argument, fmt.Sprintf("In a resource %q, %s.", resource.Type, err)))
+		case computed:
+			subject := argument.SourceRange()
+			diags = append(diags, &hcl.Diagnostic{
+				Severity: hcl.DiagWarning,
+				Summary:  "Useless ignore_changes",
+				Detail:   fmt.Sprintf("Only the provider gives a value to %s: ignoring its changes has no effect.", provider.PathText(path)),
+				Subject:  &subject,
+			})
+		default:
+			keeps.Paths = append(keeps.Paths, path)
+		}
+	}
+	return keeps, diags
+}
+
 func inFileOrder(attributes hcl.Attributes) []*hcl.Attribute {
 	var list []*hcl.Attribute
 	for _, attribute := range attributes {

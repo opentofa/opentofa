@@ -179,8 +179,10 @@ func decodeExternal(block *hcl.Block, source *Source) (*Resource, hcl.Diagnostic
 	repeated, remain, diags := block.Body.PartialContent(&hcl.BodySchema{Attributes: repetitionSchema})
 	times, timesDiags := decodeRepetition(repeated)
 	diags = append(diags, timesDiags...)
-	content, remain, contentDiags := remain.PartialContent(&hcl.BodySchema{Attributes: []hcl.AttributeSchema{{Name: "depends_on"}}})
+	content, remain, contentDiags := remain.PartialContent(&hcl.BodySchema{Attributes: []hcl.AttributeSchema{{Name: "depends_on"}}, Blocks: []hcl.BlockHeaderSchema{lifecycleHeader}})
 	diags = append(diags, contentDiags...)
+	ignored, ignoredDiags := decodeLifecycle(content.Blocks)
+	diags = append(diags, ignoredDiags...)
 	resource := &Resource{
 		Type:       block.Labels[0],
 		Name:       block.Labels[1],
@@ -188,6 +190,7 @@ func decodeExternal(block *hcl.Block, source *Source) (*Resource, hcl.Diagnostic
 		Privileged: cty.False,
 		Rollback:   cty.NullVal(cty.Number),
 		CreateOnly: cty.False,
+		Ignored:    ignored,
 		Range:      block.DefRange,
 		repetition: times,
 		body:       remain,
@@ -275,6 +278,11 @@ func (r *resolver) addExternal(address string, block *Resource) hcl.Diagnostics 
 	if diags.HasErrors() {
 		return diags
 	}
+	keeps, ignoredDiags := keptParts(block, schema)
+	if ignoredDiags.HasErrors() {
+		return ignoredDiags
+	}
+	diags = append(diags, ignoredDiags...)
 	spec := schema.Spec()
 	references := dynblock.VariablesHCLDec(block.body, spec)
 	r.nodes[address] = node{
@@ -287,6 +295,7 @@ func (r *resolver) addExternal(address string, block *Resource) hcl.Diagnostics 
 			return r.repeat(known, block.repetition, func(one instance, known scope) (cty.Value, hcl.Diagnostics) {
 				resource := *block
 				resource.Module = r.prefix
+				resource.Keeps = keeps
 				resource.Name += one.suffix
 				resource.Undetermined = r.undetermined || one.suffix == unknownSuffix
 				resource.Dependencies = union(r.dependenciesOf(references), r.inherited[providerNode(block.Provider.Name)], r.after)
@@ -323,12 +332,16 @@ func (r *resolver) addExternal(address string, block *Resource) hcl.Diagnostics 
 				}
 				// What is sensitive in the declaration still is in the result.
 				_, marks := declared.UnmarkDeepWithPaths()
-				resource.Value = schema.Mark(value.MarkWithPaths(marks), sensitive)
+				value = value.MarkWithPaths(marks)
+				for _, name := range resource.Secret {
+					value = value.MarkWithPaths([]cty.PathValueMarks{{Path: cty.GetAttrPath(name), Marks: cty.NewValueMarks(sensitive)}})
+				}
+				resource.Value = schema.Mark(value, sensitive)
 				return resource.Value, diags
 			})
 		},
 	}
-	return nil
+	return diags
 }
 
 // at gives a position to the diagnostics that have none.

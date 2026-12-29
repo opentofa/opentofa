@@ -68,7 +68,7 @@ func (p *Plan) describe(madeAt time.Time) ([]byte, error) {
 			return nil, err
 		}
 		if o := change.object; o != nil {
-			one.Drifted = o.recorded != nil && !o.found.Value.RawEquals(o.last)
+			one.Drifted = o.recorded != nil && !o.found.Value.RawEquals(o.former())
 		}
 		shown.Changes = append(shown.Changes, one)
 	}

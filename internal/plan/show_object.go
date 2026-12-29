@@ -46,9 +46,9 @@ func (c *Change) showObject(text *strings.Builder) {
 	if o.recorded != nil {
 		if o.found.Value.IsNull() {
 			text.WriteString("  drift: deleted outside of tofa\n")
-		} else if !o.found.Value.RawEquals(o.last) {
+		} else if !o.found.Value.RawEquals(o.former()) {
 			text.WriteString("  drift: changed outside of tofa\n")
-			o.showDifference(text, "  ", o.last, o.found.Value)
+			o.showDifference(text, "  ", o.former(), o.found.Value)
 		}
 	}
 	switch o.action {

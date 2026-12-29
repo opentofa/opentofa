@@ -20,6 +20,7 @@ import (
 	"github.com/zclconf/go-cty/cty/msgpack"
 
 	"github.com/opentofa/opentofa/internal/config"
+	"github.com/opentofa/opentofa/internal/provider"
 	"github.com/opentofa/opentofa/internal/provider/registry"
 	"github.com/opentofa/opentofa/internal/resource"
 	"github.com/opentofa/opentofa/internal/state"
@@ -234,9 +235,14 @@ func (c *Change) sum() (string, error) {
 	}
 	if o := c.object; o != nil {
 		covered.ObjectCauses = o.causes
-		values["found"], values["declared"] = o.found.Value, o.declared
+		ignored := o.ignored
+		if o.action == Replace {
+			ignored = provider.Ignored{}
+		}
+		// What is ignored may change until the apply.
+		values["found"], values["declared"] = ignored.Keep(o.declared, o.found.Value), o.declared
 		if o.planned != nil {
-			values["planned"] = o.planned.Value
+			values["planned"] = ignored.Keep(o.declared, o.planned.Value)
 		}
 	}
 	covered.Values = map[string][]byte{}
