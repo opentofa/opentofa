@@ -1,0 +1,316 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Chris <goabonga@pm.me>
+
+// Package providertest is a provider for the tests: the test program starts
+// itself as a provider. It keeps each object in a file, which a test can change
+// or delete.
+package providertest
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/hashicorp/go-plugin"
+	"github.com/zclconf/go-cty/cty"
+	ctyjson "github.com/zclconf/go-cty/cty/json"
+	"github.com/zclconf/go-cty/cty/msgpack"
+	"google.golang.org/grpc"
+
+	"github.com/opentofa/opentofa/internal/provider"
+	"github.com/opentofa/opentofa/internal/provider/tfplugin5"
+)
+
+// Main runs the tests, or the provider when the test program was started as
+// one. A package that uses the provider calls it in its TestMain.
+func Main(m *testing.M) {
+	Serve()
+	os.Exit(m.Run())
+}
+
+// Serve is for a package that has its own TestMain: it never returns when the
+// test program was started as a provider.
+func Serve() {
+	if os.Getenv(provider.Handshake.MagicCookieKey) != provider.Handshake.MagicCookieValue {
+		return
+	}
+	plugin.Serve(&plugin.ServeConfig{
+		HandshakeConfig:  provider.Handshake,
+		VersionedPlugins: map[int]plugin.PluginSet{5: {"provider": service{}}},
+		GRPCServer:       plugin.DefaultGRPCServer,
+	})
+	os.Exit(0)
+}
+
+// Program returns the path of the provider.
+func Program(t *testing.T) string {
+	t.Helper()
+	program, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return program
+}
+
+// Link puts the provider in a directory, under the name terraform-provider-test.
+func Link(t *testing.T, dir string) {
+	t.Helper()
+	if err := os.Symlink(Program(t), filepath.Join(dir, "terraform-provider-test")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Path returns the file of the object with a name, in the directory given to
+// the provider.
+func Path(dir, name string) string { return filepath.Join(dir, name+".json") }
+
+type service struct {
+	plugin.NetRPCUnsupportedPlugin
+}
+
+func (service) GRPCServer(_ *plugin.GRPCBroker, s *grpc.Server) error {
+	tfplugin5.RegisterProviderServer(s, &server{})
+	return nil
+}
+
+func (service) GRPCClient(context.Context, *plugin.GRPCBroker, *grpc.ClientConn) (any, error) {
+	return nil, errors.New("this is a provider")
+}
+
+// The type of resource is test_thing. Its name cannot change, its size can. Its
+// id, its secret and the labels of its rules are computed.
+var (
+	configType = cty.Object(map[string]cty.Type{"dir": cty.String})
+	ruleType   = cty.Object(map[string]cty.Type{"port": cty.Number, "label": cty.String})
+	thingType  = cty.Object(map[string]cty.Type{
+		"name": cty.String, "size": cty.Number, "id": cty.String, "secret": cty.String, "rule": cty.List(ruleType),
+	})
+)
+
+const (
+	typeName = "test_thing"
+	version  = 1
+)
+
+func attribute(name string, ty cty.Type, set func(*tfplugin5.Schema_Attribute)) *tfplugin5.Schema_Attribute {
+	text, err := ctyjson.MarshalType(ty)
+	if err != nil {
+		panic(err) // The types are above.
+	}
+	one := &tfplugin5.Schema_Attribute{Name: name, Type: text}
+	set(one)
+	return one
+}
+
+func required(a *tfplugin5.Schema_Attribute) { a.Required = true }
+func optional(a *tfplugin5.Schema_Attribute) { a.Optional = true }
+func computed(a *tfplugin5.Schema_Attribute) { a.Computed = true }
+
+type server struct {
+	tfplugin5.UnimplementedProviderServer
+	dir string
+}
+
+func (*server) GetSchema(context.Context, *tfplugin5.GetProviderSchema_Request) (*tfplugin5.GetProviderSchema_Response, error) {
+	return &tfplugin5.GetProviderSchema_Response{
+		Provider: &tfplugin5.Schema{Block: &tfplugin5.Schema_Block{Attributes: []*tfplugin5.Schema_Attribute{attribute("dir", cty.String, required)}}},
+		ResourceSchemas: map[string]*tfplugin5.Schema{typeName: {
+			Version: version,
+			Block: &tfplugin5.Schema_Block{
+				Attributes: []*tfplugin5.Schema_Attribute{
+					attribute("name", cty.String, required),
+					attribute("size", cty.Number, optional),
+					attribute("id", cty.String, computed),
+					attribute("secret", cty.String, func(a *tfplugin5.Schema_Attribute) { a.Computed, a.Sensitive = true, true }),
+				},
+				BlockTypes: []*tfplugin5.Schema_NestedBlock{{
+					TypeName: "rule",
+					Nesting:  tfplugin5.Schema_NestedBlock_LIST,
+					Block: &tfplugin5.Schema_Block{Attributes: []*tfplugin5.Schema_Attribute{
+						attribute("port", cty.Number, required),
+						attribute("label", cty.String, func(a *tfplugin5.Schema_Attribute) { a.Optional, a.Computed = true, true }),
+					}},
+				}},
+			},
+		}},
+	}, nil
+}
+
+func (*server) PrepareProviderConfig(_ context.Context, r *tfplugin5.PrepareProviderConfig_Request) (*tfplugin5.PrepareProviderConfig_Response, error) {
+	return &tfplugin5.PrepareProviderConfig_Response{PreparedConfig: r.Config}, nil
+}
+
+func (s *server) Configure(_ context.Context, r *tfplugin5.Configure_Request) (*tfplugin5.Configure_Response, error) {
+	config, err := msgpack.Unmarshal(r.Config.Msgpack, configType)
+	if err != nil {
+		return nil, err
+	}
+	s.dir = config.GetAttr("dir").AsString()
+	if _, err := os.Stat(s.dir); err != nil {
+		return &tfplugin5.Configure_Response{Diagnostics: problem("No directory", "The directory does not exist.", "dir")}, nil
+	}
+	return &tfplugin5.Configure_Response{}, nil
+}
+
+func (*server) ValidateResourceTypeConfig(_ context.Context, r *tfplugin5.ValidateResourceTypeConfig_Request) (*tfplugin5.ValidateResourceTypeConfig_Response, error) {
+	declared, err := read(r.Config)
+	if err != nil {
+		return nil, err
+	}
+	response := &tfplugin5.ValidateResourceTypeConfig_Response{}
+	if size := declared.GetAttr("size"); size.IsKnown() && !size.IsNull() && size.LessThan(cty.Zero).True() {
+		response.Diagnostics = problem("Invalid size", "A size is 0 or more.", "size")
+	}
+	return response, nil
+}
+
+// UpgradeResourceState renames the attribute that the version 0 had.
+func (*server) UpgradeResourceState(_ context.Context, r *tfplugin5.UpgradeResourceState_Request) (*tfplugin5.UpgradeResourceState_Response, error) {
+	saved := map[string]any{}
+	if err := json.Unmarshal(r.RawState.Json, &saved); err != nil {
+		return nil, err
+	}
+	if r.Version == 0 {
+		saved["name"] = saved["title"]
+		delete(saved, "title")
+	}
+	text, err := json.Marshal(saved)
+	if err != nil {
+		return nil, err
+	}
+	return &tfplugin5.UpgradeResourceState_Response{UpgradedState: &tfplugin5.DynamicValue{Json: text}}, nil
+}
+
+func (s *server) ReadResource(_ context.Context, r *tfplugin5.ReadResource_Request) (*tfplugin5.ReadResource_Response, error) {
+	current, err := read(r.CurrentState)
+	if err != nil {
+		return nil, err
+	}
+	data, err := os.ReadFile(Path(s.dir, current.GetAttr("name").AsString()))
+	found := cty.NullVal(thingType)
+	if err == nil {
+		found, err = ctyjson.Unmarshal(data, thingType)
+	} else if errors.Is(err, fs.ErrNotExist) {
+		err = nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	state, err := write(found)
+	return &tfplugin5.ReadResource_Response{NewState: state, Private: r.Private}, err
+}
+
+func (*server) PlanResourceChange(_ context.Context, r *tfplugin5.PlanResourceChange_Request) (*tfplugin5.PlanResourceChange_Response, error) {
+	proposed, err := read(r.ProposedNewState)
+	if err != nil || proposed.IsNull() {
+		return &tfplugin5.PlanResourceChange_Response{PlannedState: r.ProposedNewState}, err
+	}
+	prior, err := read(r.PriorState)
+	if err != nil {
+		return nil, err
+	}
+	response := &tfplugin5.PlanResourceChange_Response{PlannedPrivate: r.PriorPrivate}
+	values := proposed.AsValueMap()
+	if !prior.IsNull() && !prior.GetAttr("name").RawEquals(values["name"]) {
+		response.RequiresReplace = append(response.RequiresReplace, path("name"))
+	}
+	for _, name := range []string{"id", "secret"} {
+		if values[name].IsNull() {
+			values[name] = cty.UnknownVal(cty.String)
+		}
+	}
+	if !values["rule"].IsKnown() {
+		response.PlannedState, err = write(cty.ObjectVal(values))
+		return response, err
+	}
+	values["rule"] = rules(values["rule"], func(rule map[string]cty.Value) {
+		if rule["label"].IsNull() {
+			rule["label"] = cty.UnknownVal(cty.String)
+		}
+	})
+	response.PlannedState, err = write(cty.ObjectVal(values))
+	return response, err
+}
+
+func (s *server) ApplyResourceChange(_ context.Context, r *tfplugin5.ApplyResourceChange_Request) (*tfplugin5.ApplyResourceChange_Response, error) {
+	planned, err := read(r.PlannedState)
+	if err != nil {
+		return nil, err
+	}
+	if planned.IsNull() {
+		prior, err := read(r.PriorState)
+		if err != nil {
+			return nil, err
+		}
+		if err := os.Remove(Path(s.dir, prior.GetAttr("name").AsString())); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, err
+		}
+		return &tfplugin5.ApplyResourceChange_Response{NewState: r.PlannedState}, nil
+	}
+	values := planned.AsValueMap()
+	name := values["name"].AsString()
+	response := &tfplugin5.ApplyResourceChange_Response{Private: []byte("private of " + name)}
+	if name == "refused" {
+		response.NewState = r.PriorState
+		response.Diagnostics = problem("Refused", "This name is refused.", "name")
+		return response, nil
+	}
+	if !values["id"].IsKnown() {
+		values["id"] = cty.StringVal("id of " + name)
+	}
+	if !values["secret"].IsKnown() {
+		values["secret"] = cty.StringVal("secret of " + name)
+	}
+	values["rule"] = rules(values["rule"], func(rule map[string]cty.Value) {
+		if !rule["label"].IsKnown() {
+			rule["label"] = cty.StringVal("port " + rule["port"].AsBigFloat().String())
+		}
+	})
+	made := cty.ObjectVal(values)
+	data, err := ctyjson.Marshal(made, thingType)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(Path(s.dir, name), data, 0o600); err != nil {
+		return nil, err
+	}
+	if name == "half" {
+		response.Diagnostics = problem("Interrupted", "The object was made, but not finished.", "name")
+	}
+	response.NewState, err = write(made)
+	return response, err
+}
+
+func rules(list cty.Value, change func(map[string]cty.Value)) cty.Value {
+	if list.IsNull() || list.LengthInt() == 0 {
+		return cty.ListValEmpty(ruleType)
+	}
+	var changed []cty.Value
+	for _, rule := range list.AsValueSlice() {
+		values := rule.AsValueMap()
+		change(values)
+		changed = append(changed, cty.ObjectVal(values))
+	}
+	return cty.ListVal(changed)
+}
+
+func read(from *tfplugin5.DynamicValue) (cty.Value, error) {
+	return msgpack.Unmarshal(from.Msgpack, thingType)
+}
+
+func write(value cty.Value) (*tfplugin5.DynamicValue, error) {
+	data, err := msgpack.Marshal(value, thingType)
+	return &tfplugin5.DynamicValue{Msgpack: data}, err
+}
+
+func path(name string) *tfplugin5.AttributePath {
+	return &tfplugin5.AttributePath{Steps: []*tfplugin5.AttributePath_Step{{Selector: &tfplugin5.AttributePath_Step_AttributeName{AttributeName: name}}}}
+}
+
+func problem(summary, detail, name string) []*tfplugin5.Diagnostic {
+	return []*tfplugin5.Diagnostic{{Severity: tfplugin5.Diagnostic_ERROR, Summary: summary, Detail: detail, Attribute: path(name)}}
+}
