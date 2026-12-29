@@ -82,11 +82,13 @@ Command options:
                     with init, install the providers that run on a machine for
                     its platform too, such as linux_arm64; can be repeated
   -check            with docs, fail when README.md is missing or out of date
+  -no-color         show no color, even on a terminal
 
 Options:
   -chdir=DIR  go to this directory before anything else
   -help       show this help
   -version    show the version
+  -no-color   as with a command
 `
 
 // execute runs the command line and returns its exit code.
@@ -94,7 +96,10 @@ func execute(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	flags := newFlags("tofa")
 	showVersion := flags.Bool("version", false)
 	directory := flags.String("chdir")
-	stdout, stderr = screenOf(stdout), screenOf(stderr)
+	addNoColor(flags)
+	if !disablesColor(args) {
+		stdout, stderr = screenOf(stdout), screenOf(stderr)
+	}
 	err := flags.parseGlobal(args)
 	startedIn = *directory
 	if err == nil && *directory != "" {

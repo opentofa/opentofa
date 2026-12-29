@@ -60,6 +60,7 @@ func (s source) load(engine config.Engine) (*config.Config, hcl.Diagnostics) {
 
 // parse parses the options of a command. The command ends with the code when ok is false.
 func parse(flags *flagSet, args []string, stdout, stderr io.Writer) (code int, ok bool) {
+	addNoColor(flags)
 	switch err := flags.parse(args); {
 	case errors.Is(err, errHelp):
 		return printTo(stdout, usage), false
