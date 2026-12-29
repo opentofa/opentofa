@@ -559,6 +559,62 @@ output "messages" {
   `module.motd["web1"].file.motd`. A resource that moves into a module, or out of
   one, keeps what it manages: only the state changes.
 
+## Providers
+
+A provider manages what is on no machine: the servers of a cloud, a DNS record,
+a random password. `tofa` runs the existing providers of Terraform and OpenTofu
+that speak the version 5 of their protocol:
+
+```hcl
+providers {
+  random = { source = "./terraform-provider-random" }
+}
+
+resource "random_password" "db" {
+  length = 24
+}
+
+resource "file" "password" {
+  host    = host.web1
+  path    = "/etc/app/password"
+  content = random_password.db.result
+}
+```
+
+- `source` is the path of the program of the provider, from the directory of the
+  file. It starts with `./` or `../`. Only run a provider that you trust: it is
+  a program that runs on this computer, as you.
+- A type of resource belongs to the provider whose name it starts with. It has
+  no `host`, and the arguments that the provider documents. `for_each`, `count`,
+  `depends_on` and `dynamic` blocks work as elsewhere.
+- `provider "NAME" { ... }` configures a provider that needs it. Only the
+  configuration that is applied has this block; a module lists the providers it
+  uses.
+- The provider runs on this computer, not on the machines.
+
+What a provider only knows once it has made an object is shown as
+`(known after apply)`, also in the files and the outputs that use it. During the
+apply, each of them gets its value just before it is changed. `apply` stops
+when a change is then no longer the one that the plan announced, and never
+overwrites a file that the plan could not see. A `count` or a `for_each`
+cannot depend on such a value.
+
+An attribute that the provider says is sensitive is never shown, nor are the
+files and the outputs that use it. The state has it, encrypted.
+
+The objects are read again by each plan, which shows what changed outside of
+`tofa`:
+
+- A change that the provider cannot make in place deletes the object, then makes
+  another one: the plan says `replace`, and for which attributes.
+- An object whose creation failed halfway is kept in the state, and replaced by
+  the next `apply`.
+- An object whose address changes is deleted and made again.
+- Keep the provider in the configuration until its objects are deleted.
+
+An interruption, such as Ctrl-C, lets the changes under way end, so that no
+object is lost. A second one stops at once.
+
 ## Tests of a configuration
 
 `tofa test` checks what a configuration or a module gives for some
