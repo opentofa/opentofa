@@ -223,9 +223,9 @@ func TestInstallRefuses(t *testing.T) {
 		}, nil, "unexpected EOF"},
 		{"another protocol", func(w *world, _ registrytest.Release) {
 			r := w.release("1.1.0")
-			r.Protocols = []string{"6.0"}
+			r.Protocols = []string{"7.0"}
 			w.server.Publish(r)
-		}, nil, `speaks the version "6.0" of the protocol of the providers, and tofa only the version 5. The newest one that does is 1.0.0`},
+		}, nil, `speaks the version "7.0" of the protocol of the providers, and tofa only the versions 5 and 6. The newest one that does is 1.0.0`},
 		{"another platform", func(w *world, _ registrytest.Release) {
 			r := w.release("1.1.0")
 			r.Platforms = []string{"plan9_mips"}

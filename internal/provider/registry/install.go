@@ -18,8 +18,8 @@ import (
 	"strings"
 )
 
-// protocol is the version of the protocol of the providers that tofa speaks.
-const protocol = "5"
+// protocols are the versions of the protocol of the providers that tofa speaks.
+var protocols = []string{"5", "6"}
 
 // archiveHash is the start of the hash of an archive in the lock file.
 const archiveHash = "zh:"
@@ -222,17 +222,17 @@ func (i *Installer) choose(ctx context.Context, address Address, needed []Requir
 	return &Lock{Address: address.String(), Version: version, Constraints: joined}, nil
 }
 
-// speaks tells whether a provider speaks the protocol of tofa. A registry may
+// speaks tells whether a provider speaks a protocol of tofa. A registry may
 // not tell which ones it speaks: it is seen when the provider starts.
-func speaks(protocols []string) bool {
-	return len(protocols) == 0 || slices.ContainsFunc(protocols, func(one string) bool {
+func speaks(spoken []string) bool {
+	return len(spoken) == 0 || slices.ContainsFunc(spoken, func(one string) bool {
 		major, _, _ := strings.Cut(one, ".")
-		return major == protocol
+		return slices.Contains(protocols, major)
 	})
 }
 
-func unspoken(version string, protocols []string) error {
-	return fmt.Errorf("the version %s speaks the version %q of the protocol of the providers, and tofa only the version %s", version, strings.Join(protocols, ", "), protocol)
+func unspoken(version string, spoken []string) error {
+	return fmt.Errorf("the version %s speaks the version %q of the protocol of the providers, and tofa only the versions %s", version, strings.Join(spoken, ", "), strings.Join(protocols, " and "))
 }
 
 // download gets a version, checks it and unpacks it in a directory. It
