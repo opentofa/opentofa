@@ -16,6 +16,7 @@ import (
 
 	"github.com/opentofa/opentofa/internal/config"
 	"github.com/opentofa/opentofa/internal/plan"
+	"github.com/opentofa/opentofa/internal/provider"
 	"github.com/opentofa/opentofa/internal/provider/providertest"
 	"github.com/opentofa/opentofa/internal/provider/registry"
 )
@@ -214,5 +215,37 @@ func TestProviderOfTheCurrentDirectory(t *testing.T) {
 	defer engine.Close()
 	if _, diags := config.Load(".", nil, engine); diags.HasErrors() {
 		t.Error(diags)
+	}
+}
+
+func TestLifecycleOfAnObject(t *testing.T) {
+	thing := func(list string) string {
+		return declared + "resource \"test_thing\" \"a\" {\n  name = \"a\"\n  rule { port = 80 }\n  lifecycle { ignore_changes = " + list + " }\n}\n"
+	}
+	c, diags := load(t, map[string]string{"main.hcl": thing(`[size, rule[0].port]`)})
+	if diags.HasErrors() {
+		t.Fatal(diags)
+	}
+	if keeps := c.Resources["test_thing.a"].Keeps; keeps.All || len(keeps.Paths) != 2 || provider.PathText(keeps.Paths[1]) != "rule[0].port" {
+		t.Errorf("got %+v", keeps)
+	}
+	c, diags = load(t, map[string]string{"main.hcl": thing("[size, id]")})
+	if diags.HasErrors() || len(diags) != 1 || !strings.Contains(diags[0].Detail, "Only the provider gives a value to id") {
+		t.Errorf("got %v, want a warning", diags)
+	}
+	if len(c.Resources["test_thing.a"].Keeps.Paths) != 1 {
+		t.Error("a computed attribute is ignored")
+	}
+	for list, want := range map[string]string{
+		"[colour]":        `the resource has no argument "colour".`,
+		"[count]":         `no argument "count"`,
+		"[all]":           "without brackets",
+		"[name.first]":    "name has no parts",
+		"[rule[0].color]": `rule[0] has no argument "color"`,
+		`[rule["a"]]`:     "number from 0",
+	} {
+		if _, diags := load(t, map[string]string{"main.hcl": thing(list)}); len(diags) != 1 || !strings.Contains(diags[0].Detail, want) || diags[0].Subject.Start.Line != 10 {
+			t.Errorf("%s: got %v, want %q", list, diags, want)
+		}
 	}
 }

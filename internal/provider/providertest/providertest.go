@@ -419,6 +419,13 @@ func (s *server) ApplyResourceChange(_ context.Context, r *tfplugin5.ApplyResour
 		}
 		return &tfplugin5.ApplyResourceChange_Response{NewState: r.PlannedState}, nil
 	}
+	declared, err := read(r.Config)
+	if err != nil {
+		return nil, err
+	}
+	if size := declared.GetAttr("size"); !size.IsNull() && !size.RawEquals(planned.GetAttr("size")) && planned.GetAttr("name").AsString() != Legacy {
+		return &tfplugin5.ApplyResourceChange_Response{NewState: r.PriorState, Diagnostics: problem("Another size", "The planned size is not the declared one.", "size")}, nil
+	}
 	values := planned.AsValueMap()
 	name := values["name"].AsString()
 	response := &tfplugin5.ApplyResourceChange_Response{Private: []byte("private of " + name)}
