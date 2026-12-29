@@ -4,7 +4,6 @@
 package cli
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -34,7 +33,7 @@ func removeState(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return failure(stderr, err)
 	}
-	forgotten, err := forgetIn(saved, flags.Arg(0))
+	forgotten, err := forgetIn(saved, flags.Arg(0), stderr)
 	if err != nil {
 		return failure(stderr, err)
 	}
@@ -48,12 +47,12 @@ func removeState(args []string, stdout, stderr io.Writer) int {
 
 // forgetIn forgets a resource, or all those of a host, and returns their
 // addresses.
-func forgetIn(store *state.Store, name string) (forgotten []string, err error) {
-	unlock, err := store.Lock()
+func forgetIn(store *state.Store, name string, stderr io.Writer) (forgotten []string, err error) {
+	unlock, err := lock(store, stderr)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { err = errors.Join(err, unlock()) }()
+	defer unlock()
 	recorded, err := store.Read()
 	if err != nil {
 		return nil, err

@@ -7,8 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/hashicorp/hcl/v2"
@@ -79,20 +77,6 @@ func addSource(flags *flagSet, from *source) {
 
 // addSSHConfig adds the option of the commands that reach the hosts.
 func addSSHConfig(flags *flagSet) *string { return flags.String("ssh-config") }
-
-// store returns the store of the state of a configuration, and the file of its
-// key.
-func store(dir string) (*state.Store, string, error) {
-	key := os.Getenv("TOFA_KEY_FILE")
-	if key == "" {
-		home, err := os.UserConfigDir()
-		if err != nil {
-			return nil, "", err
-		}
-		key = filepath.Join(home, "tofa", "key.txt")
-	}
-	return state.NewStore(dir, key), key, nil
-}
 
 // warnNewKey tells that the key of the states was created: losing it loses
 // them.

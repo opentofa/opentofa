@@ -5,10 +5,12 @@ package cli
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
 
+	"github.com/opentofa/opentofa/internal/config"
 	"github.com/opentofa/opentofa/internal/plan"
 )
 
@@ -55,12 +57,12 @@ func change(command string, planned planner, args []string, stdin io.Reader, std
 	if err != nil {
 		return failure(stderr, err)
 	}
-	unlock, err := saved.Lock()
+	unlock, err := lock(saved, stderr)
 	if err != nil {
 		return failure(stderr, err)
 	}
 	defer func() { warnNewKey(stderr, saved, key) }()
-	defer func() { _ = unlock() }()
+	defer unlock()
 
 	changes, code := makePlan(planned, command != "apply", from, saved, stdout, stderr)
 	if code != ExitOK {
@@ -116,6 +118,10 @@ func confirm(stdin io.Reader, stdout io.Writer) bool {
 }
 
 func failure(stderr io.Writer, err error) int {
+	var mistake *configurationError
+	if errors.As(err, &mistake) {
+		return report(stderr, &config.Config{Files: mistake.files}, mistake.Diagnostics)
+	}
 	_, _ = fmt.Fprintf(stderr, "tofa: %s\n", err)
 	return ExitError
 }
