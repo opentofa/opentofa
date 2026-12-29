@@ -1306,6 +1306,72 @@ These rules are the same for what this section describes:
   not take it apart.
 - A member that says "if any" below is absent otherwise.
 
+### JSON of a plan
+
+`tofa show -json FILE` writes a [saved plan](#saved-plan). It needs its key, but no
+machine.
+
+```bash
+# What would be deleted, or deleted and made again?
+tofa show -json web.plan | jq -r '.changes[]
+  | select(.action == "delete" or .action == "replace") | .address'
+```
+
+| Member | Content |
+| --- | --- |
+| `format`, `tofa_version` | `1` and the version |
+| `made_at` | when the plan was made |
+| `changes` | the changes, in the order of the plan |
+| `unchanged` | the resources, the objects and the actions with nothing to do, as in `changes`, with the action `no change` |
+| `outputs` | the outputs that change, by name |
+| `variables` | by name: `sensitive`; `value`, absent when it is sensitive or when the variable has none |
+| `state` | `encrypted` or `clear` when the apply changes [the form of the state](#state-in-clear), absent otherwise |
+| `configuration` | what the files declare, as in the [JSON of a configuration](#json-of-a-configuration) without its first two members, and with the modules that it calls: each one of `modules` has the same members in `module` |
+
+A change has:
+
+| Member | Content |
+| --- | --- |
+| `address` | its address; `former` is the one that it had before, if it is renamed |
+| `kind` | `resource` for a resource of a machine, `object` for one of a provider, `action` |
+| `type` | the type, such as `file`; `provider` is the name of the provider of an object |
+| `host` | the name of the host, if any |
+| `action` | `create`, `update`, `replace`, `delete`, `run`, or, when only the state changes, `adopt`, `refresh`, `rename` or `forget`; `no change` when the apply has to look first |
+| `unanswered` | `true` when the machine cannot tell yet whether it is done: the apply looks again |
+| `drifted` | whether it changed outside of tofa since it was last applied |
+| `before` | what was found, `null` when there is nothing |
+| `after` | what it becomes, `null` when it is removed |
+| `applied` | what was last applied, only when it is not the same as `before`. The difference is the drift when `drifted` is true. What is [ignored](#arguments-that-change-by-themselves) is as it was found |
+| `replaced_for` | with `replace`, the arguments that cannot change without another object, if any |
+| `unfinished` | `true` when the creation of the object failed the last time: it is replaced |
+| `triggered_by` | the changes that trigger an action, if any |
+| `depends_on` | the addresses that it comes after, if any |
+
+`before`, `after` and `applied` have:
+
+| Member | Content |
+| --- | --- |
+| `values` | the attributes that are known and not sensitive, by name. Those of a resource of a machine are texts. `after` has those that are declared, which can be fewer than those of `before` |
+| `sha256` | the sum of the content of a file, never the content |
+| `sensitive` | the names of the attributes that are, or were, sensitive: a whole attribute is hidden when a part of it is |
+| `unknown` | the names of those that are known after the apply |
+| `partial` | of those of `unknown`, the ones that are known in part, by name, with `null` for the rest |
+| `unknown_parts` | the paths of these `null`, such as `rule[0].id`. Those of a set are in the order of `partial` |
+| `brought` | the versions of the packages that came with a package, by name |
+
+All but `values` are absent when they have nothing.
+
+An output has `action` (`create`, `update` or `delete`), `before` and `after`, `sensitive`
+and `unknown`. Both values are `null` when it is sensitive, and `after` is when it is
+known after the apply.
+
+The JSON is made with the plan. For a plan that an earlier `tofa` saved, it is the one
+of that version, without `tofa_version` and what came with it. A saved plan that this
+version cannot read is refused.
+
+A plan has no member for its checks: a validation of a variable that is false stops
+`plan`, and there is no plan.
+
 ### JSON of a configuration
 
 `tofa docs -json` writes what the files of a directory declare, before anything
@@ -1676,9 +1742,12 @@ from another computer:
 
 ```bash
 tofa plan -out=web.plan
-tofa show web.plan          # what plan showed; -json for another program
+tofa show web.plan          # what plan showed
+tofa show -json web.plan   # the same for another program
 tofa apply web.plan
 ```
+
+The [JSON of a plan](#json-of-a-plan) is described with the others.
 
 The file holds the configuration, with its modules, the remote ones too, and the files that it reads,
 the values of the variables, the versions of the providers and the outputs of the
