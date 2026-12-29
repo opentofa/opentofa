@@ -145,6 +145,7 @@ func TestIgnoredPartsKeepTheirValue(t *testing.T) {
 		{"a key of any value", "any", "any.a", cty.ObjectVal(map[string]cty.Value{"a": cty.True}), cty.ObjectVal(map[string]cty.Value{"b": text("x")}), cty.ObjectVal(map[string]cty.Value{"a": cty.True, "b": text("x")})},
 		{"a part of an element", "deep", `deep["x"].a`, deep("x", "1", "1"), deep("x", "2", "2"), deep("x", "1", "2")},
 		{"a part of a missing element", "deep", `deep["x"].a`, deep("x", "1", "1"), deep("y", "2", "2"), deep("y", "2", "2")},
+		{"a part of an element of an empty map", "deep", `deep["x"].a`, deep("x", "1", "1"), cty.MapValEmpty(cty.Object(map[string]cty.Type{"a": cty.String, "b": cty.String})), cty.MapValEmpty(cty.Object(map[string]cty.Type{"a": cty.String, "b": cty.String}))},
 		{"a part of a new element", "deep", `deep["x"].a`, deep("y", "1", "1"), deep("x", "2", "2"), deep("x", "2", "2")},
 		{"a part of a block", "rule", "rule[0].port", list(rule(1, text("x"), text("l"))), list(rule(2, none, none)), list(rule(1, none, none))},
 		// What only the provider gives cannot be declared.
