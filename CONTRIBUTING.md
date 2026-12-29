@@ -54,9 +54,11 @@ its commits re-signed.
 ## Dependencies
 
 A module is added in the commit that first imports it, with `go get` then
-`go mod tidy`. The development tools (golangci-lint, GoReleaser) each
-have their own module under `tools/`, so that their dependencies neither
-conflict nor reach the command.
+`go mod tidy`. The development tools (golangci-lint, GoReleaser, Buf and
+the generators it runs) each have their own module under `tools/`, so that
+their dependencies neither conflict nor reach the command.
+`make generate` writes the code of the protocol of the providers again,
+after a change of its `.proto` file.
 Dependabot updates the GitHub Actions, the modules and the tools every
 week; the `dependabot-rewrite` workflow turns its commits into signed
 Conventional Commits: `ci` for an action, `fix(deps)` for a module compiled
