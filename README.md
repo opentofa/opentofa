@@ -1698,6 +1698,7 @@ make lab-up        # create or start the machines, wait for SSH
 make lab-status    # state, address and SSH access of the machines
 make lab-plan      # show what lab/config changes on the machines
 make lab-apply     # apply lab/config on the machines, without asking
+make lab-remove    # remove from the machines what lab/config manages
 make lab-down      # stop the machines, keep their disks
 make lab-destroy   # delete the machines, their disks and the network
 ```
@@ -1714,11 +1715,29 @@ downloads the pinned images, about 3 GB, and checks their sums.
 | `node2` | `10.36.10.12` | Debian 13 |
 | `centos` | `10.36.10.13` | CentOS Stream 10 |
 | `arch` | `10.36.10.14` | Arch Linux |
+| `bastion` | `10.36.10.20` | Debian 13 |
+| `server1` | `10.36.10.21` | Debian 13 |
+| `server2` | `10.36.10.22` | Debian 13 |
+| `server3` | `10.36.10.23` | Debian 13 |
+
+The three servers refuse the SSH connections that do not come from the bastion. The
+SSH configuration of the lab goes through it, with `ProxyJump`, and so does `tofa`.
+Together, the machines can use 11 GB of memory.
 
 `lab/config/` is a tofa configuration to try the command on real
 machines. `lab-plan` and `lab-apply` run the built command on it, and reach the
 machines over SSH. The state is in `lab/config/.tofa/`. To see a drift,
 change a file by hand, then run `make lab-plan` again.
+
+`lab/cluster/` is another one, a Kubernetes cluster of the three servers with the
+modules [k3s](examples/modules/k3s/README.md) and
+[cilium](examples/modules/cilium/README.md). `LAB_CONFIG` names it:
+
+```bash
+make lab-apply LAB_CONFIG=cluster
+ssh -F ~/.local/state/tofa-lab/ssh_config server1 sudo k3s kubectl get nodes
+make lab-remove LAB_CONFIG=cluster
+```
 
 OpenTofu keeps its state, and the lab its SSH keys and configuration, in
 `~/.local/state/tofa-lab`. The `lab` user can use `sudo` without a
