@@ -11,7 +11,7 @@ opentofa is the project, `tofa` its command.
 ## Usage
 
 ```bash
-tofa init                         # install the published providers of a configuration
+tofa init                         # install the published providers and the remote modules
 tofa validate                     # check the configuration of a directory
 tofa test                         # run the tests of a configuration or a module
 tofa docs                         # show the documentation of a module, in Markdown
@@ -74,7 +74,8 @@ resource "file" "motd" {
 | `resource "TYPE" "NAME"` | `host`, optionally `depends_on`, `privileged`, `rollback`, `create_only` and a [`lifecycle`](#arguments-that-change-by-themselves) block, and the arguments of the type | `TYPE.NAME` |
 | `action "TYPE" "NAME"` | `host`, optionally `triggered_by`, `privileged` and `rollback`, and the arguments of the type | |
 | `output "NAME"` | `value`, optionally `description` and `sensitive` | |
-| `module "NAME"` | `source`, optionally `depends_on`, and the variables of the module | `module.NAME` |
+| `module "NAME"` | `source`, `version` for a [remote module](#remote-modules), optionally `depends_on`, and the variables of the module | `module.NAME` |
+| `trust "REPOSITORY"` | `keys`: see [Remote modules](#remote-modules) | |
 | `remote_state "NAME"` | `source` or a `state` block: see [Outputs of another configuration](#outputs-of-another-configuration) | `remote_state.NAME` |
 | `tunnel "NAME"` | `host`, `address`: see [Tunnels](#tunnels) | `tunnel.NAME`, in a `provider` block only |
 | `state "s3"` | `bucket`, `path`, `region`, optionally `endpoint`: see [State in a bucket](#state-in-a-bucket) | |
@@ -757,7 +758,8 @@ output "messages" {
 ```
 
 - `source` is the path of the directory from the one of the file. It starts
-  with `./` or `../`, and cannot use a variable.
+  with `./` or `../`, and cannot use a variable. It can also be the address of a
+  [remote module](#remote-modules).
 - The other arguments are the variables of the module. Those without a default
   are required, and `null` stands for the default.
 - A module declares no `host`: it gets its machines through variables whose type
@@ -771,6 +773,120 @@ output "messages" {
 - Its resources and actions have its name in their address, such as
   `module.motd["web1"].file.motd`. A resource that moves into a module, or out of
   one, keeps what it manages: only the state changes.
+
+### Remote modules
+
+A module can also come from a Git repository, at a version whose signature is
+checked:
+
+```hcl
+trust "github.com/org" {
+  keys = ["./keys/org.asc"]
+}
+
+module "nginx" {
+  source  = "github.com/org/modules//nginx"
+  version = "~> 1.2"
+  host    = host.web1
+}
+```
+
+`tofa init` installs it, and is the only command that downloads anything:
+
+```console
+$ tofa init
+github.com/org/modules v1.2.3: downloading
+github.com/org/modules v1.2.3: installed, the tag v1.2.3 signed by SHA256:zfkYrqU74lKao2AP46p+SwAbnketLFlUiz/iNCjc2iE
+The versions are in .tofa.lock.hcl: commit this file.
+```
+
+#### Address and version
+
+| `source` | Repository |
+| --- | --- |
+| `github.com/ORG/REPO` | one of GitHub, over https |
+| `https://git.example.org/TEAM/REPO.git` | another one, over https |
+| `ssh://git@git.example.org/TEAM/REPO.git` | another one, over ssh |
+
+- `//DIR` after the repository is the directory of the module in it.
+- `version` chooses among the tags such as `v1.2.3` or `1.2.3`, with the same
+  constraints as [for a provider](#providers). Each call has its own version:
+  two modules can use two versions of a repository.
+- Without `version`, `?ref=` at the end names another tag, or a commit by its
+  whole name: `github.com/org/modules//nginx?ref=nginx/v1.2.3`. A branch is
+  refused, because its files change.
+- Neither uses a variable. No address holds a password.
+
+`tofa` runs the `git` of this computer, which reaches a private repository as it
+does for you: with its configuration, your ssh keys and your credential helpers.
+It asks no question: when an access is missing, `init` stops and shows the
+command to try. `tofa` keeps no credential.
+
+A remote module only sees its repository. Its files, its templates and the
+modules that it calls with `./` or `../` are read there, not next to its caller; it
+can call other remote modules. It names no provider by a path, and reads no
+state from a directory of this computer. In a repository, a symbolic link becomes a
+copy of what it leads to; a repository with a link that leads outside or to nothing is
+refused. Submodules are left out, and the files of Git LFS are not downloaded.
+
+#### Trusted keys
+
+A `trust` block tells which keys sign the modules of a repository,
+`github.com/org/modules`, or of all those of an organisation, `github.com/org`. The
+most precise name counts alone. `keys` lists files to commit next to the
+configuration, each with one OpenPGP public key, as `gpg --armor --export` writes
+it, or with SSH public keys, one per line.
+
+Only the configuration that is applied has such blocks, or the
+[stack](#stacks) for all its units: a module that has one is refused. A remote
+module that calls others does not choose their keys either. The keys of your
+keyring, those of the configuration of git and what GitHub shows as "Verified"
+do not count.
+
+The signature is the one of the tag, or the one of the commit when the tag has none.
+Without a key for a repository, `init` shows which key signed, and what to
+write. Ask the owner whether this is their key: the message only repeats what the
+repository tells.
+
+When no key is declared, or nothing is signed, a module is refused unless you
+name its repository: `tofa init -allow-unsigned=github.com/org/modules`. The
+lock file remembers it, with `unsigned = true`, for this version only. A signature
+from another key than those declared is always refused.
+
+What a signature proves:
+
+- the one of a tag proves that the owner of the key gave this name to these files;
+- the one of a commit only proves who made the commit. Whoever can write in the
+  repository can put the tag of a version on an older commit;
+- none of them tells that the module does no harm: read it, as it changes your
+  machines.
+
+An OpenPGP key that was revoked is refused, once the file that you keep tells it. One
+that has expired is accepted for what it signed before. To stop trusting an SSH key,
+remove it from its file.
+
+#### Locked versions
+
+`.tofa.lock.hcl`, the file of the [providers](#installation-of-the-providers), also
+holds the commit of each version, the key that signed it and the hash of its files.
+Commit it. `init` keeps these versions; `tofa init -upgrade` chooses the newest ones
+that fit, and warns when the key is another one. When `init`
+asks the repository, a tag that names another commit than the locked one is an
+error, even with `-upgrade`.
+
+The files are in a cache shared by all the configurations, `tofa/modules` in the
+cache directory of the user, or `modules` in the directory `TOFA_CACHE_DIR`. Every
+command that evaluates the configuration checks them first: their hash is the
+one of the lock file, and their signature is from a key that is still trusted.
+None of this needs the network. These errors tell what to do:
+
+| Error | Meaning |
+| --- | --- |
+| `it is not installed: run tofa init` | the lock file does not have what the configuration asks for |
+| `it is not installed on this computer` | the lock file has it, the cache does not |
+| `they were changed` | the files of the cache are not those of the lock file: `init` gets them again |
+| `the tag was moved` | the repository has other files under the same version: ask its owner why |
+| `It is not one of the keys that are trusted` | the module is signed with a key that you did not declare |
 
 ## Providers
 
@@ -1054,7 +1170,8 @@ use it:
   validations;
 - its outputs;
 - its actions, with the command that does them;
-- the types of its resources and of its data sources, its providers and the modules that it calls.
+- the types of its resources and of its data sources, its providers and the modules that it calls,
+  with their versions.
 
 It only reads the files: it needs no value, starts no provider and reaches no
 machine. The default of a sensitive variable is not shown. The descriptions are
@@ -1295,6 +1412,7 @@ sources and other values.
 | `locals` | values for the inputs, which can use functions and other locals |
 | `state "s3"` | as [in a configuration](#state-in-a-bucket): the state of a unit is at `PATH/NAME` |
 | `state "local"` | whether the states on this computer are [encrypted](#state-in-clear) |
+| `trust "REPOSITORY"` | as [in a configuration](#trusted-keys), for all the units |
 
 `unit.NAME.OUTPUT` is an output of another unit, which is then applied before.
 What is sensitive stays so: the variable that gets it needs `sensitive = true`.
@@ -1380,7 +1498,7 @@ tofa show web.plan          # what plan showed; -json for another program
 tofa apply web.plan
 ```
 
-The file holds the configuration, with its modules and the files that it reads,
+The file holds the configuration, with its modules, the remote ones too, and the files that it reads,
 the values of the variables, the versions of the providers and the outputs of the
 other states. `apply` uses them, even if the configuration has changed since, and
 asks nothing. It takes no `-var`.
