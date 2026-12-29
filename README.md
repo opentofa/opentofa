@@ -392,6 +392,22 @@ resource "command" "key" {
 
 `plan` runs `unless` to know whether there is something to do: it must change
 nothing and last less than 30 seconds. Changing `create` does not run it again.
+
+When `unless` cannot tell, such as when the service that it asks is stopped, it exits
+with 75: any other failure means that there is something to do.
+
+```hcl
+resource "command" "namespace" {
+  host       = host.web
+  unless     = "kubectl get --raw /readyz >/dev/null || exit 75; kubectl get namespace web"
+  create     = "kubectl create namespace web"
+  depends_on = [service.k3s]
+}
+```
+
+If something that the command depends on changes, `apply` runs `unless` again
+after it, and `create` only when it is needed. Otherwise, `plan` stops with the error.
+
 Without `delete`, a command that is no longer declared is only forgotten. To
 run a command each time something changes, use an action.
 
