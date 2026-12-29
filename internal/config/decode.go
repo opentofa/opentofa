@@ -122,6 +122,7 @@ var rootSchema = &hcl.BodySchema{
 		{Type: "provider", LabelNames: []string{"name"}},
 		stateHeader,
 		{Type: "remote_state", LabelNames: []string{"name"}},
+		{Type: tunnelRoot, LabelNames: []string{"name"}},
 	},
 }
 
@@ -160,7 +161,7 @@ const actionRoot = "action"
 
 // reserved are the first names of the references that are not resources: no
 // resource type can have them.
-var reserved = map[string]bool{"var": true, "local": true, "host": true, actionRoot: true, "module": true, "each": true, "count": true, "remote_state": true, dataRoot: true}
+var reserved = map[string]bool{"var": true, "local": true, "host": true, actionRoot: true, "module": true, "each": true, "count": true, "remote_state": true, dataRoot: true, tunnelRoot: true}
 
 // decode adds the blocks of a file to the configuration, whose providers are
 // known.
@@ -194,6 +195,8 @@ func (c *Config) decode(content *hcl.BodyContent) hcl.Diagnostics {
 			diags = append(diags, c.decodeState(block)...)
 		case "remote_state":
 			diags = append(diags, c.decodeRemoteState(block)...)
+		case tunnelRoot:
+			diags = append(diags, c.decodeTunnel(block)...)
 		}
 	}
 	return diags

@@ -30,6 +30,8 @@ type Source struct {
 	Published  *registry.Address
 	Constraint registry.Constraint
 	Range      hcl.Range
+	// Tunnels holds the names of the tunnels that its configuration uses.
+	Tunnels []string
 
 	// written is the source as it is in the file.
 	written string
@@ -241,11 +243,13 @@ func (r *resolver) addProviders() hcl.Diagnostics {
 			given = settings{body: hcl.EmptyBody(), rng: source.Range}
 		}
 		spec := running.Config.Spec()
+		references := dynblock.VariablesHCLDec(given.body, spec)
+		source.Tunnels = tunnelsOf(references)
 		r.nodes[providerNode(name)] = node{
 			declared:   given.rng,
-			references: dynblock.VariablesHCLDec(given.body, spec),
+			references: references,
 			evaluate: func(known scope) (cty.Value, hcl.Diagnostics) {
-				r.inherited[providerNode(name)] = r.dependenciesOf(dynblock.VariablesHCLDec(given.body, spec))
+				r.inherited[providerNode(name)] = r.dependenciesOf(references)
 				value, diags := known.body(given.body, spec)
 				if !diags.HasErrors() {
 					diags = append(diags, r.engine.Configure(source, value)...)

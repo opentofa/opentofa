@@ -153,6 +153,7 @@ func (r *resolver) order() ([]string, hcl.Diagnostics) {
 					})
 					continue
 				}
+				diags = append(diags, checkTunnelUse(address, target, reference.SourceRange())...)
 				dependencies.Add(address, target)
 				used[target] = true
 			}
@@ -208,6 +209,7 @@ func (r *resolver) addNodes() hcl.Diagnostics {
 	for _, remote := range r.RemoteStates {
 		r.nodes[remote.Address()] = node{declared: remote.Range, evaluate: func(scope) (cty.Value, hcl.Diagnostics) { return r.outputsOf(remote) }}
 	}
+	diags = append(diags, r.addTunnels()...)
 	for _, output := range r.Outputs {
 		r.nodes[outputNode(output.Name)] = node{declared: output.Range, expressions: []hcl.Expression{output.Expr}, evaluate: output.evaluate}
 	}
@@ -740,7 +742,7 @@ func invalidReference(subject hcl.Range) *hcl.Diagnostic {
 	return &hcl.Diagnostic{
 		Severity: hcl.DiagError,
 		Summary:  "Invalid reference",
-		Detail:   "A reference is var.NAME, local.NAME, host.NAME, module.NAME, remote_state.NAME, data.TYPE.NAME or, for a resource, TYPE.NAME.",
+		Detail:   "A reference is var.NAME, local.NAME, host.NAME, module.NAME, remote_state.NAME, data.TYPE.NAME, for a resource TYPE.NAME or, in a provider block, tunnel.NAME.",
 		Subject:  &subject,
 	}
 }

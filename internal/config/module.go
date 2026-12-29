@@ -183,6 +183,14 @@ func (r *resolver) call(block *Module, address string, given caller, known scope
 			Subject:  module.state,
 		})
 	}
+	for _, name := range slices.Sorted(maps.Keys(module.Tunnels)) {
+		diags = append(diags, &hcl.Diagnostic{
+			Severity: hcl.DiagError,
+			Summary:  "Tunnel in a module",
+			Detail:   "A tunnel is for the configuration of a provider, which only the configuration that calls the module has.",
+			Subject:  module.Tunnels[name].Range.Ptr(),
+		})
+	}
 	for _, name := range slices.Sorted(maps.Keys(module.settings)) {
 		diags = append(diags, &hcl.Diagnostic{
 			Severity: hcl.DiagError,
