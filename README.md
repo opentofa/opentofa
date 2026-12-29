@@ -1100,7 +1100,7 @@ programs, or uses a socket that is not a network port.
   interruption or a lost connection.
 - The files, the programs and the addresses that the provider uses are those of the
   machine, and so are its environment variables: those of this computer are not
-  given to it. A relative path starts from the directory where SSH opens a session.
+  given to it, and only the level of the [logs](#logs) is added. A relative path starts from the directory where SSH opens a session.
 - The objects come after what the `provider` block refers to, and after their own
   `depends_on`, which can name resources of the machine.
 - A provider is configured by the plan as soon as its arguments are known, even if
@@ -1747,10 +1747,12 @@ elements that are sensitive themselves stay so.
 
 `TOFA_LOG` shows in detail what `tofa` does, to understand a problem. Its values are,
 from the most to the least detailed, `trace`, `debug`, `info`, `warn` and `error`; `off`
-is the default.
+is the default. It is the level of the logs of `tofa` and of those of the providers;
+`TOFA_LOG_CORE` and `TOFA_LOG_PROVIDER` give another one to either.
 
 ```bash
 TOFA_LOG=debug tofa plan
+TOFA_LOG_PROVIDER=trace tofa plan   # the providers only
 TOFA_LOG=trace TOFA_LOG_FILE=tofa.log tofa apply
 ```
 
@@ -1759,6 +1761,7 @@ TOFA_LOG=trace TOFA_LOG_FILE=tofa.log tofa apply
   duration. `debug` adds the commands of `ssh` and of `git`, the requests to the agents,
   to the providers and to the bucket of the state, and the downloads. `trace` adds the
   order of the graph and the start of each request, which tells what does not answer.
+  `warn` and `error` only have logs of the providers: `tofa` always shows its own errors.
 - The logs go to the error output, or to the file that `TOFA_LOG_FILE` names. Each
   command adds its own at the end of this file. A new file can only be read by its user; one
   that exists keeps its permissions. This variable alone asks for no log.
@@ -1772,6 +1775,20 @@ on the machines, the types, the URLs without their query. They have neither the
 sensitive values, the contents of the files and of the state, the keys, the options of the command nor the ID
 given to `import`. The errors in them are those that a command can show. Read a
 log before you publish it: these names may be private too.
+
+**The logs of the providers can hold secrets.** `tofa` writes them as they come, except for the
+control characters, and cannot tell what is sensitive in them. Some providers log their requests to
+an API from the level `debug`, with passwords or tokens. Do not publish such a log,
+and delete it once it is read, or use `TOFA_LOG_CORE` alone.
+
+Each log tells whether it comes from `tofa` or from a provider, in `from`, then which
+provider, and which `machine` when it does not run on this computer. What a provider
+adds to its message is in `fields`. A provider starts with the
+variable `TF_LOG`, which it knows, set to the level, unless the environment of this
+computer already has it. This also applies to a [provider on a
+machine](#providers-on-a-machine): `tofa` gives it this variable, and its logs come back
+through the SSH connection. They are written by the machine, which can put
+anything in them.
 
 ## Development
 
