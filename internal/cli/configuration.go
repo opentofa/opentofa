@@ -148,7 +148,8 @@ func warnNewKey(stderr io.Writer, saved *state.Store, key string) {
 }
 
 func newKey(stderr io.Writer, key string) {
-	_, _ = fmt.Fprintf(stderr, "The state is encrypted with a new key, %s.\nKeep a copy of it: without it, the state cannot be read.\n", key)
+	_, _ = fmt.Fprintf(stderr, "The state is encrypted with a new key, %s.\n%s\n", key,
+		paint(stderr, yellow, "Keep a copy of it: without it, the state cannot be read."))
 }
 
 // harmless replaces the characters of a message that could act on a terminal: a
@@ -171,7 +172,7 @@ func report(stderr io.Writer, configuration *config.Config, diags hcl.Diagnostic
 		one.Summary, one.Detail = harmless(one.Summary), harmless(one.Detail)
 		shown[i] = &one
 	}
-	if err := hcl.NewDiagnosticTextWriter(stderr, configuration.Files, 80, false).WriteDiagnostics(shown); err != nil {
+	if err := hcl.NewDiagnosticTextWriter(stderr, configuration.Files, 80, colored(stderr)).WriteDiagnostics(shown); err != nil {
 		return ExitError
 	}
 	if diags.HasErrors() {

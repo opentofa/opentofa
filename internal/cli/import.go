@@ -52,7 +52,7 @@ func importIn(from source, address, id string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return failure(stderr, err)
 	}
-	_, _ = io.WriteString(stderr, saved.Notice())
+	_, _ = io.WriteString(stderr, paint(stderr, yellow, saved.Notice()))
 	engine := plan.NewEngine(context.Background(), registry.NewInstalled(from.dir))
 	defer engine.Close()
 	// The other objects are only needed to configure the providers.

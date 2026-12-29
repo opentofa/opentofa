@@ -150,7 +150,7 @@ func eachUnit(from source, backwards bool, stdout, stderr io.Writer, do func(sou
 			for _, next := range list[i+1:] {
 				left = append(left, next.unit.Address())
 			}
-			_, _ = fmt.Fprintf(stderr, "tofa: stopped at %s. For a command on it only, add -unit=%s.\n", one.unit.Address(), one.unit.Name)
+			_, _ = fmt.Fprintf(stderr, "%s stopped at %s. For a command on it only, add -unit=%s.\n", paint(stderr, red, "tofa:"), one.unit.Address(), one.unit.Name)
 			if len(left) > 0 {
 				_, _ = fmt.Fprintf(stderr, "Not done: %s.\n", strings.Join(left, ", "))
 			}
@@ -190,7 +190,7 @@ func warnFormerUnits(stack *config.Stack, stderr io.Writer) error {
 			return fmt.Errorf("unit.%s, which is no longer declared: %w", name, err)
 		}
 		if count := countOf(recorded); count > 0 {
-			_, _ = fmt.Fprintf(stderr, "Warning: unit.%s is no longer declared and still manages %d resources. To remove them, put it back, then run tofa destroy -unit=%s.\n", name, count, name)
+			_, _ = fmt.Fprintf(stderr, "%s unit.%s is no longer declared and still manages %d resources. To remove them, put it back, then run tofa destroy -unit=%s.\n", paint(stderr, yellow, "Warning:"), name, count, name)
 		}
 	}
 	return nil

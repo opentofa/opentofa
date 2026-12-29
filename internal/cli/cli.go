@@ -94,6 +94,7 @@ func execute(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	flags := newFlags("tofa")
 	showVersion := flags.Bool("version", false)
 	directory := flags.String("chdir")
+	stdout, stderr = screenOf(stdout), screenOf(stderr)
 	err := flags.parseGlobal(args)
 	startedIn = *directory
 	if err == nil && *directory != "" {
@@ -157,6 +158,6 @@ func printTo(w io.Writer, text string) int {
 }
 
 func usageError(stderr io.Writer, message string) int {
-	_, _ = fmt.Fprintf(stderr, "tofa: %s\n\n%s", message, usage)
+	_, _ = fmt.Fprintf(stderr, "%s %s\n\n%s", paint(stderr, red, "tofa:"), message, usage)
 	return ExitUsage
 }

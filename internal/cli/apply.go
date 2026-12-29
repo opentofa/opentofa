@@ -171,6 +171,6 @@ func failure(stderr io.Writer, err error) int {
 	if errors.As(err, &mistake) {
 		return report(stderr, &config.Config{Files: mistake.files}, mistake.Diagnostics)
 	}
-	_, _ = fmt.Fprintf(stderr, "tofa: %s\n", harmless(err.Error()))
+	_, _ = fmt.Fprintf(stderr, "%s %s\n", paint(stderr, red, "tofa:"), harmless(err.Error()))
 	return ExitError
 }

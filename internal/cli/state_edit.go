@@ -75,7 +75,7 @@ func forgetIn(store *state.Store, name string, stderr io.Writer) (forgotten []st
 	if len(forgotten) == 0 {
 		return nil, fmt.Errorf("nothing in the state is %s or is on it", name)
 	}
-	_, _ = io.WriteString(stderr, store.Notice())
+	_, _ = io.WriteString(stderr, paint(stderr, yellow, store.Notice()))
 	if err := store.Write(recorded); err != nil {
 		return nil, err
 	}
