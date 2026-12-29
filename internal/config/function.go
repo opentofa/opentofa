@@ -5,6 +5,7 @@ package config
 
 import (
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/hashicorp/hcl/v2"
+	"github.com/hashicorp/hcl/v2/ext/customdecode"
 	"github.com/hashicorp/hcl/v2/ext/tryfunc"
 	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"github.com/zclconf/go-cty/cty"
@@ -30,6 +32,8 @@ func functions(dir string, read readerOfText) map[string]function.Function {
 		"alltrue":      allTrue,
 		"base64encode": base64Encode,
 		"can":          tryfunc.CanFunc,
+		"coalesce":     coalesce,
+		"coalescelist": stdlib.CoalesceListFunc,
 		"compact":      stdlib.CompactFunc,
 		"concat":       stdlib.ConcatFunc,
 		"contains":     stdlib.ContainsFunc,
@@ -62,6 +66,7 @@ func functions(dir string, read readerOfText) map[string]function.Function {
 		"toset":        stdlib.MakeToFunc(cty.Set(cty.DynamicPseudoType)),
 		"tostring":     stdlib.MakeToFunc(cty.String),
 		"trimspace":    stdlib.TrimSpaceFunc,
+		"try":          try,
 		"upper":        stdlib.UpperFunc,
 		"values":       stdlib.ValuesFunc,
 	}
@@ -210,6 +215,81 @@ var startsWith = function.New(&function.Spec{
 			return cty.UnknownVal(cty.Bool), nil
 		}
 		return cty.BoolVal(strings.HasPrefix(known, start)), nil
+	},
+})
+
+// try returns the value of the first expression that has no error. Unlike the
+// function of HCL, a value that is not known yet stays sensitive.
+var try = function.New(&function.Spec{
+	VarParam: tryfunc.TryFunc.VarParam(),
+	Type:     function.StaticReturnType(cty.DynamicPseudoType),
+	Impl: func(args []cty.Value, _ cty.Type) (cty.Value, error) {
+		result, err := tryfunc.TryFunc.Call(args)
+		if err != nil || result.IsKnown() {
+			return result, err
+		}
+		for _, arg := range args {
+			value, diags := customdecode.ExpressionClosureFromVal(arg).Value()
+			if !diags.HasErrors() {
+				_, marks := value.UnmarkDeep()
+				return result.WithMarks(marks), nil
+			}
+		}
+		return result, nil
+	},
+})
+
+// coalesce returns the first value that is neither null nor an empty text. The
+// values are converted to the type that they share, whatever the type of a null.
+var coalesce = function.New(&function.Spec{
+	VarParam: &function.Parameter{Name: "values", Type: cty.DynamicPseudoType, AllowDynamicType: true, AllowUnknown: true, AllowNull: true},
+	Type: func(args []cty.Value) (cty.Type, error) {
+		if len(args) == 0 {
+			return cty.NilType, errors.New("at least one argument is required")
+		}
+		var types, ofValues []cty.Type
+		for _, arg := range args {
+			types = append(types, arg.Type())
+			if !arg.IsNull() {
+				ofValues = append(ofValues, arg.Type())
+			}
+		}
+		if len(ofValues) == 0 {
+			return cty.DynamicPseudoType, nil
+		}
+		result := cty.NilType
+		for _, candidates := range [][]cty.Type{types, ofValues} {
+			shared, _ := convert.UnifyUnsafe(candidates)
+			if shared != cty.NilType && shared != cty.DynamicPseudoType {
+				return shared, nil
+			}
+			if shared != cty.NilType {
+				result = shared
+			}
+		}
+		if result == cty.NilType {
+			return result, errors.New("the arguments do not have the same type")
+		}
+		return result, nil
+	},
+	RefineResult: notNull,
+	Impl: func(args []cty.Value, shared cty.Type) (cty.Value, error) {
+		for i, arg := range args {
+			if arg.IsNull() {
+				continue
+			}
+			value, err := convert.Convert(arg, shared)
+			if err != nil {
+				return cty.UnknownVal(shared), function.NewArgError(i, err)
+			}
+			if !value.IsKnown() {
+				return cty.UnknownVal(shared), nil
+			}
+			if !value.RawEquals(cty.StringVal("")) {
+				return value, nil
+			}
+		}
+		return cty.UnknownVal(shared), errors.New("every argument is null or an empty text")
 	},
 })
 
