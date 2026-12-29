@@ -53,6 +53,7 @@ func functions(dir string, read readerOfText) map[string]function.Function {
 		"replace":      stdlib.ReplaceFunc,
 		"slice":        keepMarks(stdlib.SliceFunc),
 		"split":        stdlib.SplitFunc,
+		"startswith":   startsWith,
 		"strcontains":  contains,
 		"sum":          sum,
 		"tolist":       stdlib.MakeToFunc(cty.List(cty.DynamicPseudoType)),
@@ -192,6 +193,25 @@ func keepMarks(f function.Function) function.Function {
 		},
 	})
 }
+
+// startsWith tells whether a text starts with another one. The start of a text
+// can be known before the rest of it.
+var startsWith = function.New(&function.Spec{
+	Params:       []function.Parameter{{Name: "text", Type: cty.String, AllowUnknown: true}, {Name: "start", Type: cty.String}},
+	Type:         function.StaticReturnType(cty.Bool),
+	RefineResult: notNull,
+	Impl: func(args []cty.Value, _ cty.Type) (cty.Value, error) {
+		start := args[1].AsString()
+		if args[0].IsKnown() {
+			return cty.BoolVal(strings.HasPrefix(args[0].AsString(), start)), nil
+		}
+		known := args[0].Range().StringPrefix()
+		if len(known) < len(start) {
+			return cty.UnknownVal(cty.Bool), nil
+		}
+		return cty.BoolVal(strings.HasPrefix(known, start)), nil
+	},
+})
 
 // base64Encode encodes a text in base64.
 var base64Encode = function.New(&function.Spec{
