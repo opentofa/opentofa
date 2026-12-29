@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/hashicorp/hcl/v2"
+
+	"github.com/opentofa/opentofa/internal/provider/providertest"
 )
 
 const protection = "lifecycle { prevent_destroy = true }"
@@ -104,4 +106,119 @@ func TestProtectedFileOfAnUnknownPath(t *testing.T) {
 		t.Errorf("got %v, want the file to be protected", err)
 	}
 	o.content("x")
+}
+
+const sparing = "lifecycle { destroy = false }"
+
+func (l *lab) wantSpared(address string, want bool) {
+	l.Helper()
+	saved, err := l.store.Read()
+	l.check(err)
+	got := false
+	if one := saved.Resources[address]; one != nil {
+		got = one.Spared
+	} else if one := saved.Objects[address]; one != nil {
+		got = one.Spared
+	} else {
+		l.Errorf("%s is not in the state", address)
+	}
+	if got != want {
+		l.Errorf("%s: got spared %t, want %t", address, got, want)
+	}
+}
+
+func TestSparedFile(t *testing.T) {
+	l := newLab(t)
+	spared := func(name string) string { return l.file("a", name, "x", sparing) }
+	l.apply(l.want([]string{"file.a: create"}, l.file("a", "a", "x", "")))
+	l.wantSpared("file.a", false)
+	// Only the state changes, which the next apply does.
+	l.apply(l.want(nil, spared("a")))
+	l.wantSpared("file.a", true)
+
+	plan := l.want([]string{"file.a: replace"}, spared("b"))
+	l.wantShown(plan, l.path("a")+" on me is left as it is, as destroy = false tells")
+	l.apply(plan)
+	l.wantFile("a", "x")
+	l.wantFile("b", "x")
+
+	// The state still has it once the file no longer does.
+	plan = l.want([]string{"file.a: forget"})
+	l.wantShown(plan, "not deleted, as destroy = false tells: only the state changes")
+	l.apply(plan)
+	l.wantFile("b", "x")
+	l.want(nil)
+
+	// What the block tells comes first, even without another apply.
+	l.apply(l.want([]string{"file.a: adopt"}, spared("b")))
+	repeated := func(count, more string) string { return l.file("a", "b", "x", more+"\n  count = "+count) }
+	l.want([]string{"file.a[0]: rename"}, repeated("1", ""))
+	l.apply(l.want([]string{"file.a: delete"}, repeated("0", "")))
+	l.wantNoFile("b")
+}
+
+func TestSparedFileOfADestroy(t *testing.T) {
+	l := newLab(t)
+	files := []string{l.file("a", "a", "x", sparing), l.file("b", "b", "x", "")}
+	l.apply(l.want([]string{"file.a: create", "file.b: create"}, files...))
+	plan, diags := Destroy(l.load(files...), l.store, l.connect)
+	if diags.HasErrors() {
+		t.Fatal(diags)
+	}
+	l.apply(plan)
+	l.check(plan.Close())
+	l.wantFile("a", "x")
+	l.wantNoFile("b")
+	l.want(nil)
+}
+
+func TestSparedPackageIsNotPruned(t *testing.T) {
+	s := newServer(t)
+	lib := strings.Replace(libPackage, "}\n", "  "+sparing+"\n}\n", 1)
+	s.apply(s.want([]string{"package.web: create"}, webPackage))
+	s.apply(s.want([]string{"package.lib: adopt"}, webPackage, lib))
+	s.apply(s.want([]string{"package.web: delete", "package.lib: forget"}))
+	s.wantInstalled("lib", true)
+}
+
+func TestSparedObject(t *testing.T) {
+	o := newObjects(t)
+	spared := func(name string) string { return thing("a", "name = \""+name+"\"\n"+sparing) }
+	left := func(name string) {
+		t.Helper()
+		if _, err := os.Stat(providertest.Path(o.dir, name)); err != nil {
+			t.Error(err)
+		}
+	}
+	o.apply(o.expect([]string{"test_thing.a: create"}, thing("a", `name = "a"`)))
+	o.apply(o.expect(nil, spared("a")))
+	o.wantSpared("test_thing.a", true)
+
+	// Without another object, the state keeps the former one.
+	if err := o.try(o.expect([]string{"test_thing.a: replace"}, spared("refused"))); err == nil || !strings.Contains(err.Error(), "This name is refused") {
+		t.Errorf("got %v", err)
+	}
+	o.expect(nil, spared("a"))
+
+	plan := o.expect([]string{"test_thing.a: replace"}, spared("b"))
+	o.shows(plan, "left as it is, as destroy = false tells, and another one is made, for the change of: name")
+	saved, err := plan.Save(o.configuration, "", nil)
+	o.check(err)
+	if !strings.Contains(string(saved.JSON), `"spared":true`) {
+		t.Errorf("got %s", saved.JSON)
+	}
+	if err := saved.Check(o.expect([]string{"test_thing.a: replace"}, thing("a", `name = "b"`))); err == nil {
+		t.Error("a plan that deletes the former object is taken for the saved one")
+	}
+	o.apply(o.expect([]string{"test_thing.a: replace"}, spared("b")))
+	left("a")
+	o.shows(o.expect([]string{"test_thing.a: forget"}), "not deleted, as destroy = false tells")
+	plan, diags := o.planned(Destroy, true, spared("b"))
+	if diags.HasErrors() {
+		t.Fatal(diags)
+	}
+	o.same(plan, []string{"test_thing.a: forget"})
+	o.apply(plan)
+	left("b")
+	o.expect(nil)
 }
