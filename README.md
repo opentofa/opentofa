@@ -638,6 +638,28 @@ Its output `path` is the file of the settings. `Include`, `Match`, `Port`,
 removal of the module does not reload the server: apply it with `settings = {}`
 first.
 
+### Parameters of the kernel
+
+`examples/modules/sysctl/` sets parameters of the kernel, once it is sure that
+the kernel has all of them.
+
+```hcl
+module "sysctl" {
+  source     = "./modules/sysctl"
+  host       = host.web
+  profiles   = ["security", "memory"]
+  parameters = { "vm.swappiness" = 20 }
+}
+```
+
+| Variable | Meaning |
+| --- | --- |
+| `host` | machine whose kernel is configured |
+| `profiles` | sets of parameters, the last one wins: `security`, `network`, `memory`, `filesystem`; none by default |
+| `parameters` | values by name, which win over the profiles; none by default |
+
+Its output `parameters` holds all the parameters that are set.
+
 ## Actions
 
 An action is an operation, not a state: it is done once the resources of its
