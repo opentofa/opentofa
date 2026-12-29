@@ -29,6 +29,8 @@ type objects struct {
 	// tells about it.
 	agents fs.FS
 	said   strings.Builder
+	// limit is the number of operations at the same time, 0 for the usual ones.
+	limit int
 }
 
 func newObjects(t *testing.T) *objects {
@@ -53,6 +55,7 @@ func (o *objects) planned(planner func(*config.Config, *state.Store, Connect) (*
 	} else {
 		engine.Compare(saved)
 	}
+	engine.Limit(o.limit)
 	connector := transport.Connector{Agents: o.agents}
 	engine.OpenTunnels(connector.Tunnel)
 	engine.SendProviders(connector.Send, &o.said)
