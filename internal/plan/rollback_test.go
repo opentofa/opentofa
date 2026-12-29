@@ -122,6 +122,41 @@ func TestRollbackOfAnAction(t *testing.T) {
 	l.wantShown(plan, "file.conf on far: update", "action.command.reload on far: run")
 }
 
+func TestRollbackOfAnActionDoneLater(t *testing.T) {
+	l := newFar(t)
+	l.apply(l.within(0, l.conf("one", "")))
+	action := "action \"command\" \"reload\" {\n  host = host.far\n  privileged = true\n  rollback = 60\n  triggered_by = [file.conf]\n  command = \"true\"\n}\n"
+	// It fails here too, after the change of the file and before the action.
+	const check = "resource \"check\" \"ready\" {\n  host = host.far\n  privileged = true\n  command = \"true\"\n  timeout = 0\n  depends_on = [file.conf]\n}\n"
+	if err := l.try(l.within(20, l.conf("two", ""), check, action)); err == nil || !strings.Contains(err.Error(), "check.ready: ") {
+		t.Fatalf("got %v, want the check to fail", err)
+	}
+	l.wantConf("two")
+
+	plan := l.within(20, l.conf("two", ""), action)
+	l.wantShown(plan, "still to do since the last apply", "undone if the machine cannot be reached again within 20 seconds")
+	if err := l.try(plan); err == nil || !strings.Contains(err.Error(), "only runs on a running system") {
+		t.Errorf("got %v, want the action to fail", err)
+	}
+	l.wantConf("one")
+	// The changes of both applies are undone.
+	if err := l.try(l.within(20, l.conf("three", ""), action)); err == nil {
+		t.Error("got no error, want the action to fail")
+	}
+	l.wantConf("one")
+}
+
+func TestActionWithNothingToUndo(t *testing.T) {
+	l := newFar(t)
+	action := "action \"command\" \"reload\" {\n  host = host.far\n  privileged = true\n  rollback = 60\n  command = \"true\"\n}\n"
+	plan, diags := RunAction("action.command.reload")(l.load(farHost, action), l.store, l.connect)
+	if diags.HasErrors() {
+		t.Fatal(diags)
+	}
+	defer func() { l.check(plan.Close()) }()
+	l.wantShown(plan, "not undone if it cuts the access to the machine")
+}
+
 func TestRollbackRefusals(t *testing.T) {
 	l := newLab(t)
 	for text, want := range map[string]string{
