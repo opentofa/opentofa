@@ -4,6 +4,7 @@
 package config_test
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -173,6 +174,25 @@ func TestProviderErrors(t *testing.T) {
 	_, diags := load(t, map[string]string{"main.hcl": `module "m" { source = "./module" }`, "module/m.hcl": strings.Replace(declared, "./", "../", 1)})
 	if !strings.Contains(diags.Error(), "Provider configured in a module") {
 		t.Errorf("got %v", diags)
+	}
+}
+
+// TestAgain changes the files after they were read: the configuration that was
+// planned is the one that is applied.
+func TestAgain(t *testing.T) {
+	configuration, diags := load(t, map[string]string{"main.hcl": "output \"a\" { value = file(\"text\") }\n", "text": "before"})
+	if diags.HasErrors() {
+		t.Fatal(diags)
+	}
+	dir := filepath.Dir(slices.Collect(maps.Keys(configuration.Files))[0])
+	for path, text := range map[string]string{"text": "after", "main.hcl": "", "other.hcl": "output \"b\" { value = 1 }"} {
+		if err := os.WriteFile(filepath.Join(dir, path), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	again, diags := configuration.Again()
+	if diags.HasErrors() || len(again.Outputs) != 1 || again.Outputs["a"].Value.AsString() != "before" {
+		t.Errorf("got %v and %v", again.Outputs, diags)
 	}
 }
 
