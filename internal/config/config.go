@@ -41,6 +41,8 @@ type Config struct {
 
 	// Engine runs the providers, nil when there is none.
 	Engine Engine
+	// Unset holds the names of the variables that are used and have no value.
+	Unset []string
 
 	inputs   map[string]string
 	dir      string

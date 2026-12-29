@@ -75,6 +75,7 @@ func newResolver(c *Config, given caller) *resolver {
 func (r *resolver) run() hcl.Diagnostics {
 	diags := r.addNodes()
 	order, orderDiags := r.order()
+	slices.Sort(r.Unset)
 	diags = append(diags, orderDiags...)
 	if diags.HasErrors() {
 		return diags
@@ -92,6 +93,7 @@ func (r *resolver) run() hcl.Diagnostics {
 func (r *resolver) order() ([]string, hcl.Diagnostics) {
 	var diags hcl.Diagnostics
 	dependencies := graph.New()
+	used := map[string]bool{}
 	for _, address := range slices.Sorted(maps.Keys(r.nodes)) {
 		current := r.nodes[address]
 		// Inside the block, each and count have a meaning; not in the
@@ -143,11 +145,17 @@ func (r *resolver) order() ([]string, hcl.Diagnostics) {
 					continue
 				}
 				dependencies.Add(address, target)
+				used[target] = true
 			}
 		}
 	}
 	if diags.HasErrors() {
 		return nil, diags
+	}
+	for name, variable := range r.Variables {
+		if used[variable.Address()] && variable.Input == cty.NilVal && variable.Default == cty.NilVal {
+			r.Unset = append(r.Unset, name)
+		}
 	}
 	order, err := dependencies.Order()
 	if err != nil {
