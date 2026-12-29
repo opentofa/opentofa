@@ -7,11 +7,12 @@ BIN := $(CURDIR)/.bin
 export PATH := $(BIN):$(PATH)
 # Each development tool is pinned in its own module under tools/.
 GOLANGCI_LINT = $(GO) tool -modfile=tools/golangci-lint/go.mod golangci-lint
+BUF = $(GO) tool -modfile=tools/buf/go.mod buf
 GORELEASER = $(GO) tool -modfile=tools/goreleaser/go.mod goreleaser
 # Where the command embeds the agents from.
 AGENTS := internal/transport/agents
 
-.PHONY: help prepare agents build test format format-check lint snapshot lab-up lab-down lab-status lab-plan lab-apply lab-destroy
+.PHONY: help prepare agents build generate test format format-check lint snapshot lab-up lab-down lab-status lab-plan lab-apply lab-destroy
 .DEFAULT_GOAL := help
 
 help: ## Show the targets.
@@ -30,6 +31,9 @@ agents: ## Build the agents that the command embeds.
 
 build: agents ## Build the command into bin/tofa.
 	$(GO) build -trimpath -o bin/tofa ./cmd/tofa
+
+generate: ## Generate the code of the protocol of the providers.
+	$(BUF) generate
 
 test: ## Run the unit and functional tests.
 	$(GO) test -race -count=1 ./...
