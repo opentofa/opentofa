@@ -591,14 +591,86 @@ Here a new `mode` is applied, and the content that is on the machine stays.
 - A reference to an ignored argument gives the declared value for a resource of a
   machine, which is not read yet at that time, and the value of the object for a
   resource of a provider.
-- `lifecycle` has no other setting.
+- To ignore only a part of a text, see
+  [`ignore_matches`](#parts-of-a-text-that-change-by-themselves).
 
-Some tools add to what they show a value that changes by itself. A recent `nft`
-writes the number of elements after the size of a set, for example: with traffic,
-`plan` shows the table as changed. `ignore_changes = [rules]` in the `nftables`
-resource avoids it, but hides every change of the firewall: a new declared rule is not
-applied, and one that somebody adds or removes by hand is not shown. To apply new
-rules, remove `rules` from the list, run `apply`, then put it back.
+### Parts of a text that change by themselves
+
+`ignore_matches` ignores parts of an argument only. It gives to the name of an
+argument a list of regular expressions: what they match is erased from both texts
+before they are compared, and the rest is still managed. It is a setting of tofa,
+which Terraform and OpenTofu do not have. For a file that another program dates:
+
+```hcl
+resource "file" "motd" {
+  host    = host.web1
+  path    = "/etc/motd"
+  content = "Welcome.\n# updated never\n"
+  lifecycle {
+    ignore_matches = {
+      content = ["# updated .*"]
+    }
+  }
+}
+```
+
+A new date is no change, and no action runs for it. Another first line is one,
+whether it is declared or written on the machine.
+
+It also suits a firewall that limits connections. The kernel fills its sets with the
+addresses that it sees, and `nft` shows them, with their number in its recent
+versions:
+
+```hcl
+resource "nftables" "limit" {
+  host       = host.web
+  privileged = true
+  table      = "inet limit"
+  rules      = <<-EOT
+    set callers {
+      type ipv4_addr
+      size 65535
+      flags dynamic,timeout
+      timeout 60s
+    }
+    chain input {
+      type filter hook input priority -1; policy accept;
+      tcp dport 22 ct state new update @callers { ip saddr limit rate over 5/second } drop
+    }
+  EOT
+  lifecycle {
+    ignore_matches = {
+      rules = ["\\s+# count [0-9]+", "\\s+elements = \\{[^}]*\\}"]
+    }
+  }
+}
+```
+
+The traffic is then no change, but a rule that is added to the configuration is applied,
+and one that is added by hand is shown. `ignore_changes = [rules]` would hide both.
+
+- The expressions have the [syntax RE2](https://github.com/google/re2/wiki/Syntax) and
+  no variable. Between quotes, `\` is written `\\`. They are used one after the other,
+  each one on what the former ones left.
+- **An expression that matches too much hides real changes**, in the configuration as on
+  the machine. In the example, the elements of every set of the table are ignored: a port
+  added to a set of ports that is declared with `elements` is not applied. Put such a set
+  in another table, or its values in the rules. Match as little as possible, and try a
+  change with `plan`.
+- A text that only differs in what is ignored stays as it is on the machine, also when
+  another argument changes. When the rest differs, the plan shows the whole text, and the
+  whole declared one is written: a table is loaded again with empty sets.
+- For a resource of a machine, the arguments are the texts that are read there: `content`
+  of a file, `rules` of `nftables`, `key` and `url` of a `package_repository`, `command` of
+  a `cron`, `target` of a `symlink`, `value` of a `sysctl`, `source` and `options` of a
+  `mount`, `options` of an `authorized_key`, `comment` of a `user` and `name` of a
+  `hostname`. For a resource of a [provider](#providers), they are its attributes that are
+  strings, but not those inside of another one or of a block.
+- An argument is in `ignore_changes` or in `ignore_matches`, not in both.
+- The next `apply` records what is on the machine in the state, with the expressions: they
+  are also used to remove the object once it is no longer declared.
+
+`lifecycle` has no other setting.
 
 ## Existing machines
 
