@@ -20,6 +20,12 @@ type dnf struct{}
 // such as a log.
 const ghost = 1 << 6
 
+// The flags of rpm for a configuration file, and for one that may be missing.
+const (
+	configurationFlag = 1 << 0
+	missingFlag       = 1 << 3
+)
+
 func (dnf) self() string { return "rpm" }
 
 func (dnf) version(root, name string) (string, error) {
@@ -162,4 +168,48 @@ func (dnf) remove(root string, names ...string) error {
 func (dnf) unneeded(root string) ([]string, error) {
 	list, err := output(root, "dnf", "--quiet", "repoquery", "--unneeded", "--queryformat", "%{name}\n")
 	return strings.Fields(list), err
+}
+
+func (dnf) parts(root, name string) ([]string, error) {
+	list, err := output(root, "rpm", "--query", "--all", "--queryformat", "[%{=NAME}\t%{=SOURCERPM}\t%{REQUIRENAME}\n]")
+	if err != nil {
+		return nil, err
+	}
+	sources, needs := map[string]string{}, map[string][]string{}
+	for line := range strings.Lines(list) {
+		if fields := strings.Split(strings.TrimSuffix(line, "\n"), "\t"); len(fields) == 3 {
+			sources[fields[0]] = fields[1]
+			needs[fields[0]] = append(needs[fields[0]], fields[2])
+		}
+	}
+	return partsOf(name, sources, needs), nil
+}
+
+func (dnf) owners(root string) (map[string][]string, error) {
+	list, err := output(root, "rpm", "--query", "--all", "--queryformat", "[%{=NAME} %{FILENAMES}\n]")
+	return ownersIn(list), err
+}
+
+func (dnf) configuration(root string, names ...string) (map[string]fileStatus, error) {
+	list, err := output(root, "rpm", append([]string{"--query", "--queryformat", "[%{FILEFLAGS} %{FILEDIGESTS} %{FILENAMES}\n]"}, names...)...)
+	if err != nil {
+		return nil, err
+	}
+	status := map[string]fileStatus{}
+	for line := range strings.Lines(list) {
+		fields := strings.SplitN(strings.TrimSuffix(line, "\n"), " ", 3)
+		flags, err := strconv.Atoi(fields[0])
+		if err != nil || len(fields) != 3 {
+			return nil, fmt.Errorf("rpm gave an unexpected list of files: %q", line)
+		}
+		if flags&configurationFlag == 0 {
+			continue
+		}
+		found := statusOf(root, fields[2], fields[1])
+		if found == missing && flags&(ghost|missingFlag) != 0 {
+			found = unchanged
+		}
+		status[fields[2]] = found
+	}
+	return status, nil
 }

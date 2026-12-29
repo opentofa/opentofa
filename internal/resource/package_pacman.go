@@ -98,3 +98,52 @@ func (pacman) unneeded(root string) ([]string, error) {
 	}
 	return strings.Fields(list), err
 }
+
+// parts returns nothing: a package is seldom split, and pacman does not tell the
+// source of one.
+func (pacman) parts(string, string) ([]string, error) { return nil, nil }
+
+func (pacman) owners(root string) (map[string][]string, error) {
+	list, err := output(root, "pacman", "--query", "--list")
+	return ownersIn(list), err
+}
+
+func (pacman) configuration(root string, names ...string) (map[string]fileStatus, error) {
+	list, err := output(root, "pacman", append([]string{"--query", "--info", "--info"}, names...)...)
+	if err != nil {
+		return nil, err
+	}
+	status, inside := map[string]fileStatus{}, false
+	for line := range strings.Lines(list) {
+		line = strings.TrimSuffix(line, "\n")
+		// The other files are on the next lines, without a title.
+		if !strings.HasPrefix(line, " ") {
+			var title string
+			title, line, _ = strings.Cut(line, ":")
+			inside = strings.TrimSpace(title) == "Backup Files"
+		}
+		path, state, ok := cutLast(strings.TrimSpace(line), " [")
+		if !inside || !ok {
+			continue
+		}
+		switch state {
+		case "unmodified]":
+			status[path] = unchanged
+		case "modified]":
+			status[path] = changed
+		case "missing]":
+			status[path] = missing
+		default:
+			status[path] = unreadable
+		}
+	}
+	return status, nil
+}
+
+// cutLast cuts a text around the last separator.
+func cutLast(text, separator string) (before, after string, found bool) {
+	if at := strings.LastIndex(text, separator); at >= 0 {
+		return text[:at], text[at+len(separator):], true
+	}
+	return text, "", false
+}

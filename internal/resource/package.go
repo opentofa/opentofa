@@ -76,6 +76,13 @@ type packageManager interface {
 	// unneeded returns the packages that were installed for others that no
 	// longer need them.
 	unneeded(root string) ([]string, error)
+	// parts returns the packages made from the same source as another one, and
+	// that it needs, directly or not.
+	parts(root, name string) ([]string, error)
+	// owners returns the packages that have each surveyed path.
+	owners(root string) (map[string][]string, error)
+	// configuration returns what became of the configuration files of packages.
+	configuration(root string, names ...string) (map[string]fileStatus, error)
 }
 
 var packageManagers = []packageManager{apt{}, dnf{}, pacman{}}
@@ -124,6 +131,20 @@ func (Package) ReadWith(root, name string, brought []string) (*Object, error) {
 	}
 	object.Content = manifest(root, paths)
 	return object, nil
+}
+
+// ownersIn returns the packages that have each surveyed path, in lines that hold
+// a name and a path.
+func ownersIn(list string) map[string][]string {
+	owners := map[string][]string{}
+	for line := range strings.Lines(list) {
+		name, path, _ := strings.Cut(strings.TrimSuffix(line, "\n"), " ")
+		// The directories may end with a slash.
+		if path = strings.TrimSuffix(path, "/"); surveyed(path) {
+			owners[path] = append(owners[path], name)
+		}
+	}
+	return owners
 }
 
 // only returns the packages of a list that are installed.

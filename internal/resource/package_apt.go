@@ -157,3 +157,59 @@ func bareName(name string) string {
 	bare, _, _ := strings.Cut(name, ":")
 	return bare
 }
+
+func (apt) parts(root, name string) ([]string, error) {
+	list, err := output(root, "dpkg-query", "--show", "--showformat", "${db:Status-Status}\t${Package}\t${source:Package}\t${Pre-Depends},${Depends}\n")
+	if err != nil {
+		return nil, err
+	}
+	sources, needs := map[string]string{}, map[string][]string{}
+	for line := range strings.Lines(list) {
+		fields := strings.Split(strings.TrimSuffix(line, "\n"), "\t")
+		if len(fields) != 4 || fields[0] != "installed" {
+			continue
+		}
+		sources[fields[1]] = fields[2]
+		// As in "a (>= 1), b:any | c".
+		for _, need := range strings.FieldsFunc(fields[3], func(r rune) bool { return r == ',' || r == '|' }) {
+			if words := strings.Fields(need); len(words) > 0 {
+				needs[fields[1]] = append(needs[fields[1]], bareName(words[0]))
+			}
+		}
+	}
+	return partsOf(name, sources, needs), nil
+}
+
+func (apt) owners(root string) (map[string][]string, error) {
+	list, err := output(root, "dpkg-query", "--show", "--showformat", "${Package}\n${db-fsys:Files}\n")
+	if err != nil {
+		return nil, err
+	}
+	owners, name := map[string][]string{}, ""
+	for line := range strings.Lines(list) {
+		line = strings.TrimSuffix(line, "\n")
+		if path, ok := strings.CutPrefix(line, " "); !ok {
+			name = line
+		} else if surveyed(path) {
+			owners[path] = append(owners[path], name)
+		}
+	}
+	return owners, nil
+}
+
+func (apt) configuration(root string, names ...string) (map[string]fileStatus, error) {
+	list, err := output(root, "dpkg-query", append([]string{"--show", "--showformat", "${Conffiles}\n"}, names...)...)
+	if err != nil {
+		return nil, err
+	}
+	status := map[string]fileStatus{}
+	for line := range strings.Lines(list) {
+		// The path, its MD5 sum, and maybe that a newer version has it no more.
+		line = strings.TrimSpace(line)
+		line = strings.TrimSuffix(strings.TrimSuffix(line, " obsolete"), " remove-on-upgrade")
+		if at := strings.LastIndex(line, " "); at > 0 {
+			status[line[:at]] = statusOf(root, line[:at], line[at+1:])
+		}
+	}
+	return status, nil
+}
