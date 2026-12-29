@@ -52,6 +52,7 @@ output "secret" {
   sensitive = true
 }
 resource "random_id" "a" {}
+data "tls_certificate" "a" {}
 action "command" "a" {
   for_each     = var.names
   host         = var.host
@@ -94,6 +95,10 @@ A wrong value is refused, with one of these messages:
 ## Types of resources
 
 ` + "`random_id`" + `
+
+## Types of data sources
+
+` + "`tls_certificate`" + `
 
 ## Providers
 

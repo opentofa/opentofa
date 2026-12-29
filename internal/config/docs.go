@@ -29,6 +29,8 @@ type Docs struct {
 	Actions   []ActionDocs
 	// Resources holds the types of the resources, sorted.
 	Resources []string
+	// Data holds the types of the data sources, sorted.
+	Data []string
 	// Providers and Modules hold what the directory itself uses, not what the
 	// modules it calls use.
 	Providers []SourceDocs
@@ -75,7 +77,7 @@ func ReadDocs(dir string) (*Docs, hcl.Diagnostics) {
 	if diags.HasErrors() {
 		return docs, diags
 	}
-	types := map[string]bool{}
+	types, data := map[string]bool{}, map[string]bool{}
 	for _, path := range slices.Sorted(maps.Keys(config.Files)) {
 		file := config.Files[path]
 		if filepath.Base(path) == "main"+Extension {
@@ -91,6 +93,8 @@ func ReadDocs(dir string) (*Docs, hcl.Diagnostics) {
 				docs.Actions = append(docs.Actions, describeAction(block, file.Bytes))
 			case "resource":
 				types[block.Labels[0]] = true
+			case dataRoot:
+				data[block.Labels[0]] = true
 			case "module":
 				docs.Modules = append(docs.Modules, SourceDocs{Name: block.Labels[0], Source: config.Modules[block.Labels[0]].Source})
 			case "providers":
@@ -101,8 +105,8 @@ func ReadDocs(dir string) (*Docs, hcl.Diagnostics) {
 			}
 		}
 	}
-	docs.Resources = slices.Sorted(maps.Keys(types))
-	if docs.Header == "" && !docs.HasHosts && len(docs.Variables)+len(docs.Outputs)+len(docs.Actions)+len(docs.Resources)+len(docs.Providers)+len(docs.Modules) == 0 {
+	docs.Resources, docs.Data = slices.Sorted(maps.Keys(types)), slices.Sorted(maps.Keys(data))
+	if docs.Header == "" && !docs.HasHosts && len(docs.Variables)+len(docs.Outputs)+len(docs.Actions)+len(docs.Resources)+len(docs.Data)+len(docs.Providers)+len(docs.Modules) == 0 {
 		diags = append(diags, &hcl.Diagnostic{
 			Severity: hcl.DiagError,
 			Summary:  "Nothing to document",

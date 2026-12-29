@@ -83,13 +83,17 @@ func markdown(docs *config.Docs) string {
 		section("## Actions\n\n", body)
 	}
 
-	if len(docs.Resources) > 0 {
-		types := make([]string, len(docs.Resources))
-		for i, name := range docs.Resources {
-			types[i] = code(name)
+	types := func(title string, list []string) {
+		names := make([]string, len(list))
+		for i, name := range list {
+			names[i] = code(name)
 		}
-		section("## Types of resources\n\n", strings.Join(types, ", "))
+		if len(names) > 0 {
+			section(title, strings.Join(names, ", "))
+		}
 	}
+	types("## Types of resources\n\n", docs.Resources)
+	types("## Types of data sources\n\n", docs.Data)
 	sources := func(title string, list []config.SourceDocs) {
 		var body string
 		for _, one := range list {
