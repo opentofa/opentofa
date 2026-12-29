@@ -23,7 +23,7 @@ func TestDirectoryAsAnArgument(t *testing.T) {
 		{[]string{"-chdir=live", "plan", "web"}, "tofa -chdir=live/web plan\n"},
 		{[]string{"-chdir=live", "plan", "../a b"}, "tofa '-chdir=a b' plan\n"},
 		{[]string{"-chdir=live", "plan", ".."}, "To work on ..: tofa plan\n"},
-		{[]string{"plan", "-out", "a.plan", dir}, "tofa -chdir=live/web plan -out a.plan\n"},
+		{[]string{"plan", "-out", "a.plan", dir, "-json"}, "tofa -chdir=live/web plan -out a.plan -json\n"},
 		{[]string{"apply", "-var", "a=hunter2", "-var=b=hunter2", "--var=c=hunter2", dir}, "apply -var a=... -var=b=... -var=c=...\n"},
 	} {
 		_, stderr := run(t, ExitUsage, "", tt.args...)

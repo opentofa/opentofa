@@ -5,6 +5,7 @@ package cli
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"testing"
 
 	"github.com/opentofa/opentofa/internal/version"
@@ -63,4 +64,69 @@ resource "file" "a" {
 		t.Errorf("got %q on stdout, want nothing", stdout)
 	}
 	wantContains(t, stderr, "main.hcl line 1")
+}
+
+// TestPlanAsJSON reads the plan on the output, without any message.
+func TestPlanAsJSON(t *testing.T) {
+	ownKey(t)
+	dir := configure(t, secretly(t))
+	type described struct {
+		Changes   []struct{ Address, Action string }
+		Variables map[string]struct {
+			Value     any
+			Sensitive bool
+		}
+		Configuration struct{ Resources map[string]any }
+	}
+	planFile := filepath.Join(t.TempDir(), "plan")
+	stdout, stderr := run(t, ExitOK, "", "-chdir="+dir, "plan", "-json", "-out", planFile)
+	got := decoded[described](t, stdout)
+	if len(got.Changes) != 1 || got.Changes[0].Address != "file.a" || got.Changes[0].Action != "create" || !got.Variables["password"].Sensitive || len(got.Configuration.Resources) != 1 {
+		t.Errorf("got %+v", got)
+	}
+	wantContains(t, stderr, "The plan is saved, encrypted.")
+	if shown, _ := run(t, ExitOK, "", "show", "-json", planFile); shown != stdout {
+		t.Errorf("got %s, want the plan as it was shown, %s", shown, stdout)
+	}
+	wantNo(t, stdout+stderr, "hunter2")
+
+	run(t, ExitOK, "", "-chdir="+dir, "apply", planFile)
+	stdout, stderr = run(t, ExitOK, "", "-chdir="+dir, "plan", "-json")
+	if got := decoded[described](t, stdout); len(got.Changes) != 0 || stderr != "" {
+		t.Errorf("got %+v and %q, want no change", got, stderr)
+	}
+
+	stdout, _ = run(t, ExitError, "", "-chdir="+dir, "plan", "-json", "-out", filepath.Join(dir, "main.hcl"))
+	if stdout != "" {
+		t.Errorf("got %q on the output, want nothing", stdout)
+	}
+	rewrite(t, dir, "locals { a = local.b }\n")
+	stdout, stderr = run(t, ExitError, "", "-chdir="+dir, "plan", "-json")
+	if stdout != "" {
+		t.Errorf("got %q on the output, want nothing", stdout)
+	}
+	wantContains(t, stderr, "local.b")
+}
+
+func TestPlanOfAUnitAsJSON(t *testing.T) {
+	parent, _ := environments(t, func(string) string { return "" })
+	dir := filepath.Join(parent, "prod")
+	_, stderr := run(t, ExitError, "", "-chdir="+dir, "plan", "-json")
+	wantContains(t, stderr, "name one of its units with -unit")
+}
+
+// TestShowPlanOfAnotherBuild shows plans as other builds save them.
+func TestShowPlanOfAnotherBuild(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "plan")
+	former := `{"format":1,"made_at":"2026-01-02T03:04:05Z","changes":[],"outputs":{}}`
+	overwrite(t, path, `{"kind":"tofa plan","format":1,"text":"No changes.\n","json":`+former+`}`)
+	if stdout, _ := run(t, ExitOK, "", "show", "-json", path); stdout != former+"\n" {
+		t.Errorf("got %q, want the JSON as it was saved, %q", stdout, former)
+	}
+	overwrite(t, path, `{"kind":"tofa plan","format":2}`)
+	stdout, stderr := run(t, ExitError, "", "show", "-json", path)
+	if stdout != "" {
+		t.Errorf("got %q on the output, want nothing", stdout)
+	}
+	wantContains(t, stderr, "has the format 2 and this version reads the format 1")
 }
