@@ -174,7 +174,7 @@ func TestStackShowsWhereAValueIsGiven(t *testing.T) {
 func TestStackOptions(t *testing.T) {
 	parent, _ := environments(t, func(string) string { return "" })
 	prod := filepath.Join(parent, "prod")
-	for _, command := range [][]string{{"show", "-json"}, {"output", "-json"}, {"push"}, {"force-unlock", "ID"}, {"state", "rm", "file.a"}, {"run", "action.command.x"}, {"plan", "-out", filepath.Join(parent, "plan")}} {
+	for _, command := range [][]string{{"show", "-json"}, {"output", "-json"}, {"push"}, {"force-unlock", "ID"}, {"state", "rm", "file.a"}, {"import", "file.a", "x"}, {"run", "action.command.x"}, {"plan", "-out", filepath.Join(parent, "plan")}} {
 		_, stderr := run(t, ExitError, "", append([]string{"-chdir=" + prod}, command...)...)
 		wantContains(t, stderr, "is a stack: name one of its units with -unit: network, web")
 	}

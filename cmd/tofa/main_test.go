@@ -194,3 +194,52 @@ func TestInterruptionKeepsTheObjectBeingMade(t *testing.T) {
 		t.Errorf("got %v and the state %s", err, out)
 	}
 }
+
+// TestInterruptionOfAnImport interrupts the command while a provider finds the
+// object: nothing is saved, and the state is no longer locked.
+func TestInterruptionOfAnImport(t *testing.T) {
+	dir, objects := t.TempDir(), t.TempDir()
+	t.Setenv("TOFA_KEY_FILE", filepath.Join(dir, "key.txt"))
+	bin := build(t)
+	providertest.Link(t, dir)
+	text := "providers {\n  test = { source = \"./terraform-provider-test\" }\n}\nprovider \"test\" { dir = \"" + objects + "\" }\n" +
+		"resource \"test_thing\" \"slow\" { name = \"slow\" }\n"
+	if err := os.WriteFile(filepath.Join(dir, "main.hcl"), []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	object := `{"name":"slow","size":null,"id":"id of slow","secret":"s","rule":[]}`
+	if err := os.WriteFile(providertest.Path(objects, "slow"), []byte(object), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	command := exec.Command(bin, "-chdir="+dir, "import", "test_thing.slow", "slow")
+	if err := command.Start(); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(filepath.Join(objects, "started")); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			_ = command.Process.Kill()
+			t.Fatal("the import was not started")
+		}
+	}
+	if err := command.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	_ = command.Wait()
+	if status := command.ProcessState.Sys().(syscall.WaitStatus); !status.Signaled() || status.Signal() != syscall.SIGTERM {
+		t.Errorf("got %v, want the command to end with the signal", command.ProcessState)
+	}
+	if out, err := exec.Command(bin, "-chdir="+dir, "show", "-json").Output(); err != nil || strings.Contains(string(out), "test_thing.slow") {
+		t.Errorf("got %v and the state %s", err, out)
+	}
+
+	// The next one is not waited for.
+	if err := os.WriteFile(filepath.Join(objects, "go"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command(bin, "-chdir="+dir, "import", "test_thing.slow", "slow").CombinedOutput(); err != nil {
+		t.Errorf("%v: %s", err, out)
+	}
+}
