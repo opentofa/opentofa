@@ -175,3 +175,19 @@ func TestProviderErrors(t *testing.T) {
 		t.Errorf("got %v", diags)
 	}
 }
+
+// TestProviderOfTheCurrentDirectory loads the configuration from its directory:
+// its provider is not looked for in the PATH.
+func TestProviderOfTheCurrentDirectory(t *testing.T) {
+	dir := t.TempDir()
+	providertest.Link(t, dir)
+	if err := os.WriteFile(filepath.Join(dir, "main.hcl"), []byte(declared), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	engine := plan.NewEngine(t.Context())
+	defer engine.Close()
+	if _, diags := config.Load(".", nil, engine); diags.HasErrors() {
+		t.Error(diags)
+	}
+}

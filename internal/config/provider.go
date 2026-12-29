@@ -67,7 +67,7 @@ func (c *Config) decodeProviders(block *hcl.Block) hcl.Diagnostics {
 		}
 		path, pathDiags := sourcePath(attribute.Expr)
 		diags = append(diags, pathDiags...)
-		c.Providers[name] = &Source{Name: name, Program: filepath.Join(c.dir, path), Range: attribute.NameRange}
+		c.Providers[name] = &Source{Name: name, Program: absolute(filepath.Join(c.dir, path)), Range: attribute.NameRange}
 	}
 	return diags
 }
