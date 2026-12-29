@@ -38,9 +38,9 @@ func test(args []string, stdout, stderr io.Writer) int {
 	failures := 0
 	for _, one := range tests.List {
 		diags := one.Run(engine, plan.Check)
-		result := "pass"
+		result := paint(stdout, green, "pass")
 		if diags.HasErrors() {
-			result = "fail"
+			result = paint(stdout, red, "fail")
 			failures++
 		}
 		if code := printTo(stdout, fmt.Sprintf("%s %s: %s\n", one.File, one.Name, result)); code != ExitOK {
@@ -48,7 +48,11 @@ func test(args []string, stdout, stderr io.Writer) int {
 		}
 		_ = failed(diags)
 	}
-	if code := printTo(stdout, fmt.Sprintf("Tests: %d passed, %d failed.\n", len(tests.List)-failures, failures)); code != ExitOK {
+	style := green
+	if failures > 0 {
+		style = red
+	}
+	if code := printTo(stdout, paint(stdout, style, fmt.Sprintf("Tests: %d passed, %d failed.\n", len(tests.List)-failures, failures))); code != ExitOK {
 		return code
 	}
 	if failures > 0 {

@@ -135,20 +135,20 @@ func changeIn(saved *state.Store, command string, planned planner, from source, 
 	count := 0
 	err = changes.Apply(func(change *plan.Change) {
 		count++
-		_ = printTo(stdout, fmt.Sprintf("%s: %s done\n", change.Address, change.Action))
+		_ = printTo(stdout, fmt.Sprintf("%s: %s\n", change.Address, paint(stdout, actionStyle(change.Action), string(change.Action)+" done")))
 	})
 	if err != nil {
 		return failure(stderr, err)
 	}
 	if count > 0 {
-		if code := printTo(stdout, fmt.Sprintf("Changes applied: %d.\n", count)); code != ExitOK {
+		if code := printTo(stdout, paint(stdout, green, fmt.Sprintf("Changes applied: %d.\n", count))); code != ExitOK {
 			return code
 		}
 	}
 	if command != "apply" || len(changes.Outputs()) == 0 {
 		return ExitOK
 	}
-	if code := printTo(stdout, "\nOutputs:\n"); code != ExitOK {
+	if code := printTo(stdout, paint(stdout, bold, "\nOutputs:\n")); code != ExitOK {
 		return code
 	}
 	if err := plan.ShowOutputs(stdout, changes.Outputs()); err != nil {
@@ -159,7 +159,7 @@ func changeIn(saved *state.Store, command string, planned planner, from source, 
 
 // confirm asks whether to go on; only yes is a yes.
 func confirm(stdin io.Reader, stdout io.Writer) bool {
-	if printTo(stdout, "Type yes to apply these changes: ") != ExitOK {
+	if printTo(stdout, paint(stdout, bold, "Type yes to apply these changes:")+" ") != ExitOK {
 		return false
 	}
 	answer, _ := bufio.NewReader(stdin).ReadString('\n')

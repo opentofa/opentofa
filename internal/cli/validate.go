@@ -61,7 +61,7 @@ func validateAll(from source, stdout, stderr io.Writer, tell func(source, *confi
 		if from.unit != nil {
 			outputs[from.unit.Name] = unknownOutputs(configuration)
 		}
-		return printTo(stdout, "The configuration is valid.\n")
+		return printTo(stdout, paint(stdout, green, "The configuration is valid.\n"))
 	})
 }
 

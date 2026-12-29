@@ -142,7 +142,7 @@ func eachUnit(from source, backwards bool, stdout, stderr io.Writer, do func(sou
 		slices.Reverse(list)
 	}
 	for i, one := range list {
-		if code := printTo(stdout, separator(i)+"== "+one.unit.Address()+"\n"); code != ExitOK {
+		if code := printTo(stdout, separator(i)+paint(stdout, bold, "== "+one.unit.Address()+"\n")); code != ExitOK {
 			return code
 		}
 		if code := do(one); code != ExitOK {

@@ -17,6 +17,8 @@ import (
 // showOutput writes the outputs of the last apply. A sensitive one is only
 // shown when it is asked by its name, or in JSON.
 func showOutput(args []string, stdout, stderr io.Writer) int {
+	// The values may be read by a program, or copied.
+	stdout = plain(stdout)
 	flags := newFlags("output")
 	asJSON, raw := flags.Bool("json", false), flags.Bool("raw", false)
 	var from source

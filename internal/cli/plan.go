@@ -47,7 +47,7 @@ func planOne(from source, stdout, stderr io.Writer, changing map[string]bool) in
 	var missing *errNotApplied
 	if err := from.fill(); errors.As(err, &missing) && from.out == "" && !from.asJSON {
 		changing[from.unit.Name] = true
-		return printTo(stdout, "Not planned: "+missing.Error()+".\n")
+		return printTo(stdout, paint(stdout, yellow, "Not planned:")+" "+missing.Error()+".\n")
 	} else if err != nil {
 		return failure(stderr, err)
 	}

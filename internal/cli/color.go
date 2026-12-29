@@ -44,6 +44,14 @@ func colored(w io.Writer) bool {
 	return ok
 }
 
+// plain returns an output without its colors.
+func plain(w io.Writer) io.Writer {
+	if colors, ok := w.(screen); ok {
+		return colors.Writer
+	}
+	return w
+}
+
 // paint gives a style to each line of a text, only for an output that shows
 // colors. The text must have no character that acts on a terminal.
 func paint(w io.Writer, style, text string) string {
