@@ -68,16 +68,27 @@ func (c *Change) showObject(text *strings.Builder) {
 		o.showDifference(text, "", o.found.Value, o.planned.Value)
 	case Delete:
 		text.WriteString("  will be deleted")
-		if o.found.Value.Type().HasAttribute("id") && !slices.Contains(o.sensitive, "id") {
-			if id := o.found.Value.GetAttr("id"); !id.IsNull() {
-				fmt.Fprintf(text, ": %s", printable(valueText(id)))
-			}
+		if id := o.id(); id != "" {
+			text.WriteString(": " + id)
 		}
 		text.WriteString("\n")
 	case Refresh, Forget:
 		text.WriteString("  only the state changes\n")
 	}
 	text.WriteString("\n")
+}
+
+// id returns the ID that the provider gives to an object that was found, empty
+// when there is none to show.
+func (o *object) id() string {
+	if !o.found.Value.Type().HasAttribute("id") || slices.Contains(o.sensitive, "id") {
+		return ""
+	}
+	id := o.found.Value.GetAttr("id")
+	if id.IsNull() {
+		return ""
+	}
+	return printable(valueText(id))
 }
 
 // showNew shows the attributes of an object to create.
