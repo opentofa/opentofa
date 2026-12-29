@@ -26,9 +26,11 @@ type Config struct {
 	Locals    map[string]*Local
 	// Hosts holds the hosts by name.
 	Hosts map[string]*Host
-	// Resources holds the resources by address.
+	// Modules holds the calls of modules by name.
+	Modules map[string]*Module
+	// Resources holds the resources by address, those of the modules included.
 	Resources map[string]*Resource
-	// Actions holds the actions by address.
+	// Actions holds the actions by address, those of the modules included.
 	Actions map[string]*Action
 	// Outputs holds the outputs by name.
 	Outputs map[string]*Output
@@ -36,7 +38,8 @@ type Config struct {
 	// depends on.
 	Order []string
 
-	dir string
+	dir    string
+	parser *hclparse.Parser
 }
 
 // Load reads the configuration files of a directory, without its
@@ -44,9 +47,36 @@ type Config struct {
 // of the diagnostics. The inputs give the variables, by name, a value that
 // replaces their default.
 func Load(dir string, inputs map[string]string) (*Config, hcl.Diagnostics) {
-	parser := hclparse.NewParser()
+	config, diags := read(hclparse.NewParser(), dir)
+	if diags.HasErrors() {
+		return config, diags
+	}
+	for _, variable := range config.Variables {
+		if variable.host {
+			diags = append(diags, &hcl.Diagnostic{
+				Severity: hcl.DiagError,
+				Summary:  "Invalid type",
+				Detail:   "Only the caller of a module gives a host to a variable. Here, declare a host block.",
+				Subject:  variable.Range.Ptr(),
+			})
+		}
+	}
+	diags = append(diags, config.setInputs(inputs)...)
+	if diags.HasErrors() {
+		return config, diags
+	}
+	diags = append(diags, config.resolve()...)
+	return config, diags
+}
+
+// read reads the blocks of the files of a directory. Their references are not
+// resolved. The parser holds the files that were already read.
+func read(parser *hclparse.Parser, dir string) (*Config, hcl.Diagnostics) {
 	config := &Config{
 		dir:       dir,
+		parser:    parser,
+		Files:     parser.Files(),
+		Modules:   map[string]*Module{},
 		Variables: map[string]*Variable{},
 		Locals:    map[string]*Local{},
 		Hosts:     map[string]*Host{},
@@ -60,21 +90,12 @@ func Load(dir string, inputs map[string]string) (*Config, hcl.Diagnostics) {
 		_, fileDiags := parser.ParseHCLFile(path)
 		diags = append(diags, fileDiags...)
 	}
-	config.Files = parser.Files()
 	if diags.HasErrors() {
 		return config, diags
 	}
 	for _, path := range paths {
 		diags = append(diags, config.decode(config.Files[path].Body)...)
 	}
-	if diags.HasErrors() {
-		return config, diags
-	}
-	diags = append(diags, config.setInputs(inputs)...)
-	if diags.HasErrors() {
-		return config, diags
-	}
-	diags = append(diags, config.resolve()...)
 	return config, diags
 }
 

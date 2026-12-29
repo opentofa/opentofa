@@ -84,5 +84,9 @@ func (o *Output) evaluate(known scope) (cty.Value, hcl.Diagnostics) {
 		})
 	}
 	o.Value, _ = value.UnmarkDeep()
+	if o.Sensitive {
+		// The caller of a module cannot show it either.
+		value = value.Mark(sensitive)
+	}
 	return value, diags
 }

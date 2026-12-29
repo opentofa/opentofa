@@ -36,24 +36,37 @@ type node struct {
 // instances.
 type resolver struct {
 	*Config
+	caller
 	nodes map[string]node
 	known scope
 	// instances holds the addresses of the instances of each block that is a
-	// resource, and the resources that each other declaration depends on.
+	// resource or a module, and inherited the resources that each other
+	// declaration depends on.
 	instances map[string][]string
 	inherited map[string][]string
+	// members holds the resources to wait for of each instance of a module.
+	members map[string][]string
 }
 
 // resolve checks the references between the declarations and computes their
 // values, each one after those it refers to.
-func (c *Config) resolve() hcl.Diagnostics {
+func (c *Config) resolve() hcl.Diagnostics { return newResolver(c, caller{}).run() }
+
+func newResolver(c *Config, given caller) *resolver {
 	r := &resolver{
 		Config:    c,
+		caller:    given,
 		nodes:     map[string]node{},
 		known:     scope{values: map[string]cty.Value{}, functions: functions(c.dir)},
 		instances: map[string][]string{},
 		inherited: map[string][]string{},
+		members:   map[string][]string{},
 	}
+	maps.Copy(r.inherited, given.inherited)
+	return r
+}
+
+func (r *resolver) run() hcl.Diagnostics {
 	diags := r.addNodes()
 	order, orderDiags := r.order()
 	diags = append(diags, orderDiags...)
@@ -141,6 +154,10 @@ func (r *resolver) order() ([]string, hcl.Diagnostics) {
 	return order, nil
 }
 
+// outputNode returns the name of the node of an output. No reference can have
+// it.
+func outputNode(name string) string { return "output " + name }
+
 func (r *resolver) addNodes() hcl.Diagnostics {
 	var diags hcl.Diagnostics
 	for _, variable := range r.Variables {
@@ -158,8 +175,7 @@ func (r *resolver) addNodes() hcl.Diagnostics {
 		}
 	}
 	for _, output := range r.Outputs {
-		// No reference can have this name.
-		r.nodes["output "+output.Name] = node{declared: output.Range, expressions: []hcl.Expression{output.Expr}, evaluate: output.evaluate}
+		r.nodes[outputNode(output.Name)] = node{declared: output.Range, expressions: []hcl.Expression{output.Expr}, evaluate: output.evaluate}
 	}
 	hosts, resources, actions := r.Hosts, r.Resources, r.Actions
 	r.Hosts, r.Resources, r.Actions = map[string]*Host{}, map[string]*Resource{}, map[string]*Action{}
@@ -197,6 +213,9 @@ func (r *resolver) addNodes() hcl.Diagnostics {
 			return &added.Resource
 		})...)
 	}
+	for _, name := range slices.Sorted(maps.Keys(r.Modules)) {
+		diags = append(diags, r.addModule(r.Modules[name])...)
+	}
 	return diags
 }
 
@@ -204,7 +223,11 @@ func (r *resolver) addNodes() hcl.Diagnostics {
 // an instance to the configuration, given the resources it is declared after,
 // and returns it.
 func (r *resolver) addBlock(address string, block *Resource, add func(resource Resource, after []string) *Resource) hcl.Diagnostics {
-	host, after, diags := block.links()
+	host, ok := linkOf(block.Host)
+	if !ok || !r.isHost(host) {
+		return hcl.Diagnostics{invalidHost(block.Host)}
+	}
+	after, diags := linksOf(block.DependsOn)
 	if diags.HasErrors() {
 		return diags
 	}
@@ -222,8 +245,9 @@ func (r *resolver) addBlock(address string, block *Resource, add func(resource R
 		evaluate: func(known scope) (cty.Value, hcl.Diagnostics) {
 			return r.repeat(known, block.repetition, func(one instance, known scope) (cty.Value, hcl.Diagnostics) {
 				resource := *block
+				resource.Module = r.prefix
 				resource.Name += one.suffix
-				resource.Undetermined = one.suffix == unknownSuffix
+				resource.Undetermined = r.undetermined || one.suffix == unknownSuffix
 				hostName, diags := r.hostOf(known, host)
 				resource.HostName = hostName
 				var explicit []string
@@ -233,7 +257,7 @@ func (r *resolver) addBlock(address string, block *Resource, add func(resource R
 					explicit = union(explicit, addresses)
 				}
 				hostBlock, _ := target(host.block)
-				resource.Dependencies = union(explicit, r.dependencies(known, used), r.inherited[hostBlock])
+				resource.Dependencies = union(explicit, r.dependencies(known, used), r.inherited[hostBlock], r.after)
 				added := add(resource, explicit)
 				value, valueDiags := added.evaluate(known)
 				return value, append(diags, valueDiags...)
@@ -266,6 +290,9 @@ func (r *resolver) repeat(known scope, times repetition, evaluate func(instance,
 // known yet.
 func (r *resolver) hostOf(known scope, l link) (string, hcl.Diagnostics) {
 	block, _ := target(l.block)
+	if variable, ok := strings.CutPrefix(block, "var."); ok {
+		return r.hosts[variable], nil
+	}
 	suffix, diags := r.suffix(known, block, l)
 	if diags.HasErrors() || suffix == unknownSuffix {
 		return "", diags
@@ -287,19 +314,33 @@ func (r *resolver) hostOf(known scope, l link) (string, hcl.Diagnostics) {
 func (r *resolver) linked(known scope, l link) ([]string, hcl.Diagnostics) {
 	block, _ := target(l.block)
 	if l.key == nil {
-		return r.instances[block], nil
+		return r.resources(r.instances[block]), nil
 	}
 	suffix, diags := r.suffix(known, block, l)
 	if diags.HasErrors() {
 		return nil, diags
 	}
-	if suffix == unknownSuffix || slices.Contains(r.instances[block], block+unknownSuffix) {
-		return r.instances[block], nil
+	if suffix == unknownSuffix || slices.Contains(r.instances[block], r.prefix+block+unknownSuffix) {
+		return r.resources(r.instances[block]), nil
 	}
-	if !slices.Contains(r.instances[block], block+suffix) {
+	if !slices.Contains(r.instances[block], r.prefix+block+suffix) {
 		return nil, noInstance(block+suffix, l.rng)
 	}
-	return []string{block + suffix}, nil
+	return r.resources([]string{r.prefix + block + suffix}), nil
+}
+
+// resources returns the resources of instances: themselves, or those of a
+// module.
+func (r *resolver) resources(instances []string) []string {
+	var list []string
+	for _, address := range instances {
+		if members, ok := r.members[address]; ok {
+			list = append(list, members...)
+		} else {
+			list = append(list, address)
+		}
+	}
+	return list
 }
 
 func (r *resolver) suffix(known scope, block string, l link) (string, hcl.Diagnostics) {
@@ -336,12 +377,12 @@ func (r *resolver) dependencies(known scope, list []hcl.Expression) []string {
 			if use.key != nil {
 				if key, ok := known.keyOf(use.key); ok {
 					suffix, diags := r.nodes[use.block].repetition.suffix(key, use.key)
-					if !diags.HasErrors() && slices.Contains(all, use.block+suffix) {
-						all = []string{use.block + suffix}
+					if !diags.HasErrors() && slices.Contains(all, r.prefix+use.block+suffix) {
+						all = []string{r.prefix + use.block + suffix}
 					}
 				}
 			}
-			found = union(found, all)
+			found = union(found, r.resources(all))
 		}
 	}
 	return found
@@ -524,35 +565,26 @@ func (r *Resource) checkRollback() hcl.Diagnostics {
 	}}
 }
 
-// links returns the host of the block, and the resources it is declared after.
-func (r *Resource) links() (host link, after []link, diags hcl.Diagnostics) {
-	host, ok := linkOf(r.Host)
-	if !ok || host.block.RootName() != "host" {
-		return host, nil, hcl.Diagnostics{{
-			Severity: hcl.DiagError,
-			Summary:  "Invalid host",
-			Detail:   "The host of a resource is a reference to a host, such as host.web1.",
-			Subject:  r.Host.Range().Ptr(),
-		}}
+// linksOf returns the resources and the modules that a list names.
+func linksOf(list hcl.Expression) (after []link, diags hcl.Diagnostics) {
+	if list == nil {
+		return nil, nil
 	}
-	if r.DependsOn == nil {
-		return host, nil, nil
-	}
-	items, diags := hcl.ExprList(r.DependsOn)
+	items, diags := hcl.ExprList(list)
 	for _, item := range items {
 		l, ok := linkOf(item)
-		if !ok || reserved[l.block.RootName()] {
+		if root := l.block.RootName(); !ok || reserved[root] && root != "module" {
 			diags = append(diags, &hcl.Diagnostic{
 				Severity: hcl.DiagError,
 				Summary:  "Invalid dependency",
-				Detail:   "This is a list of references to resources, such as file.motd.",
+				Detail:   "This is a list of references to resources or modules, such as file.motd or module.web.",
 				Subject:  item.Range().Ptr(),
 			})
 			continue
 		}
 		after = append(after, l)
 	}
-	return host, after, diags
+	return after, diags
 }
 
 // scope is what an expression can use: the values of the declarations, by
@@ -613,7 +645,7 @@ func invalidReference(subject hcl.Range) *hcl.Diagnostic {
 	return &hcl.Diagnostic{
 		Severity: hcl.DiagError,
 		Summary:  "Invalid reference",
-		Detail:   "A reference is var.NAME, local.NAME, host.NAME or, for a resource, TYPE.NAME.",
+		Detail:   "A reference is var.NAME, local.NAME, host.NAME, module.NAME or, for a resource, TYPE.NAME.",
 		Subject:  &subject,
 	}
 }

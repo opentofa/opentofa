@@ -31,6 +31,8 @@ type Variable struct {
 	Range hcl.Range
 
 	optional *typeexpr.Defaults
+	// host tells that the value is a host, which a resource can use as its own.
+	host bool
 }
 
 // Address is the name of the variable in a reference.
@@ -75,7 +77,13 @@ func (c *Config) decodeVariable(block *hcl.Block) hcl.Diagnostics {
 		Range:   block.DefRange,
 	}
 
-	if attribute, ok := content.Attributes["type"]; ok {
+	if attribute, ok := content.Attributes["type"]; ok && hcl.ExprAsKeyword(attribute.Expr) == "host" {
+		variable.host = true
+		if value, ok := content.Attributes["default"]; ok {
+			diags = append(diags, invalid(value.Expr, "A host has no default: the caller of the module gives it.")...)
+			delete(content.Attributes, "default")
+		}
+	} else if ok {
 		constraint, typeDefaults, typeDiags := typeexpr.TypeConstraintWithDefaults(attribute.Expr)
 		diags = append(diags, typeDiags...)
 		if !typeDiags.HasErrors() {

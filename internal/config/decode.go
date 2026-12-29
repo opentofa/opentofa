@@ -35,7 +35,10 @@ func (h *Host) Address() string { return "host." + h.Name }
 
 // Resource is a thing to manage on a host.
 type Resource struct {
-	Type string
+	// Module is the start of the address of what a module declares, such as
+	// module.web. with its final dot. It is empty outside of the modules.
+	Module string
+	Type   string
 	// Name is the name of the block, with the key of the instance when the
 	// block is declared several times.
 	Name string
@@ -70,7 +73,7 @@ type Resource struct {
 }
 
 // Address is the name of the resource in a reference.
-func (r *Resource) Address() string { return r.Type + "." + r.Name }
+func (r *Resource) Address() string { return r.Module + r.Type + "." + r.Name }
 
 // Action is an operation done on a host once resources have changed, or on
 // demand.
@@ -81,7 +84,7 @@ type Action struct {
 }
 
 // Address is the name of the action.
-func (a *Action) Address() string { return "action." + a.Resource.Address() }
+func (a *Action) Address() string { return a.Module + "action." + a.Type + "." + a.Name }
 
 var rootSchema = &hcl.BodySchema{
 	Blocks: []hcl.BlockHeaderSchema{
@@ -91,6 +94,7 @@ var rootSchema = &hcl.BodySchema{
 		{Type: "resource", LabelNames: []string{"type", "name"}},
 		{Type: "action", LabelNames: []string{"type", "name"}},
 		{Type: "output", LabelNames: []string{"name"}},
+		{Type: "module", LabelNames: []string{"name"}},
 	},
 }
 
@@ -123,7 +127,7 @@ var actionSchema = &hcl.BodySchema{
 
 // reserved are the first names of the references that are not resources: no
 // resource type can have them.
-var reserved = map[string]bool{"var": true, "local": true, "host": true, "action": true, "each": true, "count": true}
+var reserved = map[string]bool{"var": true, "local": true, "host": true, "action": true, "module": true, "each": true, "count": true}
 
 // decode adds the blocks of a file to the configuration.
 func (c *Config) decode(body hcl.Body) hcl.Diagnostics {
@@ -146,6 +150,8 @@ func (c *Config) decode(body hcl.Body) hcl.Diagnostics {
 			diags = append(diags, c.decodeAction(block)...)
 		case "output":
 			diags = append(diags, c.decodeOutput(block)...)
+		case "module":
+			diags = append(diags, c.decodeModule(block)...)
 		}
 	}
 	return diags

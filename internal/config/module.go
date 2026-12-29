@@ -1,0 +1,267 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Chris <goabonga@pm.me>
+
+package config
+
+import (
+	"fmt"
+	"maps"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/hashicorp/hcl/v2"
+	"github.com/zclconf/go-cty/cty"
+)
+
+// Module is a call of a module: another directory of configuration, which gets
+// values and gives its outputs.
+type Module struct {
+	Name string
+	// Source is the path of the directory, from the one of the caller.
+	Source string
+	// Attributes are the values given to the variables of the module.
+	Attributes hcl.Attributes
+	// DependsOn is the list of the resources to handle before those of the
+	// module, nil when it is not set.
+	DependsOn hcl.Expression
+	Range     hcl.Range
+
+	source     hcl.Range
+	repetition repetition
+}
+
+// Address is the name of the module in a reference.
+func (m *Module) Address() string { return "module." + m.Name }
+
+var moduleSchema = &hcl.BodySchema{
+	Attributes: []hcl.AttributeSchema{{Name: "source", Required: true}, {Name: "depends_on"}},
+}
+
+func (c *Config) decodeModule(block *hcl.Block) hcl.Diagnostics {
+	repeated, remain, diags := block.Body.PartialContent(&hcl.BodySchema{Attributes: repetitionSchema})
+	times, timesDiags := decodeRepetition(repeated)
+	diags = append(diags, timesDiags...)
+	content, remain, contentDiags := remain.PartialContent(moduleSchema)
+	diags = append(diags, contentDiags...)
+	attributes, attributeDiags := remain.JustAttributes()
+	diags = append(diags, attributeDiags...)
+
+	module := &Module{Name: block.Labels[0], Attributes: attributes, Range: block.DefRange, repetition: times}
+	if attribute, ok := content.Attributes["depends_on"]; ok {
+		module.DependsOn = attribute.Expr
+	}
+	if attribute, ok := content.Attributes["source"]; ok {
+		module.source = attribute.Expr.Range()
+		// It is read before anything has a value.
+		value, valueDiags := attribute.Expr.Value(nil)
+		if !valueDiags.HasErrors() {
+			value, valueDiags = convertTo(value, cty.String, attribute.Expr)
+		}
+		diags = append(diags, valueDiags...)
+		if !valueDiags.HasErrors() {
+			if value.IsNull() || !strings.HasPrefix(value.AsString(), "./") && !strings.HasPrefix(value.AsString(), "../") {
+				diags = append(diags, invalid(attribute.Expr, "The source of a module is the path of a directory, which starts with ./ or ../ and from the one of this file.")...)
+			} else {
+				module.Source = value.AsString()
+			}
+		}
+	}
+	if previous, ok := c.Modules[module.Name]; ok {
+		return append(diags, duplicate(module.Address(), module.Range, previous.Range))
+	}
+	c.Modules[module.Name] = module
+	return diags
+}
+
+// caller is what a module gets from the configuration that calls it.
+type caller struct {
+	// prefix is the start of the addresses of what the module declares.
+	prefix string
+	// directories are those of the callers, to find a module that calls itself.
+	directories []string
+	// hosts holds the names of the hosts given to the variables, empty when
+	// they are not known yet.
+	hosts map[string]string
+	// inherited holds the resources that the values of the variables depend on,
+	// by address of variable, and after those that everything comes after.
+	inherited map[string][]string
+	after     []string
+	// undetermined tells that the instances of the module are not known yet.
+	undetermined bool
+}
+
+// addModule adds the node of the call of a module.
+func (r *resolver) addModule(block *Module) hcl.Diagnostics {
+	after, diags := linksOf(block.DependsOn)
+	if diags.HasErrors() {
+		return diags
+	}
+	address := block.Address()
+	r.nodes[address] = node{
+		declared:    block.Range,
+		repetition:  block.repetition,
+		expressions: expressions(block.Attributes),
+		links:       after,
+		evaluate: func(known scope) (cty.Value, hcl.Diagnostics) {
+			return r.repeat(known, block.repetition, func(one instance, known scope) (cty.Value, hcl.Diagnostics) {
+				var diags hcl.Diagnostics
+				given := caller{
+					prefix:       r.prefix + address + one.suffix + ".",
+					directories:  append(slices.Clone(r.directories), absolute(r.dir)),
+					hosts:        map[string]string{},
+					inherited:    map[string][]string{},
+					after:        r.after,
+					undetermined: r.undetermined || one.suffix == unknownSuffix,
+				}
+				for _, l := range after {
+					addresses, linkDiags := r.linked(known, l)
+					diags = append(diags, linkDiags...)
+					given.after = union(given.after, addresses)
+				}
+				if diags.HasErrors() {
+					return cty.DynamicVal, diags
+				}
+				return r.call(block, r.prefix+address+one.suffix, given, known)
+			})
+		},
+	}
+	return nil
+}
+
+func absolute(dir string) string {
+	if path, err := filepath.Abs(dir); err == nil {
+		dir = path
+	}
+	if path, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = path
+	}
+	return dir
+}
+
+// call reads a module, gives it its values, and adds what it declares to the
+// configuration. It returns the outputs.
+func (r *resolver) call(block *Module, address string, given caller, known scope) (cty.Value, hcl.Diagnostics) {
+	dir := filepath.Join(r.dir, block.Source)
+	if slices.Contains(given.directories, absolute(dir)) {
+		return cty.DynamicVal, hcl.Diagnostics{{
+			Severity: hcl.DiagError,
+			Summary:  "Module cycle",
+			Detail:   "This module calls itself, directly or through another one.",
+			Subject:  block.source.Ptr(),
+		}}
+	}
+	module, diags := read(r.parser, dir)
+	for _, diagnostic := range diags {
+		if diagnostic.Subject == nil {
+			diagnostic.Subject = block.source.Ptr()
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(module.Hosts)) {
+		diags = append(diags, &hcl.Diagnostic{
+			Severity: hcl.DiagError,
+			Summary:  "Host in a module",
+			Detail:   "A module does not choose its hosts: it gets them through variables whose type is host.",
+			Subject:  module.Hosts[name].Range.Ptr(),
+		})
+	}
+	if diags.HasErrors() {
+		return cty.DynamicVal, diags
+	}
+	if diags = append(diags, r.give(block, module, given, known)...); diags.HasErrors() {
+		return cty.DynamicVal, diags
+	}
+
+	inner := newResolver(module, given)
+	if diags = append(diags, inner.run()...); diags.HasErrors() {
+		return cty.DynamicVal, diags
+	}
+	maps.Copy(r.Resources, module.Resources)
+	maps.Copy(r.Actions, module.Actions)
+	r.Order = append(r.Order, module.Order...)
+	r.instances[block.Address()] = append(r.instances[block.Address()], address)
+	// What uses an output comes after the whole module, and after what its
+	// values come from.
+	r.members[address] = union(module.Order, given.after)
+	for _, addresses := range given.inherited {
+		r.members[address] = union(r.members[address], addresses)
+	}
+	outputs := map[string]cty.Value{}
+	for name := range module.Outputs {
+		outputs[name] = inner.known.values[outputNode(name)]
+	}
+	return cty.ObjectVal(outputs), diags
+}
+
+// give gives their values to the variables of a module.
+func (r *resolver) give(block *Module, module *Config, given caller, known scope) hcl.Diagnostics {
+	var diags hcl.Diagnostics
+	for _, name := range slices.Sorted(maps.Keys(block.Attributes)) {
+		attribute := block.Attributes[name]
+		variable, ok := module.Variables[name]
+		if !ok {
+			detail := fmt.Sprintf("The module has no variable %q.", name)
+			if len(module.Variables) > 0 {
+				detail += " Its variables are: " + strings.Join(slices.Sorted(maps.Keys(module.Variables)), ", ") + "."
+			}
+			diags = append(diags, &hcl.Diagnostic{
+				Severity: hcl.DiagError, Summary: "Unsupported argument", Detail: detail, Subject: attribute.NameRange.Ptr(),
+			})
+			continue
+		}
+		given.inherited[variable.Address()] = r.dependencies(known, []hcl.Expression{attribute.Expr})
+		if variable.host {
+			l, ok := linkOf(attribute.Expr)
+			if !ok || !r.isHost(l) {
+				diags = append(diags, invalidHost(attribute.Expr))
+				continue
+			}
+			hostName, hostDiags := r.hostOf(known, l)
+			diags = append(diags, hostDiags...)
+			given.hosts[name] = hostName
+		}
+		value, valueDiags := known.of(attribute.Expr)
+		if !valueDiags.HasErrors() && value.IsNull() && variable.Default != cty.NilVal {
+			continue
+		}
+		if !valueDiags.HasErrors() {
+			value, valueDiags = variable.convert(value, attribute.Expr)
+		}
+		diags = append(diags, valueDiags...)
+		variable.Input = value
+	}
+	for _, name := range slices.Sorted(maps.Keys(module.Variables)) {
+		if _, ok := block.Attributes[name]; !ok && module.Variables[name].Default == cty.NilVal {
+			diags = append(diags, &hcl.Diagnostic{
+				Severity: hcl.DiagError,
+				Summary:  "Missing argument",
+				Detail:   fmt.Sprintf("The module needs a value for its variable %q.", name),
+				Subject:  block.Range.Ptr(),
+			})
+		}
+	}
+	return diags
+}
+
+// isHost tells whether a link names a host, or a variable that holds one.
+func (r *resolver) isHost(l link) bool {
+	switch l.block.RootName() {
+	case "host":
+		return true
+	case "var":
+		address, _ := target(l.block)
+		variable, ok := r.Variables[strings.TrimPrefix(address, "var.")]
+		// One that is not declared has its own error.
+		return l.key == nil && (!ok || variable.host)
+	}
+	return false
+}
+
+func invalidHost(expr hcl.Expression) *hcl.Diagnostic {
+	return &hcl.Diagnostic{
+		Severity: hcl.DiagError,
+		Summary:  "Invalid host",
+		Detail:   "This is a reference to a host, such as host.web1, or to a variable of a module whose type is host.",
+		Subject:  expr.Range().Ptr(),
+	}
+}
