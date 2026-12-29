@@ -53,7 +53,7 @@ func (c *Config) decodeRemoteState(block *hcl.Block) hcl.Diagnostics {
 		})
 	}
 	if hasSource {
-		path, pathDiags := otherDirectory(source.Expr)
+		path, pathDiags := otherDirectory(source.Expr, "The source of a remote state")
 		diags = append(diags, pathDiags...)
 		remote.Directory = filepath.Join(c.dir, path)
 	}
@@ -69,7 +69,7 @@ func (c *Config) decodeRemoteState(block *hcl.Block) hcl.Diagnostics {
 
 // otherDirectory reads the path of another configuration, before anything has a
 // value.
-func otherDirectory(expr hcl.Expression) (string, hcl.Diagnostics) {
+func otherDirectory(expr hcl.Expression, what string) (string, hcl.Diagnostics) {
 	value, diags := expr.Value(nil)
 	if !diags.HasErrors() {
 		value, diags = convertTo(value, cty.String, expr)
@@ -78,7 +78,7 @@ func otherDirectory(expr hcl.Expression) (string, hcl.Diagnostics) {
 		return "", diags
 	}
 	if value.IsNull() || !strings.HasPrefix(value.AsString(), "./") && !strings.HasPrefix(value.AsString(), "../") {
-		return "", invalid(expr, "The source of a remote state is the path of the directory of another configuration, which starts with ./ or ../ and from the one of this file.")
+		return "", invalid(expr, what+" is the path of the directory of another configuration, which starts with ./ or ../ and from the one of this file.")
 	}
 	return value.AsString(), nil
 }
@@ -102,6 +102,11 @@ func (r *resolver) outputsOf(remote *RemoteState) (cty.Value, hcl.Diagnostics) {
 	if !known {
 		return cty.DynamicVal, nil
 	}
+	return outputValues(outputs), nil
+}
+
+// outputValues returns the outputs of a configuration as an object.
+func outputValues(outputs map[string]RemoteOutput) cty.Value {
 	values := map[string]cty.Value{}
 	for name, output := range outputs {
 		values[name] = output.Value
@@ -109,5 +114,5 @@ func (r *resolver) outputsOf(remote *RemoteState) (cty.Value, hcl.Diagnostics) {
 			values[name] = output.Value.Mark(sensitive)
 		}
 	}
-	return cty.ObjectVal(values), nil
+	return cty.ObjectVal(values)
 }
