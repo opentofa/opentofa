@@ -611,6 +611,33 @@ family, serves a page and reloads the server when the site changes.
 
 Its output `url` is the address of the site.
 
+### SSH server
+
+`examples/modules/ssh/` writes a file that sshd reads before the other ones and
+reloads the server, then checks that it uses these settings. When it does not,
+or when no new connection succeeds, the machine puts the former settings back.
+
+```hcl
+module "ssh" {
+  source   = "./modules/ssh"
+  host     = host.web
+  settings = { PasswordAuthentication = false, MaxAuthTries = 3 }
+}
+```
+
+| Variable | Meaning |
+| --- | --- |
+| `host` | machine whose SSH server is configured, reached over SSH |
+| `settings` | settings by keyword of `sshd_config`, written as `sshd -T` prints them |
+| `name` | name of the file, `"00-tofa"` by default |
+| `service` | unit of the server, `"ssh"` by default, `"sshd"` on the Red Hat family |
+| `rollback` | seconds to wait for a new connection, `60` by default |
+
+Its output `path` is the file of the settings. `Include`, `Match`, `Port`,
+`ListenAddress`, `AddressFamily` and `PubkeyAuthentication` are refused. The
+removal of the module does not reload the server: apply it with `settings = {}`
+first.
+
 ## Actions
 
 An action is an operation, not a state: it is done once the resources of its
