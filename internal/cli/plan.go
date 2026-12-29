@@ -20,11 +20,12 @@ import (
 func showPlan(args []string, stdout, stderr io.Writer) int {
 	flags := newFlags("plan")
 	sshConfig := addSSHConfig(flags)
+	out := flags.String("out")
 	from, code, ok := parseSource(flags, args, stdout, stderr)
 	if !ok {
 		return code
 	}
-	from.sshConfig = *sshConfig
+	from.sshConfig, from.out = *sshConfig, *out
 	saved, _, err := store(from.dir)
 	if err != nil {
 		return failure(stderr, err)
@@ -50,7 +51,18 @@ func makePlan(planned planner, recall bool, from source, store *state.Store, std
 	if err != nil {
 		return nil, failure(stderr, err)
 	}
-	engine := plan.NewEngine(context.Background(), registry.NewInstalled(from.dir))
+	sum, err := recorded.Sum()
+	if err != nil {
+		return nil, failure(stderr, err)
+	}
+	installed, remote := registry.NewInstalled(from.dir), remoteOutputs
+	if from.saved != nil {
+		if err := from.saved.CheckState(recorded); err != nil {
+			return nil, failure(stderr, err)
+		}
+		installed, remote = registry.NewInstalledAs(from.saved.Locks), from.saved.RemoteOutputs
+	}
+	engine := plan.NewEngine(context.Background(), installed)
 	planning := false
 	defer func() {
 		if !planning {
@@ -62,7 +74,7 @@ func makePlan(planned planner, recall bool, from source, store *state.Store, std
 	} else {
 		engine.Compare(recorded)
 	}
-	engine.ReadRemoteStates(remoteOutputs)
+	engine.ReadRemoteStates(remote)
 	configuration, diags := from.load(engine)
 	if diags.HasErrors() {
 		return nil, report(stderr, configuration, diags)
@@ -72,9 +84,18 @@ func makePlan(planned planner, recall bool, from source, store *state.Store, std
 		return nil, code
 	}
 	planning = true
-	if err := changes.Show(stdout); err != nil {
+	if from.saved != nil {
+		err = from.saved.Check(changes)
+	}
+	if err == nil {
+		err = changes.Show(stdout)
+	}
+	if err == nil && from.out != "" {
+		err = savePlan(changes, sum, installed.Locks(), from.out, stdout, stderr)
+	}
+	if err != nil {
 		_ = changes.Close()
-		return nil, ExitError
+		return nil, failure(stderr, err)
 	}
 	return changes, ExitOK
 }

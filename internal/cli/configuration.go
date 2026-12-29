@@ -12,6 +12,7 @@ import (
 	"github.com/hashicorp/hcl/v2"
 
 	"github.com/opentofa/opentofa/internal/config"
+	"github.com/opentofa/opentofa/internal/plan"
 	"github.com/opentofa/opentofa/internal/state"
 )
 
@@ -22,9 +23,16 @@ type source struct {
 	inputs map[string]string
 	// sshConfig is the configuration file given to ssh.
 	sshConfig string
+	// saved is the plan to make again, nil to read the configuration.
+	saved *plan.Saved
+	// out is the file that gets the plan, empty for none.
+	out string
 }
 
 func (s source) load(engine config.Engine) (*config.Config, hcl.Diagnostics) {
+	if s.saved != nil {
+		return s.saved.Configuration.Load(engine)
+	}
 	return config.Load(s.dir, s.inputs, engine)
 }
 
@@ -82,8 +90,12 @@ func addSSHConfig(flags *flagSet) *string { return flags.String("ssh-config") }
 // them.
 func warnNewKey(stderr io.Writer, saved *state.Store, key string) {
 	if saved.KeyCreated {
-		_, _ = fmt.Fprintf(stderr, "The state is encrypted with a new key, %s.\nKeep a copy of it: without it, the state cannot be read.\n", key)
+		newKey(stderr, key)
 	}
+}
+
+func newKey(stderr io.Writer, key string) {
+	_, _ = fmt.Fprintf(stderr, "The state is encrypted with a new key, %s.\nKeep a copy of it: without it, the state cannot be read.\n", key)
 }
 
 // report writes the diagnostics with the source they point to, and returns

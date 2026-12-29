@@ -12,6 +12,7 @@ import (
 
 	"github.com/opentofa/opentofa/internal/config"
 	"github.com/opentofa/opentofa/internal/plan"
+	"github.com/opentofa/opentofa/internal/state"
 )
 
 // apply makes the machines match the configuration.
@@ -35,13 +36,17 @@ func change(command string, planned planner, args []string, stdin io.Reader, std
 	confirmed := flags.Bool("auto-approve", false)
 	sshConfig := addSSHConfig(flags)
 	wave := flags.Int("wave", 0)
-	needed, missing := 0, ""
+	count, missing := 0, ""
 	if command == "run" {
-		needed, missing = 1, "run needs an action, such as action.command.backup"
+		count, missing = 1, "run needs an action, such as action.command.backup"
+	}
+	most := count
+	if command == "apply" {
+		most = 1
 	}
 	var from source
 	addSource(flags, &from)
-	if code, ok := parseArguments(flags, args, needed, needed, missing, stdout, stderr); !ok {
+	if code, ok := parseArguments(flags, args, count, most, missing, stdout, stderr); !ok {
 		return code
 	}
 	if command == "run" {
@@ -51,17 +56,33 @@ func change(command string, planned planner, args []string, stdin io.Reader, std
 		return usageError(stderr, "a wave has at least one machine")
 	}
 	from.sshConfig = *sshConfig
+	if command == "apply" && flags.NArg() == 1 {
+		if isDirectory(flags.Arg(0)) {
+			return usageError(stderr, givenDirectory(flags, flags.Arg(0)))
+		}
+		if len(from.inputs) > 0 {
+			return usageError(stderr, "a saved plan already has its variables: apply takes no -var with it")
+		}
+		return applySaved(from, flags.Arg(0), *wave, stdout, stderr)
+	}
 
 	// Nobody else changes the state between the plan and its end.
 	saved, key, err := store(from.dir)
 	if err != nil {
 		return failure(stderr, err)
 	}
+	defer func() { warnNewKey(stderr, saved, key) }()
+	ask := func() bool { return *confirmed || confirm(stdin, stdout) }
+	return changeIn(saved, command, planned, from, *wave, ask, stdout, stderr)
+}
+
+// changeIn makes the changes of a configuration whose state is in a store, once
+// they are confirmed.
+func changeIn(saved *state.Store, command string, planned planner, from source, wave int, confirmed func() bool, stdout, stderr io.Writer) int {
 	unlock, err := lock(saved, stderr)
 	if err != nil {
 		return failure(stderr, err)
 	}
-	defer func() { warnNewKey(stderr, saved, key) }()
 	defer unlock()
 
 	changes, code := makePlan(planned, command != "apply", from, saved, stdout, stderr)
@@ -69,17 +90,17 @@ func change(command string, planned planner, args []string, stdin io.Reader, std
 		return code
 	}
 	defer func() { _ = changes.Close() }()
-	changes.WaveSize = *wave
-	if *wave > 0 && !changes.Empty() {
+	changes.WaveSize = wave
+	if wave > 0 && !changes.Empty() {
 		var names []string
-		for _, hosts := range changes.Waves(*wave) {
+		for _, hosts := range changes.Waves(wave) {
 			names = append(names, strings.Join(hosts, ", "))
 		}
 		if code := printTo(stdout, "Waves: "+strings.Join(names, " | ")+".\n"); code != ExitOK {
 			return code
 		}
 	}
-	if !changes.Empty() && !*confirmed && !confirm(stdin, stdout) {
+	if !changes.Empty() && !confirmed() {
 		_ = printTo(stdout, "Nothing was changed.\n")
 		return ExitError
 	}

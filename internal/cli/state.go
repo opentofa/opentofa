@@ -9,17 +9,9 @@ import (
 	"io"
 )
 
-// show writes the state as JSON, without what must not be shown.
-func show(args []string, stdout, stderr io.Writer) int {
-	flags := newFlags("show")
-	asJSON := flags.Bool("json", false)
-	if code, ok := parseArguments(flags, args, 0, 0, "", stdout, stderr); !ok {
-		return code
-	}
-	if !*asJSON {
-		return usageError(stderr, "show needs -json, to show the state")
-	}
-	saved, _, err := store(".")
+// showState writes the state as JSON, without what must not be shown.
+func showState(from source, stdout, stderr io.Writer) int {
+	saved, _, err := store(from.dir)
 	if err != nil {
 		return failure(stderr, err)
 	}

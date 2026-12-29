@@ -29,12 +29,13 @@ Commands, on the configuration of the working directory:
   test       run the tests of the configuration, without any machine
   docs       show the documentation of a module, in Markdown
   plan       show the changes to make, without making them
-  apply      show the changes, ask for a confirmation and make them
+  show       show the saved PLAN that is given or, with -json, the state
+  apply      show the changes, ask for a confirmation and make them; given a
+             saved PLAN, make its changes without asking
   destroy    remove all that is managed, once confirmed
   run        given an ACTION, do it once confirmed
   output     show the outputs of the last apply or, given a NAME, the value of
              one
-  show       with -json, show what is managed
   state rm   given the ADDRESS of a resource or of a host, stop managing it
              without reaching the machine
   push       send to its bucket the state that a former command could not send
@@ -46,6 +47,7 @@ Command options:
   -var NAME=VALUE   give a value to a variable; can be repeated
   -ssh-config=FILE  for ssh, the configuration file to use
   -auto-approve     with apply and destroy, make the changes without asking
+  -out=FILE         with plan, save it, encrypted, to apply it later
   -wave=N           change N machines, then the next ones if all went well
   -raw              with output, write the value of NAME without quotes nor a
                     line end
@@ -94,6 +96,8 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return showDocs(flags.Args()[1:], stdout, stderr)
 	case !*showVersion && flags.Arg(0) == "plan":
 		return showPlan(flags.Args()[1:], stdout, stderr)
+	case !*showVersion && flags.Arg(0) == "show":
+		return show(flags.Args()[1:], stdout, stderr)
 	case !*showVersion && flags.Arg(0) == "apply":
 		return apply(flags.Args()[1:], stdin, stdout, stderr)
 	case !*showVersion && flags.Arg(0) == "destroy":
@@ -102,8 +106,6 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return runAction(flags.Args()[1:], stdin, stdout, stderr)
 	case !*showVersion && flags.Arg(0) == "output":
 		return showOutput(flags.Args()[1:], stdout, stderr)
-	case !*showVersion && flags.Arg(0) == "show":
-		return show(flags.Args()[1:], stdout, stderr)
 	case !*showVersion && flags.Arg(0) == "state":
 		return changeState(flags.Args()[1:], stdout, stderr)
 	case !*showVersion && flags.Arg(0) == "push":
