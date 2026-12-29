@@ -281,3 +281,64 @@ func TestSavedPlanMistakes(t *testing.T) {
 	wantContains(t, stderr, "there is no configuration here")
 	wantAbsent(t, filepath.Join(elsewhere, ".tofa"))
 }
+
+// TestSavedPlanInClear saves a plan next to a state in clear, without a key.
+func TestSavedPlanInClear(t *testing.T) {
+	key := ownKey(t)
+	text := inClear + secretly(t)
+	dir := configure(t, text)
+	planFile := filepath.Join(t.TempDir(), "plan")
+	stdout, _ := run(t, ExitOK, "", "-chdir="+dir, "plan", "-out", planFile)
+	wantContains(t, stdout, "The plan is saved, in clear as the state is: whoever can read the file reads its secrets.")
+	content, err := os.ReadFile(planFile)
+	if err != nil || !strings.Contains(string(content), "\n  \"clear\": true,\n") {
+		t.Errorf("got %q (%v), want a plan that can be read", content, err)
+	}
+	if info, err := os.Stat(planFile); err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("got %v (%v), want a file for its owner only", info, err)
+	}
+	for _, args := range [][]string{{"show", planFile}, {"show", "-json", planFile}} {
+		if stdout, _ = run(t, ExitOK, "", args...); strings.Contains(stdout, "hunter2") {
+			t.Errorf("%v shows the secret", args)
+		}
+	}
+	// Anyone can write such a file: it is not for a configuration that encrypts.
+	rewrite(t, dir, strings.TrimPrefix(text, inClear))
+	for _, args := range [][]string{{"apply", planFile}, {"init", "-plan=" + planFile}} {
+		_, stderr := run(t, ExitError, "", args...)
+		wantContains(t, stderr, "does not have encrypted = false")
+	}
+	wantAbsent(t, filepath.Join(dir, ".tofa"))
+	rewrite(t, dir, text)
+	run(t, ExitOK, "", "-chdir="+dir, "plan", "-out", planFile)
+	run(t, ExitOK, "", "-chdir="+dir, "init", "-plan="+planFile)
+	run(t, ExitOK, "", "-chdir="+dir, "apply", planFile)
+	wantAbsent(t, key)
+}
+
+// TestSavedPlanTellsTheFormOfTheState reviews a plan that only writes the state in
+// clear.
+func TestSavedPlanTellsTheFormOfTheState(t *testing.T) {
+	ownKey(t)
+	text := secretly(t)
+	dir := configure(t, text)
+	run(t, ExitOK, "", "-chdir="+dir, "apply", "-auto-approve")
+	rewrite(t, dir, inClear+text)
+	planFile := filepath.Join(t.TempDir(), "plan")
+	run(t, ExitOK, "", "-chdir="+dir, "plan", "-out", planFile)
+	stdout, _ := run(t, ExitOK, "", "show", planFile)
+	wantContains(t, stdout, "will be written in clear")
+	stdout, _ = run(t, ExitOK, "", "show", "-json", planFile)
+	wantContains(t, stdout, `"state":"clear"`)
+	run(t, ExitOK, "", "-chdir="+dir, "apply", planFile)
+	wantAbsent(t, filepath.Join(dir, ".tofa", "state.age"))
+}
+
+func replaceIn(t *testing.T, path, former, next string) {
+	t.Helper()
+	text, err := os.ReadFile(path)
+	if err != nil || !strings.Contains(string(text), former) {
+		t.Fatalf("got %q (%v), want %q in it", text, err, former)
+	}
+	overwrite(t, path, strings.ReplaceAll(string(text), former, next))
+}
