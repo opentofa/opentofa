@@ -324,6 +324,7 @@ It needs `privileged = true` to change something.
 | --- | --- |
 | `name` | name of the package |
 | `version` | exact version; any version when it is not set |
+| `purge_on_delete` | whether to [purge](#purge) it once it is no longer declared, `false` by default |
 
 - A change that would remove another package is refused, and so is the name of
   a group or of what another package provides.
@@ -337,11 +338,47 @@ It needs `privileged = true` to change something.
   them. When another package still does, a package that tofa manages on
   the same machine takes charge of them. Those that were already there stay.
 - The configuration files of a removed package stay on Debian; elsewhere, those
-  that were changed are kept under another name.
+  that were changed are kept under another name. A [purge](#purge) deletes them.
 - The plan shows the files of the package that changed since the last `apply`,
   with their SHA-256 sums, or its new version. Nothing is repaired: `apply`
   only records them. The files managed by a `file` resource are left out.
   The packages that came with it are watched in the same way.
+
+#### Purge
+
+With `purge_on_delete = true`, the removal of a package also deletes its
+configuration files:
+
+```hcl
+resource "package" "nginx" {
+  host            = host.web1
+  name            = "nginx"
+  privileged      = true
+  purge_on_delete = true
+}
+```
+
+| Package manager | What a purge does |
+| --- | --- |
+| `apt-get` | `apt-get purge`: the configuration files, the answers given to debconf and what the scripts of the package delete |
+| `dnf` | dnf has no purge: tofa deletes the `.rpmsave` files that this removal makes of the configuration files that were changed |
+| `pacman` | `pacman --remove --nosave`: the removal makes no `.pacsave` file |
+
+- **On Debian, the scripts of a package can also delete its data, such as the
+  databases of a server, and tofa cannot tell it before.** Nothing brings them back.
+- The packages that came with the package and that nothing needs any more are purged
+  too: the configuration is often in one of them. One that another package takes charge of
+  later goes as the `purge_on_delete` of this other package tells.
+- The option is kept in the state. Set it and run `apply`, which only changes
+  the state, before you remove the block or run `destroy`. The plan tells which packages
+  "will be purged".
+- Another version never purges. Neither does another `name` on the same
+  host, as the new package may use the same files: the plan tells it.
+- A package that was already installed when it was first applied is never removed, and so
+  never purged. When someone else removed the package, nothing is purged: its
+  configuration files may still be there, and `apt-get purge` deletes them.
+- A `file` in a directory that the purge deletes goes with it. If it is still declared,
+  the next `apply` creates it again.
 
 ### Users and groups
 
