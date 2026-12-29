@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Chris <goabonga@pm.me>
 
 // Package provider drives the providers of Terraform and OpenTofu: programs
-// that manage the objects of an API from this computer.
+// that manage the objects of an API, from this computer or from a machine.
 package provider
 
 import (
@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/hashicorp/go-hclog"
 	"github.com/hashicorp/go-plugin"
@@ -51,38 +52,53 @@ type Provider struct {
 
 	client *plugin.Client
 	rpc    wire
+	// remote is the program on a machine, nil on this computer.
+	remote Remote
 }
 
 // Start runs a program and reads what it manages. The provider runs until it
 // is closed, or killed when the context ends.
-func Start(ctx context.Context, program string) (_ *Provider, err error) {
+func Start(ctx context.Context, program string) (*Provider, error) {
 	messages := &tail{}
-	client := plugin.NewClient(&plugin.ClientConfig{
+	config := settings()
+	config.Cmd, config.Stderr = exec.CommandContext(ctx, program), messages
+	p, err := open(ctx, config, nil)
+	if text := messages.String(); err != nil && text != "" {
+		return nil, fmt.Errorf("%w\nIt wrote:\n%s", err, text)
+	}
+	return p, err
+}
+
+// settings are how every program is spoken to.
+func settings() *plugin.ClientConfig {
+	return &plugin.ClientConfig{
 		HandshakeConfig:  Handshake,
 		VersionedPlugins: services,
 		AllowedProtocols: []plugin.Protocol{plugin.ProtocolGRPC},
 		AutoMTLS:         true,
-		Cmd:              exec.CommandContext(ctx, program),
 		Logger:           hclog.NewNullLogger(),
-		Stderr:           messages,
-	})
+	}
+}
+
+// open starts a program and reads its schemas. The remote program is the one that
+// runs on a machine, nil on this computer.
+func open(ctx context.Context, config *plugin.ClientConfig, remote Remote) (_ *Provider, err error) {
+	client := plugin.NewClient(config)
+	p := &Provider{client: client, remote: remote}
 	defer func() {
 		if err != nil {
-			client.Kill()
+			p.Close()
 		}
 	}()
 	connection, err := client.Client()
 	if err != nil {
-		if text := messages.String(); text != "" {
-			return nil, fmt.Errorf("%w\nIt wrote:\n%s", err, text)
-		}
 		return nil, err
 	}
 	dispensed, err := connection.Dispense(pluginName)
 	if err != nil {
 		return nil, err
 	}
-	p := &Provider{client: client, rpc: dispensed.(wire)}
+	p.rpc = dispensed.(wire)
 	var diags hcl.Diagnostics
 	if p.Config, p.Resources, p.Data, diags, err = p.rpc.schemas(ctx); err != nil {
 		return nil, err
@@ -94,7 +110,13 @@ func Start(ctx context.Context, program string) (_ *Provider, err error) {
 }
 
 // Close stops the program.
-func (p *Provider) Close() { p.client.Kill() }
+func (p *Provider) Close() {
+	if p.remote != nil {
+		// The machine may never answer.
+		defer time.AfterFunc(closeDelay, p.remote.Stop).Stop()
+	}
+	p.client.Kill()
+}
 
 // Configure checks and gives its configuration to the provider, whose type is
 // the one of the schema. It comes before any use of an object.
