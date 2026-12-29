@@ -1576,12 +1576,14 @@ A change has:
 | `action` | `create`, `update`, `replace`, `delete`, `run`, or, when only the state changes, `adopt`, `refresh`, `rename` or `forget`; `no change` when the apply has to look first |
 | `unanswered` | `true` when the machine cannot tell yet whether it is done: the apply looks again |
 | `drifted` | whether it changed outside of tofa since it was last applied |
+| `spared` | `true` when the object is left as it is instead of being deleted, as `destroy = false` tells |
+| `purged` | `true` when a package is deleted with its [configuration files](#purge) |
 | `before` | what was found, `null` when there is nothing |
 | `after` | what it becomes, `null` when it is removed |
 | `applied` | what was last applied, only when it is not the same as `before`. The difference is the drift when `drifted` is true. What is [ignored](#arguments-that-change-by-themselves) is as it was found |
 | `replaced_for` | with `replace`, the arguments that cannot change without another object, if any |
 | `unfinished` | `true` when the creation of the object failed the last time: it is replaced |
-| `triggered_by` | the changes that trigger an action, if any |
+| `triggered_by` | the changes that trigger an action or a replacement, if any |
 | `depends_on` | the addresses that it comes after, if any |
 
 `before`, `after` and `applied` have:
