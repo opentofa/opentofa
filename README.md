@@ -23,6 +23,9 @@ tofa apply -wave=N          # change N machines, then the next ones
 tofa run ACTION             # do an action, once confirmed
 tofa show -json             # show what is managed, as JSON
 tofa state rm NAME          # stop managing a resource or a host
+tofa init -migrate-state    # move the state to where the configuration keeps it
+tofa push                   # send a state that a former command could not send
+tofa force-unlock ID        # remove the lock of a command that was killed
 tofa plan -var NAME=VALUE   # give a value to a variable
 tofa plan -ssh-config=FILE  # give a configuration file to ssh
 tofa -chdir=DIR plan        # go to a directory first, with any command
@@ -66,6 +69,7 @@ resource "file" "motd" {
 | `action "TYPE" "NAME"` | `host`, optionally `triggered_by`, `privileged` and `rollback`, and the arguments of the type | |
 | `output "NAME"` | `value`, optionally `description` and `sensitive` | |
 | `module "NAME"` | `source`, optionally `depends_on`, and the variables of the module | `module.NAME` |
+| `state "s3"` | `bucket`, `path`, `region`, optionally `endpoint`: see [State in a bucket](#state-in-a-bucket) | |
 
 `-var` gives a variable a value that replaces its default, for `validate`,
 `plan`, `apply` and `destroy`; it can be repeated.
@@ -910,7 +914,7 @@ nothing. `apply` shows the same plan and asks before making the changes.
 
 ### State
 
-The state is kept in `.tofa/`, next to the configuration, and is locked
+By default, the state is kept in `.tofa/`, next to the configuration, and is locked
 during an `apply`. It holds the address of the hosts, the attributes of the
 resources and the SHA-256 sums of their contents. The last ten contents applied
 for each resource are saved beside it. `tofa show -json` shows it.
@@ -923,6 +927,54 @@ be read.** The file has the format of `age-keygen`. When it holds several keys,
 each one can read the state.
 
 A state that an older version saved in clear is encrypted by the next `apply`.
+
+### State in a bucket
+
+Several computers share a state when it is in a bucket that speaks S3:
+
+```hcl
+state "s3" {
+  bucket   = "my-states"
+  path     = "web/prod"
+  region   = "eu-west-3"
+  endpoint = "https://s3.example.org"
+}
+```
+
+`path` starts the names of the objects: each configuration has its own. Without
+`endpoint`, the bucket is one of AWS. The block is read before anything has a
+value: it only holds constants, and no secret. The credentials are those of the AWS tools: the
+variables `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_SESSION_TOKEN`,
+or the profile `AWS_PROFILE` of `~/.aws/config` and `~/.aws/credentials`. They
+need the rights to list the bucket, and to read, write and delete the objects
+of the path.
+
+The state, the contents and the lock are encrypted on the computer, with the
+same key as a local state, which every computer needs. The bucket sees neither
+their content nor their sums, only the number, the sizes and the dates of the
+objects.
+
+**The lock.** `apply`, `destroy`, `run` and `state rm` lock the state. Another
+command is told who holds the lock and since when. A command that is
+interrupted frees its lock; one that is killed leaves it, and `tofa force-unlock ID`
+removes it. Check first that the command no longer runs: one that has lost its
+lock stops before its next change, and never replaces the state of another.
+
+The lock needs a server that checks the conditions of the writes
+(`If-None-Match` and `If-Match`). tofa tries them each time it locks a state, and
+refuses a server that ignores them. It cannot see a server made of several
+nodes that only checks them on each node: ask its documentation.
+
+**A lost network.** A change whose state cannot be sent stops the command. The
+state is kept, encrypted, in `.tofa/unsent/`, and the bucket stays locked.
+`tofa push` sends it once the bucket answers, unless another command changed the
+state in the meantime. The other commands refuse to work before that.
+
+**Moving a state.** Add, change or remove the `state` block, then run `tofa init
+-migrate-state`: it moves the state from where the last command had it. It never
+replaces another state, and deletes the former one only once the new one has
+been read back. Until then, the other commands refuse to run. They only know the
+former place on a computer that already used it: run it there.
 
 ### Secrets
 
