@@ -77,6 +77,18 @@ func TestCommand(t *testing.T) {
 		}
 	})
 
+	t.Run("documentation of the modules", func(t *testing.T) {
+		modules, err := filepath.Glob(filepath.Join("..", "..", "examples", "modules", "*"))
+		if err != nil || len(modules) == 0 {
+			t.Fatalf("got %v and %v, want modules", modules, err)
+		}
+		for _, module := range modules {
+			if out, err := exec.Command(bin, "-chdir="+module, "docs", "-check").CombinedOutput(); err != nil {
+				t.Errorf("%s: %v: %s", module, err, out)
+			}
+		}
+	})
+
 	t.Run("usage error", func(t *testing.T) {
 		err := exec.Command(bin, "-unknown").Run()
 		var exit *exec.ExitError
