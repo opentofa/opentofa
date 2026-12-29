@@ -801,6 +801,34 @@ module "k3s" {
 The credentials do not leave the machine. After a removal, some rules of the
 kernel stay until it restarts.
 
+### Network of a cluster
+
+`examples/modules/cilium/` installs Cilium in a cluster that does not have it, and
+waits for the node to be ready.
+
+```hcl
+module "cilium" {
+  source     = "./modules/cilium"
+  host       = host.web
+  kubectl    = module.k3s.kubectl
+  kubeconfig = module.k3s.kubeconfig
+}
+```
+
+| Variable | Meaning |
+| --- | --- |
+| `host` | machine of the cluster, amd64 |
+| `kubectl`, `kubeconfig` | access to the cluster from the machine |
+| `release` | release of Cilium to install |
+| `sha256` | sum of the chart of this release |
+| `values` | all the values of the chart; those by default suit the module `k3s` |
+| `gateway_api` | `release` and `sha256` of the definitions of the Gateway API to install, none by default |
+| `helm` | `release` and `sha256` of the Helm that installs the chart |
+
+Its output `release` is the one that a cluster without Cilium gets. A Cilium that
+is there is left as it is: something else, such as Flux, can upgrade it, with the
+same values. The removal of the module leaves it in the cluster.
+
 ## Actions
 
 An action is an operation, not a state: it is done once the resources of its
