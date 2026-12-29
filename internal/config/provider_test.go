@@ -1,0 +1,177 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Chris <goabonga@pm.me>
+
+package config_test
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/hashicorp/hcl/v2"
+	"github.com/zclconf/go-cty/cty"
+
+	"github.com/opentofa/opentofa/internal/config"
+	"github.com/opentofa/opentofa/internal/plan"
+	"github.com/opentofa/opentofa/internal/provider/providertest"
+)
+
+func TestMain(m *testing.M) { providertest.Main(m) }
+
+const declared = `providers {
+  test = { source = "./terraform-provider-test" }
+}
+provider "test" {
+  dir = "/objects"
+}
+`
+
+// load writes files, given by path, next to the provider of the tests, and
+// loads the directory.
+func load(t *testing.T, files map[string]string) (*config.Config, hcl.Diagnostics) {
+	t.Helper()
+	dir := t.TempDir()
+	providertest.Link(t, dir)
+	for path, text := range files {
+		path = filepath.Join(dir, path)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	engine := plan.NewEngine(t.Context())
+	t.Cleanup(engine.Close)
+	return config.Load(dir, nil, engine)
+}
+
+func TestResourceOfAProvider(t *testing.T) {
+	c, diags := load(t, map[string]string{
+		// The files are read in the order of their names: the provider is last.
+		"a.hcl": `
+host "me" { connection = "local" }
+locals { ports = [80, 443] }
+variable "key" {
+  default   = 3
+  sensitive = true
+}
+resource "test_thing" "a" {
+  name = "a"
+  dynamic "rule" {
+    for_each = local.ports
+    content { port = rule.value }
+  }
+}
+resource "test_thing" "each" {
+  for_each   = toset(["x", "y"])
+  name       = "${each.key}-${test_thing.a.name}"
+  size       = var.key
+  depends_on = [file.f]
+}
+resource "file" "f" {
+  host    = host.me
+  path    = "/f"
+  content = test_thing.a.secret
+}
+output "id" { value = test_thing.a.id }
+`,
+		"z.hcl": declared,
+	})
+	if diags.HasErrors() {
+		t.Fatal(diags)
+	}
+	if want := []string{"test_thing.a", "file.f", `test_thing.each["x"]`, `test_thing.each["y"]`}; !slices.Equal(c.Order, want) {
+		t.Errorf("got %v, want %v", c.Order, want)
+	}
+	a := c.Resources["test_thing.a"]
+	if a.Provider == nil || a.Provider.Name != "test" || a.Declared.GetAttr("rule").LengthInt() != 2 || !a.Declared.GetAttr("id").IsNull() {
+		t.Errorf("got %#v", a.Declared)
+	}
+	if id := c.Outputs["id"].Value; id.IsKnown() {
+		t.Errorf("got %#v, want an identifier that is not known", id)
+	}
+	if !config.IsSensitive(a.Value.GetAttr("secret")) || config.IsSensitive(a.Value.GetAttr("name")) || !config.IsSensitive(c.Resources["file.f"].Value) {
+		t.Error("only the secret, and what uses it, are sensitive")
+	}
+	each := c.Resources[`test_thing.each["x"]`]
+	if name, _ := each.Value.GetAttr("name").Unmark(); !name.RawEquals(cty.StringVal("x-a")) || !config.IsSensitive(each.Value.GetAttr("size")) {
+		t.Errorf("got %#v", each.Value)
+	}
+	if want := []string{"file.f", "test_thing.a"}; !slices.Equal(each.Dependencies, want) {
+		t.Errorf("got %v, want %v", each.Dependencies, want)
+	}
+}
+
+func TestProviderOfAModule(t *testing.T) {
+	const module = `
+providers {
+  test = { source = "../terraform-provider-test" }
+}
+resource "test_thing" "inside" { name = "inside" }
+output "name" { value = test_thing.inside.name }
+`
+	c, diags := load(t, map[string]string{
+		"main.hcl":          declared + `module "m" { source = "./module" }` + "\n",
+		"module/module.hcl": module,
+	})
+	if diags.HasErrors() || !slices.Equal(c.Order, []string{"module.m.test_thing.inside"}) {
+		t.Errorf("got %v and %v", c.Order, diags)
+	}
+
+	// A module can give its configuration to a provider that it does not use.
+	c, diags = load(t, map[string]string{
+		"main.hcl": strings.Replace(declared, `"/objects"`, "module.dir.path", 1) + `
+module "dir" { source = "./dir" }
+module "m" { source = "./module" }
+`,
+		"dir/dir.hcl": `output "path" { value = "/objects" }`, "module/module.hcl": module,
+	})
+	if diags.HasErrors() || len(c.Resources) != 1 {
+		t.Errorf("got %v", diags)
+	}
+}
+
+func TestProviderErrors(t *testing.T) {
+	const thing = `resource "test_thing" "a" { name = "a" }` + "\n"
+	tests := []struct {
+		name, text, want string
+		line             int
+	}{
+		{"another source", `providers { test = { source = "me/test" } }`, "which starts with ./ or ../", 1},
+		{"no source", `providers { test = {} }`, "A provider needs a source.", 1},
+		{"unknown argument", `providers { test = { source = "./x", from = "y" } }`, `no argument "from"`, 1},
+		{"name", `providers { a_b = { source = "./x" } }`, "has no underscore", 1},
+		{"program that is missing", `providers { none = { source = "./none" } }`, "Cannot start a provider", 1},
+		{"declared twice", declared + `providers { test = { source = "./x" } }`, "The provider test is already declared", 7},
+		{"configured twice", declared + "provider \"test\" { dir = \"x\" }", "is already declared", 7},
+		{"not declared", `provider "test" { dir = "x" }`, `The provider "test" is not in a providers block.`, 1},
+		{"no configuration", `providers { test = { source = "./terraform-provider-test" } }`, `"dir" is required`, 1},
+		{"unknown type", declared + `resource "test_other" "a" {}`, "Its types are: test_thing.", 7},
+		{"missing argument", declared + `resource "test_thing" "a" {}`, `"name" is required`, 7},
+		{"host", declared + "resource \"test_thing\" \"a\" {\n  name = \"a\"\n  host = \"b\"\n}", `"host" is not expected here`, 9},
+		{"what the provider refuses", declared + "resource \"test_thing\" \"a\" {\n  name = \"a\"\n  size = -1\n}", "size: A size is 0 or more.", 7},
+		{"unknown attribute", declared + thing + `output "x" { value = test_thing.a.other }`, `"other"`, 8},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			_, diags := load(t, map[string]string{"main.hcl": tt.text})
+			for _, diagnostic := range diags {
+				if strings.Contains(diagnostic.Summary+": "+diagnostic.Detail, tt.want) {
+					if diagnostic.Subject == nil || diagnostic.Subject.Start.Line != tt.line {
+						t.Errorf("got the position %v, want the line %d", diagnostic.Subject, tt.line)
+					}
+					return
+				}
+			}
+			t.Errorf("got %v, want an error with %q", diags, tt.want)
+		})
+	}
+	_, diags := load(t, map[string]string{"main.hcl": `module "m" { source = "./module" }`, "module/m.hcl": strings.Replace(declared, "./", "../", 1)})
+	if !strings.Contains(diags.Error(), "Provider configured in a module") {
+		t.Errorf("got %v", diags)
+	}
+}

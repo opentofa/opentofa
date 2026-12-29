@@ -9,10 +9,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/opentofa/opentofa/internal/provider/providertest"
 )
 
 // TestMain keeps the tests away from the key of the user.
 func TestMain(m *testing.M) {
+	providertest.Serve()
 	dir, err := os.MkdirTemp("", "tofa-cli-*")
 	if err != nil {
 		panic(err)

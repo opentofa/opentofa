@@ -8,8 +8,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/opentofa/opentofa/internal/version"
 )
@@ -81,4 +84,53 @@ func TestCommand(t *testing.T) {
 			t.Errorf("exit code: got %d, want 2", exit.ExitCode())
 		}
 	})
+}
+
+// TestInterruptionStopsTheProviders interrupts the command while it waits for a
+// provider, which would go on alone.
+func TestInterruptionStopsTheProviders(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "tofa")
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+	files := map[string]string{
+		"slow":     "#!/bin/sh\necho $$ >\"$0.pid.new\" && mv \"$0.pid.new\" \"$0.pid\"\nexec sleep 60\n",
+		"main.hcl": "providers {\n  slow = { source = \"./slow\" }\n}\n",
+	}
+	for name, text := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	command := exec.Command(bin, "validate", dir)
+	if err := command.Start(); err != nil {
+		t.Fatal(err)
+	}
+	var pid int
+	for deadline := time.Now().Add(30 * time.Second); pid == 0; time.Sleep(10 * time.Millisecond) {
+		if text, err := os.ReadFile(filepath.Join(dir, "slow.pid")); err == nil {
+			if pid, err = strconv.Atoi(strings.TrimSpace(string(text))); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the provider was not started")
+		}
+	}
+	started := time.Now()
+	if err := command.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	_ = command.Wait()
+	if status := command.ProcessState.Sys().(syscall.WaitStatus); !status.Signaled() || status.Signal() != syscall.SIGTERM {
+		t.Errorf("got %v, want the command to end with the signal", command.ProcessState)
+	}
+	if waited := time.Since(started); waited > 20*time.Second {
+		t.Errorf("the command took %s to stop", waited)
+	}
+	if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
+		_ = syscall.Kill(pid, syscall.SIGKILL)
+		t.Errorf("got %v, want the provider to be stopped", err)
+	}
 }
