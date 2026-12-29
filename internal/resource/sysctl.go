@@ -35,7 +35,7 @@ func (Sysctl) Arguments() map[string]Argument {
 			}
 			return ""
 		}},
-		"value": {Required: true, Attributes: []string{"value", "at_boot"}, Check: checkLine},
+		"value": {Required: true, Text: true, Attributes: []string{"value", "at_boot"}, Check: checkLine},
 	}
 }
 

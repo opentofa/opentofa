@@ -40,7 +40,7 @@ func (Cron) Arguments() map[string]Argument {
 			return ""
 		}},
 		"user":    {Check: checkName},
-		"command": {Required: true, Check: checkLine},
+		"command": {Required: true, Text: true, Check: checkLine},
 	}
 }
 

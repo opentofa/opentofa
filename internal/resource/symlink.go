@@ -22,7 +22,7 @@ func (Symlink) Key() string { return "path" }
 
 // Arguments returns the arguments of a link.
 func (Symlink) Arguments() map[string]Argument {
-	return map[string]Argument{"path": {Required: true, Check: checkPath}, "target": {Required: true, Check: checkLine}}
+	return map[string]Argument{"path": {Required: true, Check: checkPath}, "target": {Required: true, Text: true, Check: checkLine}}
 }
 
 // Object returns the link that the arguments describe.

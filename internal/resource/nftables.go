@@ -61,7 +61,7 @@ func (Nftables) Arguments() map[string]Argument {
 			}
 			return ""
 		}},
-		"rules": {Required: true, Secret: true, Content: true},
+		"rules": {Required: true, Secret: true, Content: true, Text: true},
 	}
 }
 
@@ -89,7 +89,12 @@ func tablePaths(table string) (rules, loaded string) {
 // Read returns the table, nil when there is none. nft does not show the rules
 // as they were written: when they are still those that were loaded, what was
 // written is returned.
-func (Nftables) Read(root, table string) (*Object, error) {
+func (n Nftables) Read(root, table string) (*Object, error) {
+	return n.ReadErasing(root, table, func(text string) string { return text })
+}
+
+// ReadErasing does the same, when what differs from what was loaded is erased.
+func (Nftables) ReadErasing(root, table string, erase func(string) string) (*Object, error) {
 	if err := running(root); err != nil {
 		return nil, err
 	}
@@ -104,7 +109,7 @@ func (Nftables) Read(root, table string) (*Object, error) {
 	object := &Object{Attributes: map[string]string{"table": table}, Content: []byte(body)}
 	rules, loaded := tablePaths(table)
 	before, err := os.ReadFile(loaded)
-	if err != nil || string(before) != live {
+	if err != nil || erase(string(before)) != erase(live) {
 		return object, ignoreMissing(err)
 	}
 	written, err := os.ReadFile(rules)

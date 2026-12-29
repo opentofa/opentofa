@@ -39,7 +39,7 @@ func (AuthorizedKey) Arguments() map[string]Argument {
 			}
 			return ""
 		}},
-		"options": {Check: checkLine},
+		"options": {Text: true, Check: checkLine},
 	}
 }
 

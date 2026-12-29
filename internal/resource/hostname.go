@@ -23,7 +23,7 @@ func (Hostname) Key() string { return "kind" }
 
 // Arguments returns the arguments of the name.
 func (Hostname) Arguments() map[string]Argument {
-	return map[string]Argument{"name": {Required: true, Check: func(value string) string {
+	return map[string]Argument{"name": {Required: true, Text: true, Check: func(value string) string {
 		if !validHostname.MatchString(value) || strings.HasSuffix(value, "-") || len(value) > 64 {
 			return "This is not the name of a machine: it has lowercase letters, digits, - and dots."
 		}

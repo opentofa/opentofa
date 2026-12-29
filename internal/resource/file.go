@@ -48,7 +48,7 @@ func (File) Key() string { return "path" }
 func (File) Arguments() map[string]Argument {
 	arguments := ownership()
 	arguments["path"] = Argument{Required: true, Check: checkPath}
-	arguments["content"] = Argument{Required: true, Secret: true, Content: true}
+	arguments["content"] = Argument{Required: true, Secret: true, Content: true, Text: true}
 	arguments["mode"] = Argument{Check: checkMode, WithSecret: secretMode}
 	arguments["validate"] = Argument{Option: true, Check: func(value string) string {
 		if !strings.Contains(value, "%s") {

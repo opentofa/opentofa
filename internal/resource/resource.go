@@ -75,6 +75,9 @@ type Argument struct {
 	Attributes []string
 	// Content tells that the value gives the content of the object.
 	Content bool
+	// Text tells that the value is a free text that is read on the machine: a part
+	// of it can be ignored.
+	Text bool
 	// Option tells that the value gives an option of the object, with the name of
 	// the argument.
 	Option bool
@@ -108,6 +111,14 @@ type Custom interface {
 	CanDelete(options map[string]string) bool
 	// DeleteWith deletes the object with a key as its options tell.
 	DeleteWith(root, key string, options map[string]string) error
+}
+
+// Comparer is a type that compares texts of the machine to read an object.
+type Comparer interface {
+	Type
+	// ReadErasing returns an object like Read, once erase has removed from these
+	// texts what makes no difference.
+	ReadErasing(root, key string, erase func(string) string) (*Object, error)
 }
 
 // Bringer is a type whose objects bring others that are not declared.

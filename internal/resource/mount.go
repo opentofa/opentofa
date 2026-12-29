@@ -39,9 +39,9 @@ func (Mount) Arguments() map[string]Argument {
 			}
 			return word(value)
 		}},
-		"source":  {Required: true, Check: word},
+		"source":  {Required: true, Text: true, Check: word},
 		"type":    {Required: true, Check: word},
-		"options": {Check: word},
+		"options": {Text: true, Check: word},
 	}
 }
 

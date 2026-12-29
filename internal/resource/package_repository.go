@@ -31,13 +31,13 @@ func (Repository) Arguments() map[string]Argument {
 			}
 			return ""
 		}},
-		"url": {Required: true, Check: func(value string) string {
+		"url": {Required: true, Text: true, Check: func(value string) string {
 			if !strings.HasPrefix(value, "https://") && !strings.HasPrefix(value, "http://") || strings.ContainsAny(value, " \t\r\n") {
 				return "The address of a repository starts with https:// or http://."
 			}
 			return ""
 		}},
-		"key": {Required: true, Content: true, Check: func(value string) string {
+		"key": {Required: true, Content: true, Text: true, Check: func(value string) string {
 			if !strings.Contains(value, "-----BEGIN PGP PUBLIC KEY BLOCK-----") {
 				return "The key is the text of a public PGP key, which starts with -----BEGIN PGP PUBLIC KEY BLOCK-----."
 			}
