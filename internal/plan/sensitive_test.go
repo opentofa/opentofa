@@ -55,3 +55,36 @@ func TestSensitiveValueInShownArgument(t *testing.T) {
 		"resource \"file\" \"a\" {\n  host = host.me\n  path = var.p\n  content = \"\"\n}\n")
 	wantDetail(t, diags, "cannot use a sensitive value")
 }
+
+func TestModeOfSensitiveContent(t *testing.T) {
+	password := "variable \"password\" {\n  default = \"hunter2\"\n  sensitive = true\n}\n"
+	tests := []struct {
+		name, content, mode, want string
+	}{
+		{"sensitive", "var.password", "", "0600"},
+		{"sensitive in a part", "\"p=${var.password}\"", "", "0600"},
+		{"sensitive with a mode", "var.password", "0640", "0640"},
+		{"sensitive with a null mode", "var.password", "null", "0600"},
+		{"not sensitive", "\"public\"", "", "0644"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l := newLab(t)
+			mode := ""
+			switch tt.mode {
+			case "":
+			case "null":
+				mode = "  mode = null\n"
+			default:
+				mode = "  mode = \"" + tt.mode + "\"\n"
+			}
+			file := strings.Replace(l.file("a", "a", "X", mode), "\"X\"", tt.content, 1)
+			plan := l.want([]string{"file.a: create"}, password, file)
+			if got := plan.Changes[0].Desired.Attributes["mode"]; got != tt.want {
+				t.Errorf("got the mode %s, want %s", got, tt.want)
+			}
+			l.apply(plan)
+			l.want(nil, password, file)
+		})
+	}
+}
