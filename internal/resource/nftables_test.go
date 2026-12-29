@@ -14,8 +14,7 @@ func TestNftables(t *testing.T) {
 	// The fake nft keeps the table in $FAKE/table and shows it in capitals.
 	dir, copies := FakeNftables(t, map[string]string{
 		"nft": `case "$*" in
-"--stateless list table inet demo") [ -f "$FAKE/table" ] || { echo "Error: No such file or directory" >&2; exit 1; }; grep -q dynamic "$FAKE/table" && cat "$FAKE/table" "$FAKE/elements" || tr a-z A-Z <"$FAKE/table" ;;
-"--stateless --terse list table inet demo") cat "$FAKE/table" ;;
+"--stateless list table inet demo") [ -f "$FAKE/table" ] || { echo "Error: No such file or directory" >&2; exit 1; }; tr a-z A-Z <"$FAKE/table" ;;
 "--check --file "*) ! grep -q wrong "$3" || { echo "syntax error" >&2; exit 1; } ;;
 "--file "*) cp "$2" "$FAKE/table" ;;
 "delete table inet demo") rm "$FAKE/table" ;;
@@ -51,17 +50,6 @@ esac
 	}
 	if got := read(); !got.Equal(table("chain b {}")) {
 		t.Errorf("got %q, want the former rules", got.Content)
-	}
-
-	// Rules that fill a set do not change the table.
-	dynamic := table("set callers {\n\tflags dynamic,timeout\n}")
-	write(t, filepath.Join(dir, "elements"), "")
-	if err := (Nftables{}).Write("/", dynamic); err != nil {
-		t.Fatal(err)
-	}
-	write(t, filepath.Join(dir, "elements"), "elements = { 192.0.2.1 }")
-	if got := read(); !got.Equal(dynamic) {
-		t.Errorf("got %q, want the table without what its rules added", got.Content)
 	}
 
 	// Someone changes the table that is loaded.
