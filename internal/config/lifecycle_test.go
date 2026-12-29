@@ -3,7 +3,10 @@
 
 package config
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestLifecycleErrors(t *testing.T) {
 	inside := func(text string) string {
@@ -23,6 +26,20 @@ func TestLifecycleErrors(t *testing.T) {
 		{"another word", inside("  lifecycle { ignore_changes = everything }"), "or the word all", 5},
 		{"twice the same", inside("  lifecycle { ignore_changes = [content, mode, content] }"), "already in the list", 5},
 		{"twice the same key", inside("  lifecycle { ignore_changes = [tags.a, tags[\"a\"]] }"), "already in the list", 5},
+		{"expressions of a list", inside("  lifecycle { ignore_matches = [content] }"), "gives to names of arguments a list", 5},
+		{"expressions of all", inside("  lifecycle { ignore_matches = all }"), "no word such as all", 5},
+		{"expressions of a variable", inside("  lifecycle { ignore_matches = var.names }"), "It has no variable", 5},
+		{"an argument of a variable", inside("  lifecycle { ignore_matches = { (var.names) = [\"a\"] } }"), "It has no variable", 5},
+		{"an expression without list", inside("  lifecycle { ignore_matches = { content = \"a\" } }"), "a list of regular expressions", 5},
+		{"an expression with a variable", inside("  lifecycle { ignore_matches = { content = [\"${var.names}\"] } }"), "It has no variable", 5},
+		{"an expression with a function", inside("  lifecycle { ignore_matches = { content = [upper(\"a\")] } }"), "no function", 5},
+		{"a number", inside("  lifecycle { ignore_matches = { content = [1] } }"), "a list of regular expressions", 5},
+		{"no expression", inside("  lifecycle { ignore_matches = { content = [] } }"), `The list of "content" is empty: write an expression`, 5},
+		{"a wrong expression", inside("  lifecycle {\n    ignore_matches = {\n      content = [\"a\", \"[0-9\"]\n    }\n  }"), "The expression \"[0-9\" cannot be used: error parsing regexp: missing closing ]", 7},
+		{"an expression of nothing", inside("  lifecycle { ignore_matches = { content = [\"a*\"] } }"), "it matches the empty text", 5},
+		{"an argument twice", inside("  lifecycle { ignore_matches = { content = [\"a\"], content = [\"b\"] } }"), "write all its expressions in one list", 5},
+		{"an argument in both", inside("  lifecycle {\n    ignore_changes = [content]\n    ignore_matches = { content = [\"a\"] }\n  }"), "ignore_changes already ignores the whole argument \"content\"", 7},
+		{"all and an argument", inside("  lifecycle {\n    ignore_matches = { content = [\"a\"] }\n    ignore_changes = all\n  }"), "keep it in one of the two", 6},
 		{"a host", "host \"me\" {\n  connection = \"local\"\n  lifecycle {}\n}\n", `Only a resource has a lifecycle, not a block "host"`, 3},
 		{"an action", "action \"command\" \"a\" {\n  lifecycle {}\n}\n", `not a block "action"`, 2},
 		{"a module", "module \"a\" {\n  source = \"./a\"\n  lifecycle {}\n}\n", `not a block "module"`, 3},
@@ -62,6 +79,41 @@ resource "file" "none" {
 	}
 	if all == nil || !all.All {
 		t.Errorf("got %+v, want all", all)
+	}
+	if none := c.Resources["file.none"].Ignored; none != nil {
+		t.Errorf("got %+v, want nothing", none)
+	}
+}
+
+func TestIgnoreMatches(t *testing.T) {
+	c, diags := load(t, map[string]string{"main.hcl": `host "me" { connection = "local" }
+resource "file" "some" {
+  host = host.me
+  lifecycle {
+    ignore_changes = [mode]
+    ignore_matches = {
+      content = ["\\s+# [0-9]+", "b"]
+      "owner" = ["c"]
+    }
+  }
+}
+resource "file" "none" {
+  host = host.me
+  lifecycle { ignore_matches = {} }
+}
+`})
+	if diags.HasErrors() {
+		t.Fatal(diags)
+	}
+	some := c.Resources["file.some"].Ignored
+	if some == nil || len(some.Arguments) != 1 || len(some.Matches) != 2 {
+		t.Fatalf("got %+v, want mode, content and owner", some)
+	}
+	if content := some.Matches[0]; content.Argument != "content" || !slices.Equal(content.Expressions, []string{`\s+# [0-9]+`, "b"}) {
+		t.Errorf("got %+v, want the expressions of content", content)
+	}
+	if owner := some.Matches[1]; owner.Argument != "owner" || owner.Range.Start.Line != 8 {
+		t.Errorf("got %+v, want owner", owner)
 	}
 	if none := c.Resources["file.none"].Ignored; none != nil {
 		t.Errorf("got %+v, want nothing", none)

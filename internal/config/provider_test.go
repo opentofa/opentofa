@@ -249,3 +249,26 @@ func TestLifecycleOfAnObject(t *testing.T) {
 		}
 	}
 }
+
+func TestMatchesOfAnObject(t *testing.T) {
+	thing := func(list string) string {
+		return declared + "resource \"test_thing\" \"a\" {\n  name = \"a\"\n  lifecycle { ignore_matches = { " + list + " } }\n}\n"
+	}
+	c, diags := load(t, map[string]string{"main.hcl": thing(`name = ["#.*"]`)})
+	if diags.HasErrors() {
+		t.Fatal(diags)
+	}
+	if erase := c.Resources["test_thing.a"].Keeps.Erase["name"]; erase == nil || erase("a#1") != "a" {
+		t.Error("the expression is not used")
+	}
+	for list, want := range map[string]string{
+		`colour = ["a"]`: `has no argument "colour"`,
+		`size = ["1"]`:   `"size" is not a text: ignore_changes = [size]`,
+		`rule = ["1"]`:   `"rule" is not a text`,
+		`id = ["1"]`:     `Only the provider gives a value to "id"`,
+	} {
+		if _, diags := load(t, map[string]string{"main.hcl": thing(list)}); len(diags) != 1 || !strings.Contains(diags[0].Detail, want) || diags[0].Subject.Start.Line != 9 {
+			t.Errorf("%s: got %v, want %q", list, diags, want)
+		}
+	}
+}
