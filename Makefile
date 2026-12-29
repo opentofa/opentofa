@@ -12,7 +12,7 @@ GORELEASER = $(GO) tool -modfile=tools/goreleaser/go.mod goreleaser
 # Where the command embeds the agents from.
 AGENTS := internal/transport/agents
 
-.PHONY: help prepare agents build generate test format format-check lint snapshot lab-up lab-down lab-status lab-plan lab-apply lab-destroy
+.PHONY: help prepare agents build generate test format format-check lint snapshot lab-up lab-down lab-status lab-plan lab-apply lab-remove lab-destroy
 .DEFAULT_GOAL := help
 
 help: ## Show the targets.
@@ -65,6 +65,9 @@ lab-plan: build ## Show what lab/config changes on the machines of the lab.
 
 lab-apply: build ## Apply lab/config on the machines of the lab, without asking.
 	lab/lab.sh apply
+
+lab-remove: build ## Remove from the machines what lab/config manages, without asking.
+	lab/lab.sh remove
 
 lab-destroy: prepare ## Delete the machines of the lab, their disks and network.
 	lab/lab.sh destroy

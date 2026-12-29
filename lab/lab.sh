@@ -10,7 +10,10 @@
 #   lab.sh status    show the machines, their address and their SSH access
 #   lab.sh plan      show what the configuration of config/ changes on the machines
 #   lab.sh apply     make these changes, without asking
+#   lab.sh remove    remove what this configuration manages, without asking
 #   lab.sh destroy   delete the machines, their disks and the network
+#
+# LAB_CONFIG names another configuration of this folder, such as cluster.
 #
 # The state, the SSH keys and the known hosts are kept in LAB_DIR, outside the
 # checkout; the Debian image in LAB_CACHE.
@@ -19,6 +22,7 @@ set -euo pipefail
 
 LIBVIRT_URI=${LIBVIRT_URI:-qemu:///system}
 LAB_DIR=${LAB_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/tofa-lab}
+LAB_CONFIG=${LAB_CONFIG:-config}
 LAB_CACHE=${LAB_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/tofa-lab}
 
 # Pinned Debian 13 cloud image, checked before it is used.
@@ -186,7 +190,7 @@ status() {
   done < <(machines)
 }
 
-# Runs tofa on this computer, with the configuration of config/. It
+# Runs tofa on this computer, with the configuration of LAB_CONFIG. It
 # reaches the machines over SSH.
 run_tofa() {
   local bin=$here/../bin command=$1
@@ -194,12 +198,16 @@ run_tofa() {
   [ -x "$bin/tofa" ] || die "bin/tofa is missing: run make build"
   [ -n "$(machines)" ] || die "the lab is not created: run make lab-up"
   write_ssh_config
-  "$bin/tofa" -chdir="$here/config" "$command" -ssh-config="$LAB_DIR/ssh_config" "$@"
+  [ -f "$LAB_DIR/token" ] || (umask 077 && head -c 32 /dev/urandom | sha256sum | cut -c 1-64 >"$LAB_DIR/token")
+  TOFA_VAR_token=$(cat "$LAB_DIR/token") \
+    "$bin/tofa" -chdir="$here/$LAB_CONFIG" "$command" -ssh-config="$LAB_DIR/ssh_config" "$@"
 }
 
 plan() { run_tofa plan; }
 
 apply() { run_tofa apply -auto-approve; }
+
+remove() { run_tofa destroy -auto-approve; }
 
 destroy() {
   require jq tofu
@@ -212,6 +220,6 @@ destroy() {
 }
 
 case "${1:-}" in
-  up | down | status | plan | apply | destroy) "$1" ;;
-  *) die "usage: lab.sh up|down|status|plan|apply|destroy" ;;
+  up | down | status | plan | apply | remove | destroy) "$1" ;;
+  *) die "usage: lab.sh up|down|status|plan|apply|remove|destroy" ;;
 esac
