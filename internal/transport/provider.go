@@ -200,8 +200,25 @@ func (p *Provider) Stop() {
 }
 
 // excerpt returns the useful part of the messages of a provider: the reason of a
-// crash is before a long list of functions.
+// crash is before a long list of functions. The logs, which can have all that the
+// provider handles, are left out except the errors.
 func excerpt(text string) string {
+	var kept []string
+	for line := range strings.Lines(text) {
+		line = strings.TrimSuffix(line, "\n")
+		if strings.HasPrefix(line, `{"@`) {
+			log := struct {
+				Level   string `json:"@level"`
+				Message string `json:"@message"`
+			}{}
+			if json.Unmarshal([]byte(line), &log) != nil || log.Level != "error" {
+				continue
+			}
+			line = log.Message
+		}
+		kept = append(kept, line)
+	}
+	text = strings.Join(kept, "\n")
 	for _, mark := range []string{"panic: ", "fatal error: "} {
 		if i := strings.LastIndex("\n"+text, "\n"+mark); i >= 0 {
 			text = text[i:]
