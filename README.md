@@ -714,6 +714,46 @@ module "dns" {
 Its output `unit` is the unit that runs the server. The module makes the
 directories, whose parents must exist; a file that changes there is read at once.
 
+### VPN
+
+`examples/modules/openvpn/` runs an OpenVPN server on a machine of the Debian
+family, and gives the devices access to this machine only. The private keys are
+made on the machine: neither the plan nor the state has them.
+
+```hcl
+module "vpn" {
+  source   = "./modules/openvpn"
+  host     = host.web
+  endpoint = "vpn.example.org"
+  devices  = { laptop = 2, phone = 3 }
+}
+```
+
+| Variable | Meaning |
+| --- | --- |
+| `host` | machine to run the server on |
+| `endpoint` | name or IPv4 address that the devices connect to |
+| `devices` | name of each device, and last number of its address, from 2 to 254; none by default |
+| `name` | name of the server, unique on the machine, `"vpn"` by default |
+| `port` | UDP port to listen on, `1194` by default |
+| `network` | first three numbers of the network, `"10.8.0"` by default; the server has its first address |
+| `interface` | network interface of the VPN on the machine, `"tun0"` by default |
+| `dns_domain` | domain whose names the devices ask to the server, where a DNS server must answer; none by default |
+
+| Output | Meaning |
+| --- | --- |
+| `address` | address of the server in the VPN |
+| `devices` | address of each device in the VPN |
+| `profiles` | command that prints the profile of each device, to run on the machine |
+
+- A profile holds the private key of its device: the command is the only thing that
+  takes it out of the machine.
+- A device that is removed from `devices` is disconnected, and its certificate is
+  revoked. To give one new keys, delete `/etc/openvpn/NAME/devices/DEVICE.keys` on
+  the machine and apply.
+- The firewall must open the UDP port.
+- `destroy` deletes all the keys: the profiles are then worth nothing.
+
 ## Actions
 
 An action is an operation, not a state: it is done once the resources of its
