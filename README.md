@@ -733,6 +733,34 @@ resource "directory" "data" {
 - `tofa state rm` still works, and leaves the object as it is.
 - It is `true` or `false`, without any variable.
 
+### Created before the former one is deleted
+
+A replacement deletes the object, then makes the new one. `create_before_destroy` does it the other
+way round:
+
+```hcl
+resource "directory" "release" {
+  host = host.web1
+  path = "/srv/app-${var.release}"
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+```
+
+- The former object is deleted at the end: once all that depends on the resource is changed, and the
+  actions are done. If something fails before, it stays, and the next plan deletes it.
+- What the resource depends on is also created first when it is replaced in the same
+  plan, and the plan tells why. Otherwise it would be deleted while the former object needs it.
+- The plan shows this removal on its own, for `directory.release (former object)`. The state has the
+  former object under this address until it is deleted, and
+  `tofa state rm "directory.release (former object)"` leaves it as it is.
+- A resource of a machine is only replaced when it moves, to another path or to another host
+  for example. The new object cannot be inside the former one, and `replace_triggered_by`, which makes
+  it again in the same place, cannot be there too.
+- Both objects exist for a moment: for a provider, their names must not conflict.
+- It is `true` or `false`, without any variable.
+
 ### Objects that stay
 
 With `destroy = false`, `tofa` stops managing the object instead of deleting it. The plan
