@@ -15,7 +15,7 @@ tofa init                         # install the published providers and the remo
 tofa init -platform=linux_arm64   # also for a machine that runs one of them
 tofa validate                     # check the configuration of a directory
 tofa test                         # run the tests of a configuration or a module
-tofa docs                         # show the documentation of a module, in Markdown
+tofa docs                         # show the documentation of a module, in Markdown or JSON
 tofa graph                        # show what waits for what, in the DOT language
 tofa plan                         # show the changes to make
 tofa apply                        # show the changes, then make them once confirmed
@@ -1281,6 +1281,62 @@ tofa -chdir=modules/motd docs -check   # exit with 1 when this file is out of da
 
 When there is no `README.md`, it creates one that has them. It refuses to
 change a file without these lines: add them where the documentation goes.
+
+`tofa docs -json` gives [the same and more to another program](#json-of-a-configuration).
+
+## JSON for other programs
+
+The names and the structure are those of tofa, not of Terraform: a host, an action or
+an adopted file have no equal there. A program made for `terraform show -json` does not
+read them; `jq`, or any tool that reads JSON with your own rules, does.
+
+These rules are the same for what this section describes:
+
+- `format` is a whole number. It stays the same when a new version adds members, such
+  as a field or a value of a list of choices: ignore those that you do not know. It
+  grows when a member is gone or has another meaning: refuse a format that you do not
+  know. Each output has its own.
+- `tofa_version` is the version of `tofa` that wrote it.
+- Only JSON is on the standard output. The warnings, the errors and the other messages
+  are on the standard error, and the exit code is the same as without JSON.
+- The members of an object are sorted by name when the names are yours, such as those
+  of the variables. The same input gives the same text, except its dates.
+- What is sensitive is never there: its place is marked.
+- An address, such as `module.web["a"].file.motd`, identifies a thing. Compare it, but do
+  not take it apart.
+- A member that says "if any" below is absent otherwise.
+
+### JSON of a configuration
+
+`tofa docs -json` writes what the files of a directory declare, before anything
+has a value. Like `tofa docs`, it needs no value, no provider and no machine, and does
+not read the modules that the directory calls.
+
+```bash
+# Which resources use the variable domain?
+tofa docs -json | jq -r '.resources | to_entries[]
+  | select(any(.value.arguments[].references[]; . == "var.domain")) | .key'
+```
+
+| Member | Content |
+| --- | --- |
+| `format`, `tofa_version` | `1` and the version |
+| `description` | the first comment of `main.hcl`, if any |
+| `variables` | by name: `type`, in HCL; `required`; `default`, if any; `sensitive`; `description` and `validations`, if any, a list of `message`, or `condition` in HCL without a message |
+| `locals` | by name: `references` |
+| `outputs` | by name: `sensitive`; `references`; `description`, if any |
+| `hosts`, `tunnels` | by name: `arguments` |
+| `remote_states` | the list of their names |
+| `providers` | by name: `source`; `version`, the constraint, if any; `arguments`, those of the `provider` block |
+| `resources`, `data`, `actions` | by address, without any key of instance: `type`; `provider`, its name, if it is not a type of tofa; `arguments` |
+| `modules` | by name: `source`; `version`, if any; `arguments` |
+
+A part that has nothing is absent. `arguments` holds every argument of the block by name,
+`host`, `count`, `for_each`, `depends_on` and `triggered_by` included, and the nested
+blocks. Each one has `references`, the sorted list of the declarations that it names, such
+as `var.domain`, `file.motd` or `module.web`: `[]` for a constant. The value itself is not
+there, because a literal may be a secret. The default of a sensitive variable is not
+there either. The `lifecycle`, `state` and `trust` blocks are left out.
 
 ## Example modules
 
