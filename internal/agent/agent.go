@@ -52,6 +52,9 @@ type Request struct {
 	// Brought holds the names of what came with the object to read, or of what
 	// to prune.
 	Brought []string `json:"brought,omitempty"`
+	// Erased holds the expressions whose matches make no difference, for a type that
+	// compares texts of the machine to read its object.
+	Erased []string `json:"erased,omitempty"`
 	// Undo holds the requests that a guard runs after Seconds without a
 	// confirmation.
 	Undo    []Request `json:"undo,omitempty"`
@@ -99,6 +102,13 @@ func Execute(root string, request Request) (*resource.Object, error) {
 	case Read:
 		if brings {
 			return bringer.ReadWith(root, request.Key, request.Brought)
+		}
+		if comparer, compares := kind.(resource.Comparer); compares {
+			eraser, err := resource.NewEraser(request.Erased)
+			if err != nil {
+				return nil, err
+			}
+			return comparer.ReadErasing(root, request.Key, eraser.Erase)
 		}
 		return kind.Read(root, request.Key)
 	case Write:
