@@ -13,7 +13,7 @@ opentofa is the project, `tofa` its command.
 ```bash
 tofa init                         # install the published providers and the remote modules
 tofa init -platform=linux_arm64   # also for a machine that runs one of them
-tofa validate                     # check the configuration of a directory
+tofa validate                     # check the configuration of a directory; -json too
 tofa test                         # run the tests of a configuration or a module
 tofa docs                         # show the documentation of a module, in Markdown or JSON
 tofa graph                        # show what waits for what, in the DOT language
@@ -1406,6 +1406,24 @@ blocks. Each one has `references`, the sorted list of the declarations that it n
 as `var.domain`, `file.motd` or `module.web`: `[]` for a constant. The value itself is not
 there, because a literal may be a secret. The default of a sensitive variable is not
 there either. The `lifecycle`, `state` and `trust` blocks are left out.
+
+### JSON of a validation
+
+`tofa validate -json` writes whether a configuration is valid, or all the units of
+a stack until one is not. It exits with 1 when it is not, as without `-json`.
+
+| Member | Content |
+| --- | --- |
+| `format`, `tofa_version` | `1` and the version |
+| `valid` | whether there is no error |
+| `error_count`, `warning_count` | how many there are |
+| `diagnostics` | the errors and the warnings, in the order of the files |
+
+A diagnostic has `severity`, `error` or `warning`; `summary` and `detail`; `range`, if any,
+with `filename`, `start` and `end`, each with `line`, `column` and `byte`, which start at 1,
+1 and 0; and `unit`, the name of the unit of a stack. All but `tofa_version`, `format` and
+`unit` are named as in `terraform validate -json`: what reads its diagnostics can
+read these, if it does not ask for `format_version`.
 
 ## Example modules
 
