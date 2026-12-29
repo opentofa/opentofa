@@ -18,6 +18,9 @@ tofa docs                   # show the documentation of a module, in Markdown
 tofa plan                   # show the changes to make
 tofa apply                  # show the changes, then make them once confirmed
 tofa apply -auto-approve    # make them without asking
+tofa plan -out=FILE         # save the plan
+tofa show FILE              # show a saved plan
+tofa apply FILE             # make its changes, without asking
 tofa destroy                # remove all that is managed, once confirmed
 tofa apply -wave=N          # change N machines, then the next ones
 tofa run ACTION             # do an action, once confirmed
@@ -945,6 +948,37 @@ nothing. `apply` shows the same plan and asks before making the changes.
   with the next ones only when all went well.
 - `apply` refuses to touch a resource that changed since the plan was shown,
   and checks each one after its change.
+
+### Saved plan
+
+`tofa plan -out=web.plan` saves the plan, to review it and apply it later or
+from another computer:
+
+```bash
+tofa plan -out=web.plan
+tofa show web.plan          # what plan showed; -json for another program
+tofa apply web.plan
+```
+
+The file holds the configuration, with its modules and the files that it reads,
+the values of the variables, the versions of the providers and the outputs of the
+other states. `apply` uses them, even if the configuration has changed since, and
+asks nothing. It takes no `-var`.
+
+`apply` makes the plan again from the file, and refuses to change anything when:
+
+- the state changed since: another `apply` was done;
+- a machine, or an object of a provider, is no longer as it was: the message tells
+  which changes differ.
+
+The file is encrypted with the key of the state, which is needed to show it and to
+apply it. Run `apply` in the directory where `plan` was run, or in the same
+one on another computer. A directory without any configuration is refused, and a state that is
+on the first computer is not on the other one. If the
+providers are not installed there, `tofa init -plan=web.plan` installs those of the
+plan. A provider given by its path is not in the file.
+
+`-out` replaces a former plan, and no other file.
 
 ### State
 
