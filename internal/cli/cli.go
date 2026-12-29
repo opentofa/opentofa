@@ -57,6 +57,7 @@ Command options:
   -upgrade          with init, choose the newest versions that fit
   -migrate-state    with init, move the state first to where the configuration
                     keeps it
+  -plan=FILE        with init, install the providers of this saved plan instead
   -allow-unsigned=PROVIDER
                     with init, accept this one without a signature; can be
                     repeated

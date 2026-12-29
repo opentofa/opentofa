@@ -17,8 +17,10 @@ import (
 // flagSet has the options of a command and, once they are parsed, its arguments. The
 // options can be before the arguments, after them or between them, with one dash or two.
 type flagSet struct {
-	name      string
-	flags     []cli.Flag
+	name  string
+	flags []cli.Flag
+	// given are the names of the options of the command line.
+	given     []string
 	arguments []string
 	// line is the command line, after the name of the command.
 	line []string
@@ -44,7 +46,15 @@ func (s *setter) Get() any              { return nil }
 func (s *setter) IsBoolFlag() bool      { return s.isBool }
 
 func (f *flagSet) add(names []string, set func(text string) error, isBool bool) {
-	f.flags = append(f.flags, &cli.GenericFlag{Name: names[0], Aliases: names[1:], Local: true, Value: &setter{func(text string) error { return set(taken(text)) }, isBool}})
+	f.flags = append(f.flags, &cli.GenericFlag{Name: names[0], Aliases: names[1:], Local: true, Value: &setter{func(text string) error {
+		if err := set(taken(text)); err != nil {
+			return err
+		}
+		if !slices.Contains(f.given, names[0]) {
+			f.given = append(f.given, names[0])
+		}
+		return nil
+	}, isBool}})
 }
 
 // Func adds an option that takes a value, which a function gets each time.
@@ -98,6 +108,9 @@ func (f *flagSet) IntVar(value *int, name string) {
 		return nil
 	})
 }
+
+// isGiven tells whether the command line has an option.
+func (f *flagSet) isGiven(name string) bool { return slices.Contains(f.given, name) }
 
 // Args returns the arguments that are not options.
 func (f *flagSet) Args() []string { return f.arguments }

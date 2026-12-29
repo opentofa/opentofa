@@ -11,7 +11,10 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/hashicorp/hcl/v2"
+
 	"github.com/opentofa/opentofa/internal/config"
+	"github.com/opentofa/opentofa/internal/plan"
 	"github.com/opentofa/opentofa/internal/provider/registry"
 )
 
@@ -31,9 +34,13 @@ func initialize(args []string, stdout, stderr io.Writer) int {
 		return err
 	})
 	migrate := flags.Bool("migrate-state", false)
+	path := flags.String("plan")
 	from, code, ok := parseSource(flags, args, stdout, stderr)
 	if !ok {
 		return code
+	}
+	if flags.isGiven("plan") {
+		return installPlan(from, *path, *upgrade, *migrate, unsigned, stdout, stderr)
 	}
 	if len(from.inputs) > 0 {
 		return usageError(stderr, "init has no -var: it needs no value")
@@ -43,10 +50,31 @@ func initialize(args []string, stdout, stderr io.Writer) int {
 			return code
 		}
 	}
-	required, diags := config.ReadRequirements(from.dir)
-	if code := report(stderr, &config.Config{Files: required.Files}, diags); code != ExitOK {
+	return install(from, *upgrade, unsigned, nil, stdout, stderr)
+}
+
+// installPlan installs the providers of a saved plan.
+func installPlan(from source, path string, upgrade, migrate bool, unsigned []registry.Address, stdout, stderr io.Writer) int {
+	if upgrade {
+		return usageError(stderr, "a saved plan has its own versions: init takes no -upgrade with it")
+	}
+	if migrate {
+		return usageError(stderr, "a saved plan has its own place for the state: init takes no -migrate-state with it")
+	}
+	saved, _, err := readPlan(path)
+	if err != nil {
+		return failure(stderr, err)
+	}
+	return install(from, false, unsigned, saved, stdout, stderr)
+}
+
+// install installs the published providers of a configuration, or of a saved plan.
+func install(from source, upgrade bool, unsigned []registry.Address, saved *plan.Saved, stdout, stderr io.Writer) int {
+	required, dir, code := requirements(&from, saved, stderr)
+	if code != ExitOK {
 		return code
 	}
+	defer func() { _ = os.RemoveAll(dir) }()
 	cache, err := registry.CacheDir()
 	if err != nil {
 		return failure(stderr, err)
@@ -55,7 +83,7 @@ func initialize(args []string, stdout, stderr io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 	installer := &registry.Installer{
-		Dir: from.dir, Cache: cache, Platform: registry.ThisPlatform, Upgrade: *upgrade, Unsigned: unsigned, Transport: registryTransport,
+		Dir: from.dir, Cache: cache, Platform: registry.ThisPlatform, Upgrade: upgrade, Unsigned: unsigned, Transport: registryTransport,
 		Say: func(text string) { _ = printTo(stdout, text+"\n") },
 	}
 	if err := installer.Install(ctx, required.List); err != nil {
@@ -64,5 +92,34 @@ func initialize(args []string, stdout, stderr io.Writer) int {
 	if len(required.List) == 0 {
 		return printTo(stdout, "The configuration has no published provider to install.\n")
 	}
+	if dir != "" {
+		return ExitOK
+	}
 	return printTo(stdout, "The versions are in "+registry.LockFile+": commit this file.\n")
+}
+
+// requirements returns the published providers of a configuration, or of a saved
+// plan. The versions of a plan are not those of the lock file next to the
+// configuration: they go to a temporary directory, which is to be deleted.
+func requirements(from *source, saved *plan.Saved, stderr io.Writer) (required *config.Requirements, temporary string, code int) {
+	var diags hcl.Diagnostics
+	if saved != nil {
+		var err error
+		if temporary, err = os.MkdirTemp("", "tofa-init-*"); err == nil {
+			err = saved.Locks.Write(temporary)
+		}
+		if err != nil {
+			_ = os.RemoveAll(temporary)
+			return nil, "", failure(stderr, err)
+		}
+		from.dir = temporary
+		required, diags = saved.Configuration.Requirements()
+	} else {
+		required, diags = config.ReadRequirements(from.dir)
+	}
+	code = report(stderr, &config.Config{Files: required.Files}, diags)
+	if code != ExitOK {
+		_ = os.RemoveAll(temporary)
+	}
+	return required, temporary, code
 }
