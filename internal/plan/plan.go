@@ -84,7 +84,9 @@ type Change struct {
 	rollback int
 	// createOnly tells that an object that exists is left as it is.
 	createOnly bool
-	undo       []agent.Request
+	// optionsChanged tells that the object will be written or deleted another way.
+	optionsChanged bool
+	undo           []agent.Request
 	// unprotected tells that nothing can be undone for an action that asks for
 	// it.
 	unprotected bool
@@ -317,7 +319,11 @@ func (p *Plan) compare(configuration *config.Config, t target, claimed map[strin
 	default:
 		change.Action = Update
 	}
+	change.optionsChanged = !maps.Equal(change.Recorded.Options, t.object.Options)
 	if change.createOnly && actual != nil {
+		if change.optionsChanged {
+			change.Action = Refresh
+		}
 		if change.Former != "" {
 			change.Action = Rename
 		}
@@ -326,7 +332,7 @@ func (p *Plan) compare(configuration *config.Config, t target, claimed map[strin
 	if err := p.drift(change, actual); err != nil {
 		return nil, err
 	}
-	if equal && change.Drifted && !t.object.Satisfies(actual) {
+	if equal && (change.optionsChanged || change.Drifted && !t.object.Satisfies(actual)) {
 		change.Action = Refresh
 	}
 	if change.Action == None && change.Former != "" {

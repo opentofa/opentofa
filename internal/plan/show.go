@@ -106,7 +106,12 @@ func (c *Change) show(text *strings.Builder) {
 	case Rename:
 		text.WriteString("  only the state changes\n")
 	case Refresh:
-		text.WriteString("  not declared: only the state changes\n")
+		if c.optionsChanged {
+			c.showOptions(text)
+			text.WriteString("  for the next changes: only the state changes now\n")
+		} else {
+			text.WriteString("  not declared: only the state changes\n")
+		}
 	case Adopt:
 		if c.createOnly {
 			text.WriteString("  already exists: it is left as it is, only the state changes\n")
@@ -218,6 +223,24 @@ func showValue(text *strings.Builder, name, value string) {
 	fmt.Fprintf(text, "  %s:\n", name)
 	for line := range strings.Lines(value) {
 		fmt.Fprintf(text, "    %s\n", printable(strings.TrimSuffix(line, "\n")))
+	}
+}
+
+// showOptions shows the options that are not those of the state.
+func (c *Change) showOptions(text *strings.Builder) {
+	names := maps.Clone(c.Recorded.Options)
+	if names == nil {
+		names = map[string]string{}
+	}
+	maps.Copy(names, c.Desired.Options)
+	for _, name := range slices.Sorted(maps.Keys(names)) {
+		before, after := c.Recorded.Options[name], c.Desired.Options[name]
+		switch {
+		case after == "":
+			fmt.Fprintf(text, "  %s: no longer set\n", name)
+		case before != after:
+			showValue(text, name, after)
+		}
 	}
 }
 

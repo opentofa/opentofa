@@ -25,7 +25,12 @@ func TestCommandIsDoneOnceAndUndone(t *testing.T) {
 
 	// Without a command to undo it, it is only forgotten.
 	l.want([]string{"command.keys: forget"})
-	l.apply(l.want(nil, block+undo))
+	plan = l.want([]string{"command.keys: refresh"}, block+undo)
+	l.wantShown(plan, "  delete: rm ", "for the next changes: only the state changes now")
+	l.apply(plan)
+	l.want(nil, block+undo)
+	plan = l.want([]string{"command.keys: refresh"}, block+"}\n")
+	l.wantShown(plan, "  delete: no longer set")
 	l.apply(l.want([]string{"command.keys: delete"}))
 	if _, err := os.Stat(l.path("keys")); err == nil {
 		t.Error("the command was not undone")
