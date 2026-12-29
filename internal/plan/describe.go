@@ -16,6 +16,7 @@ import (
 	"github.com/opentofa/opentofa/internal/provider"
 	"github.com/opentofa/opentofa/internal/resource"
 	"github.com/opentofa/opentofa/internal/state"
+	"github.com/opentofa/opentofa/internal/version"
 )
 
 // describedFormat is the version of the description of a plan. It only grows when
@@ -25,12 +26,18 @@ const describedFormat = 1
 
 // description is a plan for other programs, without what must not be shown.
 type description struct {
-	Format  int                          `json:"format"`
-	MadeAt  time.Time                    `json:"made_at"`
-	Changes []changeDescription          `json:"changes"`
-	Outputs map[string]outputDescription `json:"outputs"`
+	Format int `json:"format"`
+	// Version is the one of tofa.
+	Version string              `json:"tofa_version"`
+	MadeAt  time.Time           `json:"made_at"`
+	Changes []changeDescription `json:"changes"`
+	// Unchanged holds what is managed, or declared, and stays as it is.
+	Unchanged []changeDescription          `json:"unchanged"`
+	Outputs   map[string]outputDescription `json:"outputs"`
 	// State tells how the apply will keep the state, when this changes.
-	State string `json:"state,omitempty"`
+	State         string                         `json:"state,omitempty"`
+	Variables     map[string]variableDescription `json:"variables"`
+	Configuration *config.Description            `json:"configuration"`
 }
 
 type changeDescription struct {
@@ -82,13 +89,16 @@ type outputDescription struct {
 	Action    Action          `json:"action"`
 }
 
+type variableDescription struct {
+	// Value is absent when it is sensitive, or when the variable has none.
+	Value     json.RawMessage `json:"value,omitempty"`
+	Sensitive bool            `json:"sensitive"`
+}
+
 // describe returns the changes of the plan as JSON.
 func (p *Plan) describe(madeAt time.Time) ([]byte, error) {
-	shown := description{Format: describedFormat, MadeAt: madeAt, Changes: []changeDescription{}, Outputs: map[string]outputDescription{}}
+	shown := description{Format: describedFormat, Version: version.Version, MadeAt: madeAt, Changes: []changeDescription{}, Unchanged: []changeDescription{}, Outputs: map[string]outputDescription{}}
 	for _, change := range p.Changes {
-		if change.Action == None && change.unanswered == nil {
-			continue
-		}
 		one := changeDescription{Address: change.Address, Host: change.Host, Action: change.Action, Former: change.Former, Drifted: change.Drifted, Unanswered: change.unanswered != nil, TriggeredBy: slices.Concat(change.causes, change.removals)}
 		var err error
 		if one.Before, one.After, err = change.describe(); err != nil {
@@ -102,6 +112,10 @@ func (p *Plan) describe(madeAt time.Time) ([]byte, error) {
 		}
 		if err = p.explain(change, &one); err != nil {
 			return nil, err
+		}
+		if change.Action == None && change.unanswered == nil {
+			shown.Unchanged = append(shown.Unchanged, one)
+			continue
 		}
 		shown.Changes = append(shown.Changes, one)
 	}
@@ -124,6 +138,13 @@ func (p *Plan) describe(madeAt time.Time) ([]byte, error) {
 		if p.store.IsInClear() {
 			shown.State = "clear"
 		}
+	}
+	var err error
+	if shown.Variables, err = describeVariables(p.configuration); err != nil {
+		return nil, err
+	}
+	if shown.Configuration, err = p.configuration.Describe(); err != nil {
+		return nil, err
 	}
 	return json.Marshal(shown)
 }
@@ -227,6 +248,25 @@ func (o *object) hidden() []string {
 		return o.sensitive
 	}
 	return union(o.sensitive, o.recorded.Sensitive)
+}
+
+// describeVariables describes the variables with their values.
+func describeVariables(configuration *config.Config) (map[string]variableDescription, error) {
+	all := map[string]variableDescription{}
+	for name, variable := range configuration.Variables {
+		one, value := variableDescription{Sensitive: variable.Sensitive}, variable.Input
+		if value == cty.NilVal {
+			value = variable.Default
+		}
+		if !one.Sensitive && value != cty.NilVal && value.IsWhollyKnown() {
+			var err error
+			if one.Value, err = ctyjson.Marshal(value, value.Type()); err != nil {
+				return nil, err
+			}
+		}
+		all[name] = one
+	}
+	return all, nil
 }
 
 func outputValue(output *state.Output) json.RawMessage {
