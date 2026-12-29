@@ -333,9 +333,11 @@ something. What is not declared is left as it is.
 | `name` | name of the unit |
 | `running` | whether it runs now |
 | `enabled` | whether it starts with the machine |
+| `stop_on_delete` | whether to stop and disable it once it is no longer declared, `false` by default |
 
-A service that is no longer declared is left as it is: to stop it, declare
-`running = false`. To reload one when a file changes, use an action.
+A service belongs to its package: once it is no longer declared, it is left as it is.
+When its unit is a `file` that is also managed, use `stop_on_delete = true`:
+otherwise it would go on without its file. To reload one when a file changes, use an action.
 
 ### Commands
 
