@@ -641,9 +641,10 @@ the former state back.
 - On a resource, it covers the change of this resource: use it for what takes
   effect at once, such as `nftables`. The types are `authorized_key`, `cron`,
   `file`, `hostname`, `nftables`, `service`, `symlink` and `sysctl`.
-- On an action, it covers the changes of the same `apply` that triggered it.
-  They are undone, then the action is done again. An action done later, or with
-  `tofa run`, has nothing to undo.
+- On an action, it covers the changes that triggered it since it was last done,
+  even when an `apply` stopped before it. They are undone, then the action is
+  done again. When there is none to undo, such as with `tofa run` on a
+  machine that did not change, the plan says so.
 
 It needs `privileged = true` and a machine reached over SSH. The removal of a
 resource that is no longer declared is not undone, and neither is a change when
