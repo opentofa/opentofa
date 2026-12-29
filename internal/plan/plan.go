@@ -83,6 +83,9 @@ type Change struct {
 	// the machine can no longer be reached. undo holds how, once it is made.
 	rollback int
 	undo     []agent.Request
+	// unprotected tells that nothing can be undone for an action that asks for
+	// it.
+	unprotected bool
 	// at is where the object is declared, or last was when it no longer is;
 	// before is where the object to replace is.
 	at, before place

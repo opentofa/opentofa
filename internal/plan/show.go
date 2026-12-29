@@ -67,7 +67,10 @@ func (c *Change) show(text *strings.Builder) {
 	if c.Drifted {
 		c.showDrift(text)
 	}
-	if c.rollback > 0 && (c.triggers() || c.Action == Run) {
+	switch {
+	case c.unprotected && c.Action == Run:
+		text.WriteString("  not undone if it cuts the access to the machine: no change to undo\n")
+	case c.rollback > 0 && (c.triggers() || c.Action == Run):
 		fmt.Fprintf(text, "  undone if the machine cannot be reached again within %d seconds\n", c.rollback)
 	}
 	switch c.Action {

@@ -6,6 +6,7 @@ package plan
 import (
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 
 	"github.com/opentofa/opentofa/internal/agent"
 	"github.com/opentofa/opentofa/internal/resource"
+	"github.com/opentofa/opentofa/internal/state"
 )
 
 // checkRollback checks that a change that asks for it can be undone.
@@ -63,19 +65,47 @@ func (c *Change) undoOf(found *resource.Object) []agent.Request {
 	return requests
 }
 
-// undoOfAction returns the requests that undo the changes that triggered an
-// action, the last one first, then does it again.
+// keepUndo records what undoes a change, for an action that it triggers and
+// that has a rollback: the action may only be done by a later apply.
+func (p *Plan) keepUndo(change, action *Change) (added bool) {
+	if action.rollback == 0 || len(change.undo) == 0 {
+		return false
+	}
+	undo := state.Undo{Machine: change.at.host.Endpoint(), Requests: change.undo}
+	if slices.ContainsFunc(p.state.Undo[action.Address], func(other state.Undo) bool { return reflect.DeepEqual(other, undo) }) {
+		return false
+	}
+	if p.state.Undo == nil {
+		p.state.Undo = map[string][]state.Undo{}
+	}
+	p.state.Undo[action.Address] = append(p.state.Undo[action.Address], undo)
+	return true
+}
+
+// undoOfAction returns the requests that undo the changes made since an action
+// was last done, the last one first, then do it again.
 func (p *Plan) undoOfAction(change *Change) []agent.Request {
+	p.mutex.Lock()
+	defer p.mutex.Unlock()
 	var requests []agent.Request
-	for _, other := range slices.Backward(p.Changes) {
-		if slices.Contains(change.operation.Triggers, other.Address) && other.at.host.Endpoint() == change.at.host.Endpoint() {
-			requests = append(requests, other.undo...)
+	for _, undo := range slices.Backward(p.state.Undo[change.Address]) {
+		if undo.Machine == change.at.host.Endpoint() {
+			requests = append(requests, undo.Requests...)
 		}
 	}
 	if len(requests) == 0 {
 		return nil
 	}
 	return append(requests, agent.Request{Operation: agent.Run, Type: change.at.typeName, Object: change.Desired})
+}
+
+// undoable tells whether the plan has something to undo for an action.
+func (p *Plan) undoable(action *Change) bool {
+	endpoint := action.at.host.Endpoint()
+	return slices.ContainsFunc(p.state.Undo[action.Address], func(undo state.Undo) bool { return undo.Machine == endpoint }) ||
+		slices.ContainsFunc(p.Changes, func(change *Change) bool {
+			return slices.Contains(action.causes, change.Address) && resource.Restorable(change.at.typeName) && change.at.host.Endpoint() == endpoint
+		})
 }
 
 // protect makes a change that may cut the access to the machine. The machine

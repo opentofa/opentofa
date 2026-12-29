@@ -81,12 +81,15 @@ func (p *Plan) addActions(actions []target) error {
 		if change.pending || len(change.causes) > 0 {
 			change.Action = Run
 		}
+		change.unprotected = change.rollback > 0 && !p.undoable(change)
 		p.Changes = append(p.Changes, change)
 	}
 	// What an action that is no longer declared had to do is dropped.
-	maps.DeleteFunc(p.state.Pending, func(address string, _ bool) bool {
-		return !slices.ContainsFunc(actions, func(t target) bool { return t.action.Address() == address })
-	})
+	declared := func(address string) bool {
+		return slices.ContainsFunc(actions, func(t target) bool { return t.action.Address() == address })
+	}
+	maps.DeleteFunc(p.state.Pending, func(address string, _ bool) bool { return !declared(address) })
+	maps.DeleteFunc(p.state.Undo, func(address string, _ []state.Undo) bool { return !declared(address) })
 	return nil
 }
 
@@ -113,12 +116,12 @@ func RunAction(address string) func(*config.Config, *state.Store, Connect) (*Pla
 			return nil, append(diags, failure("Cannot read the state", err, nil))
 		}
 		plan := &Plan{state: recorded, store: store, machines: newMachines(connect)}
-		pending := maps.Clone(recorded.Pending)
+		pending, undo := maps.Clone(recorded.Pending), maps.Clone(recorded.Undo)
 		if err := plan.addActions(actions[i : i+1]); err != nil {
 			_ = plan.Close()
 			return nil, append(diags, failure("Unreachable host", err, actions[i].declared.Range.Ptr()))
 		}
-		recorded.Pending = pending
+		recorded.Pending, recorded.Undo = pending, undo
 		plan.Changes[0].Action = Run
 		return plan, diags
 	}
@@ -136,7 +139,11 @@ func (p *Plan) setPending(change *Change) (added bool) {
 		return false
 	}
 	for _, other := range p.Changes {
-		if other.operation == nil || !slices.Contains(other.operation.Triggers, change.Address) || p.state.Pending[other.Address] {
+		if other.operation == nil || !slices.Contains(other.operation.Triggers, change.Address) {
+			continue
+		}
+		added = p.keepUndo(change, other) || added
+		if p.state.Pending[other.Address] {
 			continue
 		}
 		if p.state.Pending == nil {
@@ -159,8 +166,9 @@ func (p *Plan) operate(change *Change, done func(*Change)) error {
 	}
 	p.mutex.Lock()
 	defer p.mutex.Unlock()
-	if p.state.Pending[change.Address] {
+	if p.state.Pending[change.Address] || p.state.Undo[change.Address] != nil {
 		delete(p.state.Pending, change.Address)
+		delete(p.state.Undo, change.Address)
 		if err := p.store.Write(p.state); err != nil {
 			return err
 		}
