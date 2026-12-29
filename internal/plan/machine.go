@@ -202,9 +202,10 @@ func (p place) remove(key string, options map[string]string) error {
 	return err
 }
 
-// prune removes what nothing needs any more, and returns what is left.
-func (p place) prune(names []string) (left map[string]string, err error) {
-	result, err := p.do(agent.Request{Operation: agent.Prune, Brought: names})
+// prune removes what nothing needs any more, as the options of what brought it
+// tell, and returns what is left.
+func (p place) prune(names []string, options map[string]string) (left map[string]string, err error) {
+	result, err := p.do(agent.Request{Operation: agent.Prune, Brought: names, Options: options})
 	if result == nil {
 		return nil, err
 	}

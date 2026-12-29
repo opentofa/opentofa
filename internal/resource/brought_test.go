@@ -82,13 +82,13 @@ esac; exit 0`,
 					t.Errorf("got %v (%v)", all, err)
 				}
 			}
-			if left, err := (Package{}).Prune("/", brought); err != nil || len(left) != 3 {
+			if left, err := (Package{}).Prune("/", brought, nil); err != nil || len(left) != 3 {
 				t.Errorf("got %v (%v), want all to stay while tool needs them", left, err)
 			}
 			if err := (Package{}).Delete("/", "tool"); err != nil {
 				t.Fatal(err)
 			}
-			left, err := Package{}.Prune("/", brought)
+			left, err := Package{}.Prune("/", brought, nil)
 			if err != nil || !maps.Equal(left, map[string]string{"used": "1"}) {
 				t.Errorf("got %v (%v), want only used", left, err)
 			}

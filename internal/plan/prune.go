@@ -28,6 +28,20 @@ func (p *Plan) broughtBy(change *Change) map[string]string {
 	return nil
 }
 
+// deletion returns the options to delete the recorded object with. A package that
+// another one replaces on its machine is not purged: the new one may use its files.
+func (c *Change) deletion() map[string]string {
+	if c.Action != Delete && resource.Purges(c.before.typeName, c.Recorded.Options) && c.before.host.Endpoint() == c.at.host.Endpoint() {
+		return nil
+	}
+	return c.Recorded.Options
+}
+
+// purges tells whether the change purges a package.
+func (c *Change) purges() bool {
+	return (c.Action == Delete || c.Previous != nil) && c.Recorded != nil && resource.Purges(c.last().typeName, c.deletion())
+}
+
 // prune removes what came with a removed object and that nothing needs any
 // more. Another resource of the machine takes charge of the rest, so that it
 // is removed one day.
@@ -40,7 +54,7 @@ func (p *Plan) prune(change *Change, brought map[string]string) error {
 	if len(names) == 0 {
 		return nil
 	}
-	left, err := from.prune(names)
+	left, err := from.prune(names, change.deletion())
 	if err != nil && left == nil {
 		left = brought
 	}

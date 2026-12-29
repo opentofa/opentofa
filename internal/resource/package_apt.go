@@ -91,8 +91,12 @@ func (a apt) install(root, name, version string) error {
 	return a.run(root, []string{name}, "Inst", append(arguments, wanted)...)
 }
 
-func (a apt) remove(root string, names ...string) error {
-	return a.run(root, names, "Remv", append([]string{"remove"}, names...)...)
+func (a apt) remove(root string, purge bool, names ...string) error {
+	verb, step := "remove", "Remv"
+	if purge {
+		verb, step = "purge", "Purg"
+	}
+	return a.run(root, names, step, append([]string{verb}, names...)...)
 }
 
 func (apt) unneeded(root string) ([]string, error) {
@@ -138,7 +142,8 @@ func (apt) run(root string, names []string, step string, arguments ...string) er
 		if fields[0] == step {
 			delete(missing, other)
 		}
-		if fields[0] == "Remv" && !asked[other] {
+		// With a purge, all that is removed is purged.
+		if (fields[0] == "Remv" || fields[0] == "Purg") && !asked[other] {
 			removed = append(removed, fields[1])
 		}
 	}

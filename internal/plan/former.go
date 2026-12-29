@@ -95,6 +95,8 @@ func (p *Plan) separateFormer(configuration *config.Config) (map[string]*Change,
 		default:
 			former.Host, former.kind, former.dependsOn = change.Recorded.Host, change.kind, change.Recorded.DependsOn
 			former.Recorded, former.at = formerResource(change.Recorded), change.before
+			// By then, the new package is there and may use the same files.
+			former.Recorded.Options = change.deletion()
 			if err := former.take(change); err != nil {
 				diags = append(diags, failure("Cannot create the new object first", err, configuration.Resources[change.Address].Range.Ptr()))
 			}

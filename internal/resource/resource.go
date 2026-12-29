@@ -129,9 +129,9 @@ type Bringer interface {
 	ReadWith(root, key string, brought []string) (*Object, error)
 	// Installed returns the versions of all the objects of a machine.
 	Installed(root string) (map[string]string, error)
-	// Prune removes, from a list, what nothing needs any more. It returns what
-	// is still there.
-	Prune(root string, brought []string) (map[string]string, error)
+	// Prune removes, from a list, what nothing needs any more, as the options of
+	// the object that brought it tell. It returns what is still there.
+	Prune(root string, brought []string, options map[string]string) (map[string]string, error)
 }
 
 // declared returns an object with the arguments that are set.

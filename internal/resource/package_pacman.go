@@ -84,8 +84,13 @@ func outdated(err error) error {
 }
 
 // remove fails when another package needs one of these.
-func (pacman) remove(root string, names ...string) error {
-	_, err := output(root, "pacman", append([]string{"--remove", "--noconfirm", "--noprogressbar"}, names...)...)
+func (pacman) remove(root string, purge bool, names ...string) error {
+	options := []string{"--remove", "--noconfirm", "--noprogressbar"}
+	if purge {
+		// Without it, the configuration files that were changed are kept as .pacsave.
+		options = append(options, "--nosave")
+	}
+	_, err := output(root, "pacman", append(options, names...)...)
 	return err
 }
 

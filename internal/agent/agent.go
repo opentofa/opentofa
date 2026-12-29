@@ -47,7 +47,8 @@ type Request struct {
 	Key string `json:"key,omitempty"`
 	// Object is the object to write.
 	Object *resource.Object `json:"object,omitempty"`
-	// Options are those of the object to delete.
+	// Options are those of the object to delete, or of the one that brought what to
+	// prune.
 	Options map[string]string `json:"options,omitempty"`
 	// Brought holds the names of what came with the object to read, or of what
 	// to prune.
@@ -130,7 +131,7 @@ func Execute(root string, request Request) (*resource.Object, error) {
 		if !brings {
 			return nil, fmt.Errorf("nothing comes with a %s", request.Type)
 		}
-		left, err := bringer.Prune(root, request.Brought)
+		left, err := bringer.Prune(root, request.Brought, request.Options)
 		return &resource.Object{Brought: left}, err
 	}
 	return nil, fmt.Errorf("unknown operation %q", request.Operation)

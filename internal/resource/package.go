@@ -30,6 +30,10 @@ var (
 	validVersion = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.+:~^_-]*$`)
 )
 
+// purgeOnDelete is the option of a package to leave nothing of its configuration
+// once it is not declared.
+const purgeOnDelete = "purge_on_delete"
+
 // Key returns the attribute that identifies a package.
 func (Package) Key() string { return "name" }
 
@@ -48,13 +52,25 @@ func (Package) Arguments() map[string]Argument {
 			}
 			return ""
 		}},
+		purgeOnDelete: {Option: true, Check: checkBoolean},
 	}
 }
 
 // Object returns the package that the arguments describe. Any version
 // satisfies a package without version.
 func (Package) Object(arguments map[string]string) *Object {
-	return declared(arguments)
+	object := declared(arguments)
+	delete(object.Attributes, purgeOnDelete)
+	if arguments[purgeOnDelete] == "true" {
+		object.Options = map[string]string{purgeOnDelete: "true"}
+	}
+	return object
+}
+
+// Purges tells whether the options of an object ask to also delete what its
+// deletion would leave.
+func Purges(typeName string, options map[string]string) bool {
+	return typeName == "package" && options[purgeOnDelete] == "true"
 }
 
 // packageManager installs the packages of a family of distributions.
@@ -71,8 +87,9 @@ type packageManager interface {
 	files(root string, names ...string) ([]string, error)
 	// install installs a package, in a version when it is not empty.
 	install(root, name, version string) error
-	// remove removes packages, and no other one.
-	remove(root string, names ...string) error
+	// remove removes packages, and no other one. A purge leaves nothing of their
+	// configuration.
+	remove(root string, purge bool, names ...string) error
 	// unneeded returns the packages that were installed for others that no
 	// longer need them.
 	unneeded(root string) ([]string, error)
@@ -168,8 +185,9 @@ func (Package) Installed(root string) (map[string]string, error) {
 }
 
 // Prune removes the packages of a list that were installed for others, once
-// nothing needs them, and returns those that are still installed.
-func (Package) Prune(root string, brought []string) (map[string]string, error) {
+// nothing needs them, and returns those that are still installed. The options are
+// those of the package that they came with.
+func (Package) Prune(root string, brought []string, options map[string]string) (map[string]string, error) {
 	manager, err := managerOf(root)
 	if err != nil {
 		return nil, err
@@ -189,7 +207,7 @@ func (Package) Prune(root string, brought []string) (map[string]string, error) {
 			return left, nil
 		}
 		// Some may only be needed by those.
-		if err := manager.remove(root, removed...); err != nil {
+		if err := manager.remove(root, Purges("package", options), removed...); err != nil {
 			return left, err
 		}
 	}
@@ -264,14 +282,20 @@ func (Package) Write(root string, object *Object) error {
 // machine may need it.
 func (Package) Removable(adopted bool) bool { return !adopted }
 
+// CanDelete is always true: the options only tell how to remove a package.
+func (Package) CanDelete(map[string]string) bool { return true }
+
 // Delete removes a package. Its configuration files may stay: the package
 // manager decides.
-func (Package) Delete(root, name string) error {
+func (p Package) Delete(root, name string) error { return p.DeleteWith(root, name, nil) }
+
+// DeleteWith removes a package, or purges it.
+func (Package) DeleteWith(root, name string, options map[string]string) error {
 	manager, err := managerOf(root)
 	if err != nil {
 		return err
 	}
-	return manager.remove(root, name)
+	return manager.remove(root, Purges("package", options), name)
 }
 
 func wouldRemove(names []string) error {

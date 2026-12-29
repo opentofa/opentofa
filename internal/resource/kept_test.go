@@ -29,7 +29,7 @@ var examples = []struct {
 	{"hostname", map[string][2]string{"name": {"a", "b"}}},
 	{"mount", map[string][2]string{"path": {"/a", "/b"}, "source": {"a", "b"}, "type": {"a", "b"}, "options": {"a", "b"}}},
 	{"nftables", map[string][2]string{"table": {"ip a", "ip b"}, "rules": {"a", "b"}}},
-	{"package", map[string][2]string{"name": {"a", "b"}, "version": {"1", "2"}}},
+	{"package", map[string][2]string{"name": {"a", "b"}, "version": {"1", "2"}, purgeOnDelete: {"true", "false"}}},
 	{"package_repository", map[string][2]string{"name": {"a", "b"}, "url": {"http://a", "http://b"}, "key": {"a", "b"}, "suites": {"a", "b"}, "components": {"a", "b"}}},
 	{"service", map[string][2]string{"name": {"a", "b"}, "running": {"true", "false"}, "enabled": {"true", "false"}, stopOnDelete: {"true", "false"}}},
 	{"symlink", map[string][2]string{"path": {"/a", "/b"}, "target": {"a", "b"}}},

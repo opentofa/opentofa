@@ -60,6 +60,7 @@ func (p *Plan) Apply(done func(*Change)) error {
 				// Its object is the one that the new object was compared with.
 				touched[i] = touched[i] || expected[before]
 			}
+			p.Changes[i].afterPurge = p.Changes[i].afterPurge || p.Changes[before].purges() && p.Changes[i].sharesMachine(p.Changes[before])
 		}
 		if stopped[i] {
 			return
@@ -314,10 +315,13 @@ func (c *Change) remove(from place, object *resource.Object, expected bool) erro
 	if err != nil {
 		return err
 	}
+	if current == nil && c.afterPurge {
+		return nil
+	}
 	if !expected && !from.matches.Erase(current).Equal(from.matches.Erase(object)) {
 		return changed(key)
 	}
-	return from.remove(key, c.Recorded.Options)
+	return from.remove(key, c.deletion())
 }
 
 func changed(key string) error {

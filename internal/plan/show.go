@@ -101,9 +101,12 @@ func (c *Change) show(text *strings.Builder) {
 		} else if c.Previous != nil {
 			fmt.Fprintf(text, "  %s on %s will be deleted\n", printable(c.Previous.Attributes[c.kind.Key()]), c.Recorded.Host)
 			showBrought(text, c.Previous)
+			c.showNotPurged(text)
+			c.showPurge(text)
 		}
 		if c.formerChange != nil {
 			fmt.Fprintf(text, "  %s\n", c.showFirst())
+			c.showNotPurged(text)
 		}
 		if c.rules.Spared {
 			fmt.Fprintf(text, "  %s on %s is left as it is, as destroy = false tells\n", printable(c.Recorded.Attributes[c.kind.Key()]), c.Recorded.Host)
@@ -121,8 +124,12 @@ func (c *Change) show(text *strings.Builder) {
 		if c.at.typeName == "service" {
 			done = "stopped and disabled"
 		}
+		if c.purges() {
+			done = "purged"
+		}
 		fmt.Fprintf(text, "  %s will be %s\n", printable(c.Actual.Attributes[c.kind.Key()]), done)
 		showBrought(text, c.Actual)
+		c.showPurge(text)
 	case Run:
 		if len(c.causes) > 0 {
 			fmt.Fprintf(text, "  after the change of %s\n", strings.Join(c.causes, ", "))
@@ -159,6 +166,9 @@ func (c *Change) show(text *strings.Builder) {
 			text.WriteString("  already as declared: only the state changes\n")
 		}
 	case Forget:
+		if c.absent && resource.Purges(c.at.typeName, c.Recorded.Options) {
+			text.WriteString("  no longer installed: nothing is purged, and its configuration files may still be there\n")
+		}
 		c.showForgotten(text)
 	}
 	text.WriteString("\n")
@@ -226,6 +236,20 @@ func showBrought(text *strings.Builder, object *resource.Object) {
 	if len(object.Brought) > 0 {
 		fmt.Fprintf(text, "  with what came with it, unless something else needs it: %s\n",
 			printable(strings.Join(slices.Sorted(maps.Keys(object.Brought)), ", ")))
+	}
+}
+
+// showNotPurged tells that a package is not purged, although its options ask for it.
+func (c *Change) showNotPurged(text *strings.Builder) {
+	if c.kind != nil && c.Recorded != nil && resource.Purges(c.before.typeName, c.Recorded.Options) && !resource.Purges(c.before.typeName, c.deletion()) {
+		text.WriteString("  not purged, as another package replaces it: its configuration files may stay\n")
+	}
+}
+
+// showPurge tells what a purge deletes for good.
+func (c *Change) showPurge(text *strings.Builder) {
+	if c.purges() {
+		text.WriteString("  purge: the configuration files are deleted for good, and the data too if the package does so\n")
 	}
 }
 

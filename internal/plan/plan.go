@@ -89,6 +89,11 @@ type Change struct {
 	// matched holds the names of the arguments whose text only differs in what is
 	// ignored: it stays as it was found.
 	matched []string
+	// absent tells that the object to delete is already gone.
+	absent bool
+	// afterPurge tells that a package of the machine was purged before this change,
+	// maybe with the object to delete.
+	afterPurge bool
 	// brought is what came with the recorded object.
 	brought map[string]string
 	// foreign tells that the object was there before tofa managed it.
@@ -583,6 +588,7 @@ func (p *Plan) compareRemoved(configuration *config.Config, change *Change, clai
 	}
 	change.brought = change.Recorded.Brought
 	if change.Actual, err = change.at.read(key, change.brought); err != nil || change.Actual == nil {
+		change.absent = err == nil
 		return err
 	}
 	change.Action = Delete
