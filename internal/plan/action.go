@@ -100,6 +100,20 @@ func (p *Plan) addActions(actions []target) error {
 	return nil
 }
 
+// advanceActions puts each action that something depends on before it. What the
+// action itself waits for is already there: the configuration has this order.
+func (p *Plan) advanceActions() {
+	for i, action := range p.Changes {
+		if action.operation == nil {
+			continue
+		}
+		first := slices.IndexFunc(p.Changes[:i], func(change *Change) bool { return slices.Contains(change.dependsOn, action.Address) })
+		if first >= 0 {
+			p.Changes = slices.Insert(slices.Delete(p.Changes, i, i+1), first, action)
+		}
+	}
+}
+
 // RunAction returns the planner of one action, done whatever has changed.
 func RunAction(address string) func(*config.Config, *state.Store, Connect) (*Plan, hcl.Diagnostics) {
 	return func(configuration *config.Config, store *state.Store, connect Connect) (*Plan, hcl.Diagnostics) {

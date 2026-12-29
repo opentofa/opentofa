@@ -235,6 +235,7 @@ func New(configuration *config.Config, store *state.Store, connect Connect) (_ *
 		diags = append(diags, failure("Cannot plan the actions", err, nil))
 		return nil, diags
 	}
+	plan.advanceActions()
 	for _, change := range plan.unexplained() {
 		diags = append(diags, failure("Cannot read "+change.Address, change.unanswered, configuration.Resources[change.Address].Range.Ptr()))
 	}
@@ -401,7 +402,7 @@ func (p *Plan) unexplained() []*Change {
 			list = append(list, change)
 		}
 		switch change.Action {
-		case Create, Update, Replace, Delete:
+		case Create, Update, Replace, Delete, Run:
 			changing[i] = changing[i] || change.unanswered == nil
 		}
 	}

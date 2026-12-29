@@ -73,7 +73,7 @@ func TestDataSourceErrors(t *testing.T) {
 		"without a name":    {`output "a" { value = data.test_thing }`, "data.TYPE.NAME"},
 		"type named data":   {`resource "data" "a" {}`, "cannot be a resource type"},
 		"after a machine":   {declared + file + "data \"test_thing\" \"a\" {\n  name = \"a\"\n  depends_on = [file.f]\n}", "cannot wait for file.f, which is on a machine"},
-		"depends_on data":   {declared + "data \"test_thing\" \"a\" { name = \"a\" }\nresource \"test_thing\" \"b\" {\n  name = \"b\"\n  depends_on = [data.test_thing.a]\n}", "list of references to resources or modules"},
+		"depends_on data":   {declared + "data \"test_thing\" \"a\" { name = \"a\" }\nresource \"test_thing\" \"b\" {\n  name = \"b\"\n  depends_on = [data.test_thing.a]\n}", "list of references to resources, modules or actions"},
 		"depends on itself": {declared + `data "test_thing" "a" { name = data.test_thing.a.id }`, "Dependency cycle"},
 	} {
 		t.Run(name, func(t *testing.T) {

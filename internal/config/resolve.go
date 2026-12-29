@@ -119,6 +119,15 @@ func (r *resolver) order() ([]string, hcl.Diagnostics) {
 		}
 		for _, inside := range []bool{false, true} {
 			for _, reference := range references[inside] {
+				if reference.RootName() == actionRoot && !isLink(current.links, reference) {
+					diags = append(diags, &hcl.Diagnostic{
+						Severity: hcl.DiagError,
+						Summary:  "Invalid reference",
+						Detail:   "An action has no value: only depends_on names it.",
+						Subject:  reference.SourceRange().Ptr(),
+					})
+					continue
+				}
 				if name := reference.RootName(); name == "each" || name == "count" {
 					if !inside || !current.repetition.provides(name) {
 						diags = append(diags, &hcl.Diagnostic{
@@ -242,6 +251,9 @@ func (r *resolver) addNodes() hcl.Diagnostics {
 		diags = append(diags, r.addBlock(address, &actions[address].Resource, func(resource Resource, after []string) *Resource {
 			added := &Action{Resource: resource, Triggers: after}
 			r.Actions[added.Address()] = added
+			// What comes after it also comes after what it waits for.
+			r.instances[address] = append(r.instances[address], added.Address())
+			r.members[added.Address()] = union([]string{added.Address()}, added.Dependencies)
 			return &added.Resource
 		})...)
 	}
@@ -259,7 +271,7 @@ func (r *resolver) addBlock(address string, block *Resource, add func(resource R
 	if !ok || !r.isHost(host) {
 		return hcl.Diagnostics{invalidHost(block.Host)}
 	}
-	after, diags := linksOf(block.DependsOn)
+	after, diags := linksOf(block.DependsOn, !strings.HasPrefix(address, actionRoot+"."))
 	if diags.HasErrors() {
 		return diags
 	}
@@ -361,8 +373,8 @@ func (r *resolver) linked(known scope, l link) ([]string, hcl.Diagnostics) {
 	return r.resources([]string{r.prefix + block + suffix}), nil
 }
 
-// resources returns the resources of instances: themselves, or those of a
-// module.
+// resources returns the resources of instances: themselves, those of a module,
+// or an action with those it waits for.
 func (r *resolver) resources(instances []string) []string {
 	var list []string
 	for _, address := range instances {
@@ -610,19 +622,28 @@ func (r *Resource) checkRollback() hcl.Diagnostics {
 	}}
 }
 
-// linksOf returns the resources and the modules that a list names.
-func linksOf(list hcl.Expression) (after []link, diags hcl.Diagnostics) {
+func isLink(links []link, reference hcl.Traversal) bool {
+	return slices.ContainsFunc(links, func(l link) bool { return l.block.SourceRange() == reference.SourceRange() })
+}
+
+// linksOf returns the resources, the modules and, where they can be, the
+// actions that a list names.
+func linksOf(list hcl.Expression, actions bool) (after []link, diags hcl.Diagnostics) {
 	if list == nil {
 		return nil, nil
+	}
+	detail := "This is a list of references to resources or modules, such as file.motd or module.web."
+	if actions {
+		detail = "This is a list of references to resources, modules or actions, such as file.motd, module.web or action.command.reload."
 	}
 	items, diags := hcl.ExprList(list)
 	for _, item := range items {
 		l, ok := linkOf(item)
-		if root := l.block.RootName(); !ok || reserved[root] && root != "module" {
+		if root := l.block.RootName(); !ok || reserved[root] && root != "module" && (root != actionRoot || !actions) {
 			diags = append(diags, &hcl.Diagnostic{
 				Severity: hcl.DiagError,
 				Summary:  "Invalid dependency",
-				Detail:   "This is a list of references to resources or modules, such as file.motd or module.web.",
+				Detail:   detail,
 				Subject:  item.Range().Ptr(),
 			})
 			continue
@@ -704,12 +725,12 @@ func target(reference hcl.Traversal) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	if reference.RootName() == dataRoot {
+	if root := reference.RootName(); root == dataRoot || root == actionRoot {
 		if len(reference) < 3 {
 			return "", false
 		}
-		source, ok := reference[2].(hcl.TraverseAttr)
-		return dataRoot + "." + name.Name + "." + source.Name, ok
+		last, ok := reference[2].(hcl.TraverseAttr)
+		return root + "." + name.Name + "." + last.Name, ok
 	}
 	return reference.RootName() + "." + name.Name, true
 }

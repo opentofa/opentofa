@@ -20,18 +20,19 @@ type link struct {
 	rng hcl.Range
 }
 
-// linkOf reads an expression such as file.motd or file.motd["key"].
+// linkOf reads an expression such as file.motd, file.motd["key"] or
+// action.command.reload.
 func linkOf(expr hcl.Expression) (link, bool) {
 	l := link{rng: expr.Range()}
 	switch expr := expr.(type) {
 	case *hclsyntax.ScopeTraversalExpr:
 		l.block = expr.Traversal
-		if len(expr.Traversal) == 3 {
-			index, ok := expr.Traversal[2].(hcl.TraverseIndex)
+		if n := len(expr.Traversal) - 1; n == lengthOf(expr.Traversal) {
+			index, ok := expr.Traversal[n].(hcl.TraverseIndex)
 			if !ok {
 				return l, false
 			}
-			l.block, l.key = expr.Traversal[:2], hcl.StaticExpr(index.Key, index.SrcRange)
+			l.block, l.key = expr.Traversal[:n], hcl.StaticExpr(index.Key, index.SrcRange)
 		}
 	case *hclsyntax.IndexExpr:
 		collection, ok := expr.Collection.(*hclsyntax.ScopeTraversalExpr)
@@ -43,7 +44,16 @@ func linkOf(expr hcl.Expression) (link, bool) {
 		return l, false
 	}
 	_, ok := target(l.block)
-	return l, ok && len(l.block) == 2
+	return l, ok && len(l.block) == lengthOf(l.block)
+}
+
+// lengthOf returns the number of parts of the name of the block that a
+// reference starts with.
+func lengthOf(reference hcl.Traversal) int {
+	if reference.RootName() == actionRoot {
+		return 3
+	}
+	return 2
 }
 
 // used is what an expression uses of a block.

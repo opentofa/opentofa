@@ -102,7 +102,7 @@ type Action struct {
 }
 
 // Address is the name of the action.
-func (a *Action) Address() string { return a.Module + "action." + a.Type + "." + a.Name }
+func (a *Action) Address() string { return a.Module + actionRoot + "." + a.Type + "." + a.Name }
 
 var rootSchema = &hcl.BodySchema{
 	Blocks: []hcl.BlockHeaderSchema{
@@ -149,9 +149,13 @@ var actionSchema = &hcl.BodySchema{
 	},
 }
 
+// actionRoot is the type of the blocks of the actions, and the start of the
+// references to them: action.TYPE.NAME.
+const actionRoot = "action"
+
 // reserved are the first names of the references that are not resources: no
 // resource type can have them.
-var reserved = map[string]bool{"var": true, "local": true, "host": true, "action": true, "module": true, "each": true, "count": true, "remote_state": true, dataRoot: true}
+var reserved = map[string]bool{"var": true, "local": true, "host": true, actionRoot: true, "module": true, "each": true, "count": true, "remote_state": true, dataRoot: true}
 
 // decode adds the blocks of a file to the configuration, whose providers are
 // known.

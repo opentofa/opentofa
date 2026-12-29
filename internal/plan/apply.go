@@ -69,7 +69,7 @@ func (p *Plan) Apply(done func(*Change)) error {
 			stopped[i] = true
 		}
 		switch change.Action {
-		case Create, Update, Replace, Delete:
+		case Create, Update, Replace, Delete, Run:
 			touched[i] = true
 		}
 	})

@@ -99,7 +99,7 @@ type caller struct {
 
 // addModule adds the node of the call of a module.
 func (r *resolver) addModule(block *Module) hcl.Diagnostics {
-	after, diags := linksOf(block.DependsOn)
+	after, diags := linksOf(block.DependsOn, true)
 	if diags.HasErrors() {
 		return diags
 	}

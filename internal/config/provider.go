@@ -259,7 +259,7 @@ func (r *resolver) addProviders() hcl.Diagnostics {
 
 // addExternal adds the node of a resource, or of a data source, of a provider.
 func (r *resolver) addExternal(address string, block *Resource) hcl.Diagnostics {
-	after, diags := linksOf(block.DependsOn)
+	after, diags := linksOf(block.DependsOn, true)
 	if diags.HasErrors() {
 		return diags
 	}
