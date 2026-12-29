@@ -26,6 +26,7 @@ const usage = `Usage: tofa [options]
 Commands, on the configuration of the working directory:
   validate   check the configuration, or the one of the PATH that is given
   test       run the tests of the configuration, without any machine
+  docs       show the documentation of a module, in Markdown
   plan       show the changes to make, without making them
   apply      show the changes, ask for a confirmation and make them
   destroy    remove all that is managed, once confirmed
@@ -74,6 +75,8 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return validate(flags.Args()[1:], stdout, stderr)
 	case !*showVersion && flags.Arg(0) == "test":
 		return test(flags.Args()[1:], stdout, stderr)
+	case !*showVersion && flags.Arg(0) == "docs":
+		return showDocs(flags.Args()[1:], stdout, stderr)
 	case !*showVersion && flags.Arg(0) == "plan":
 		return showPlan(flags.Args()[1:], stdout, stderr)
 	case !*showVersion && flags.Arg(0) == "apply":
