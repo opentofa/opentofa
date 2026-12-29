@@ -23,7 +23,7 @@ func TestRollback(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, "main.hcl"), []byte(text), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		_, diags := Load(dir, nil)
+		_, diags := Load(dir, nil, nil)
 		if want != "" {
 			wantError(t, diags, want, 0)
 		} else if diags.HasErrors() {

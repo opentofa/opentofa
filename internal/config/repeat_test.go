@@ -18,7 +18,7 @@ func loadText(t *testing.T, text string) (*Config, error) {
 	if err := os.WriteFile(filepath.Join(dir, "main.hcl"), []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	config, diags := Load(dir, nil)
+	config, diags := Load(dir, nil, nil)
 	if diags.HasErrors() {
 		return config, diags
 	}

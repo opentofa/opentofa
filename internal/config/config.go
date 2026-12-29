@@ -28,6 +28,8 @@ type Config struct {
 	Hosts map[string]*Host
 	// Modules holds the calls of modules by name.
 	Modules map[string]*Module
+	// Providers holds the providers by name.
+	Providers map[string]*Source
 	// Resources holds the resources by address, those of the modules included.
 	Resources map[string]*Resource
 	// Actions holds the actions by address, those of the modules included.
@@ -38,15 +40,17 @@ type Config struct {
 	// depends on.
 	Order []string
 
-	dir    string
-	parser *hclparse.Parser
+	dir      string
+	parser   *hclparse.Parser
+	settings map[string]settings
 }
 
 // Load reads the configuration files of a directory, without its
 // subdirectories. The configuration is never nil: its files give the source
 // of the diagnostics. The inputs give the variables, by name, a value that
-// replaces their default.
-func Load(dir string, inputs map[string]string) (*Config, hcl.Diagnostics) {
+// replaces their default. The engine runs the providers; it may be nil when
+// there is none.
+func Load(dir string, inputs map[string]string, engine Engine) (*Config, hcl.Diagnostics) {
 	config, diags := read(hclparse.NewParser(), dir)
 	if diags.HasErrors() {
 		return config, diags
@@ -65,7 +69,7 @@ func Load(dir string, inputs map[string]string) (*Config, hcl.Diagnostics) {
 	if diags.HasErrors() {
 		return config, diags
 	}
-	diags = append(diags, config.resolve()...)
+	diags = append(diags, config.resolve(engine)...)
 	return config, diags
 }
 
@@ -83,6 +87,8 @@ func read(parser *hclparse.Parser, dir string) (*Config, hcl.Diagnostics) {
 		Resources: map[string]*Resource{},
 		Actions:   map[string]*Action{},
 		Outputs:   map[string]*Output{},
+		Providers: map[string]*Source{},
+		settings:  map[string]settings{},
 	}
 
 	paths, diags := list(dir)
@@ -93,10 +99,20 @@ func read(parser *hclparse.Parser, dir string) (*Config, hcl.Diagnostics) {
 	if diags.HasErrors() {
 		return config, diags
 	}
-	for _, path := range paths {
-		diags = append(diags, config.decode(config.Files[path].Body)...)
+	// The providers tell which types of resources are theirs.
+	contents := make([]*hcl.BodyContent, len(paths))
+	for i, path := range paths {
+		var contentDiags hcl.Diagnostics
+		contents[i], contentDiags = config.Files[path].Body.Content(rootSchema)
+		diags = append(diags, contentDiags...)
+		for _, block := range contents[i].Blocks.OfType("providers") {
+			diags = append(diags, config.decodeProviders(block)...)
+		}
 	}
-	return config, diags
+	for _, content := range contents {
+		diags = append(diags, config.decode(content)...)
+	}
+	return config, append(diags, config.checkSettings()...)
 }
 
 // list returns the paths of the configuration files of a directory, sorted.

@@ -4,6 +4,7 @@
 package cli
 
 import (
+	"context"
 	"io"
 
 	"github.com/opentofa/opentofa/internal/plan"
@@ -21,7 +22,9 @@ func validate(args []string, stdout, stderr io.Writer) int {
 	if flags.NArg() == 1 {
 		from.dir = flags.Arg(0)
 	}
-	configuration, diags := from.load()
+	engine := plan.NewEngine(context.Background())
+	defer engine.Close()
+	configuration, diags := from.load(engine)
 	if !diags.HasErrors() {
 		diags = append(diags, plan.Check(configuration)...)
 	}

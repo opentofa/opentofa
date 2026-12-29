@@ -101,7 +101,7 @@ locals { all = [var.name, var.port, var.site.tls] }
 			if err := os.WriteFile(filepath.Join(dir, "main.hcl"), []byte(text), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			config, diags := Load(dir, tt.inputs)
+			config, diags := Load(dir, tt.inputs, nil)
 			if tt.want != "" {
 				wantError(t, diags, tt.want, 0)
 				return
@@ -126,7 +126,7 @@ func TestInputsFromEnvironment(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "main.hcl"), []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	config, diags := Load(dir, map[string]string{"a": "option"})
+	config, diags := Load(dir, map[string]string{"a": "option"}, nil)
 	if diags.HasErrors() {
 		t.Fatal(diags)
 	}

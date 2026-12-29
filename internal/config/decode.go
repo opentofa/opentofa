@@ -66,6 +66,10 @@ type Resource struct {
 	// Value is an object with the attributes.
 	Value cty.Value
 	Range hcl.Range
+	// Provider is the provider of the resource, nil for a type that tofa has.
+	// Declared is then what is declared, and Value the object it gives.
+	Provider *Source
+	Declared cty.Value
 	// Undetermined tells that count or for_each depends on a variable without
 	// value: the resource stands for instances that are not known.
 	Undetermined bool
@@ -74,6 +78,7 @@ type Resource struct {
 	rollback   hcl.Expression
 	createOnly hcl.Expression
 	repetition repetition
+	body       hcl.Body
 }
 
 // Address is the name of the resource in a reference.
@@ -99,6 +104,8 @@ var rootSchema = &hcl.BodySchema{
 		{Type: "action", LabelNames: []string{"type", "name"}},
 		{Type: "output", LabelNames: []string{"name"}},
 		{Type: "module", LabelNames: []string{"name"}},
+		{Type: "providers"},
+		{Type: "provider", LabelNames: []string{"name"}},
 	},
 }
 
@@ -134,9 +141,10 @@ var actionSchema = &hcl.BodySchema{
 // resource type can have them.
 var reserved = map[string]bool{"var": true, "local": true, "host": true, "action": true, "module": true, "each": true, "count": true}
 
-// decode adds the blocks of a file to the configuration.
-func (c *Config) decode(body hcl.Body) hcl.Diagnostics {
-	content, diags := body.Content(rootSchema)
+// decode adds the blocks of a file to the configuration, whose providers are
+// known.
+func (c *Config) decode(content *hcl.BodyContent) hcl.Diagnostics {
+	var diags hcl.Diagnostics
 	for _, block := range content.Blocks {
 		if labelDiags := checkLabels(block); labelDiags.HasErrors() {
 			diags = append(diags, labelDiags...)
@@ -157,6 +165,8 @@ func (c *Config) decode(body hcl.Body) hcl.Diagnostics {
 			diags = append(diags, c.decodeOutput(block)...)
 		case "module":
 			diags = append(diags, c.decodeModule(block)...)
+		case "provider":
+			diags = append(diags, c.decodeSettings(block)...)
 		}
 	}
 	return diags
@@ -185,7 +195,13 @@ func (c *Config) decodeResource(block *hcl.Block) hcl.Diagnostics {
 			Subject:  &block.LabelRanges[0],
 		}}
 	}
-	resource, diags := decodeBlock(block, resourceSchema, "depends_on")
+	var resource *Resource
+	var diags hcl.Diagnostics
+	if source := c.providerOf(block.Labels[0]); source != nil {
+		resource, diags = decodeExternal(block, source)
+	} else {
+		resource, diags = decodeBlock(block, resourceSchema, "depends_on")
+	}
 	if previous, ok := c.Resources[resource.Address()]; ok {
 		return append(diags, duplicate(resource.Address(), resource.Range, previous.Range))
 	}

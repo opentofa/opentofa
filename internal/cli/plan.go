@@ -4,6 +4,7 @@
 package cli
 
 import (
+	"context"
 	"io"
 
 	"github.com/hashicorp/hcl/v2"
@@ -43,7 +44,9 @@ type planner func(*config.Config, *state.Store, plan.Connect) (*plan.Plan, hcl.D
 // makePlan computes and shows the plan of a configuration. The plan is nil when
 // the exit code is not ExitOK, and must be closed otherwise.
 func makePlan(planned planner, from source, store *state.Store, stdout, stderr io.Writer) (*plan.Plan, int) {
-	configuration, diags := from.load()
+	engine := plan.NewEngine(context.Background())
+	defer engine.Close()
+	configuration, diags := from.load(engine)
 	if diags.HasErrors() {
 		return nil, report(stderr, configuration, diags)
 	}

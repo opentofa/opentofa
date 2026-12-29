@@ -25,7 +25,7 @@ func TestSensitive(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(dir, "main.hcl"), []byte(variables+tt.text), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			config, diags := Load(dir, map[string]string{"password": "hunter2", "port": tt.port})
+			config, diags := Load(dir, map[string]string{"password": "hunter2", "port": tt.port}, nil)
 			if strings.Contains(diags.Error(), "hunter2") {
 				t.Errorf("the value is in the error: %v", diags)
 			}

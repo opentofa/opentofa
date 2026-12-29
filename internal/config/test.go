@@ -177,8 +177,8 @@ func decodeValues(blocks hcl.Blocks) (hcl.Attributes, hcl.Diagnostics) {
 // Run runs the test and returns why it fails, nothing when it passes. The
 // function check gives the errors of a configuration that this package does
 // not know.
-func (t *Test) Run(check func(*Config) hcl.Diagnostics) hcl.Diagnostics {
-	diags := t.run(check)
+func (t *Test) Run(engine Engine, check func(*Config) hcl.Diagnostics) hcl.Diagnostics {
+	diags := t.run(engine, check)
 	if t.expected == "" {
 		return diags
 	}
@@ -201,7 +201,7 @@ func (t *Test) Run(check func(*Config) hcl.Diagnostics) hcl.Diagnostics {
 
 // run calls the configuration as a module, from one that only has the hosts of
 // the test.
-func (t *Test) run(check func(*Config) hcl.Diagnostics) hcl.Diagnostics {
+func (t *Test) run(engine Engine, check func(*Config) hcl.Diagnostics) hcl.Diagnostics {
 	from := &Config{dir: t.dir, parser: t.parser, Files: t.parser.Files(), Hosts: map[string]*Host{}}
 	var diags hcl.Diagnostics
 	for _, block := range t.hosts {
@@ -210,7 +210,7 @@ func (t *Test) run(check func(*Config) hcl.Diagnostics) hcl.Diagnostics {
 	if diags.HasErrors() {
 		return diags
 	}
-	r := newResolver(from, caller{})
+	r := newResolver(from, caller{engine: engine, sources: map[string]*Source{}})
 	r.nodes["run "+t.Name] = node{
 		declared:    t.Range,
 		expressions: expressions(t.variables),
@@ -226,7 +226,7 @@ func (t *Test) call(r *resolver, known scope, check func(*Config) hcl.Diagnostic
 	if diags.HasErrors() {
 		return diags
 	}
-	given := caller{hosts: map[string]string{}, inherited: map[string][]string{}}
+	given := caller{hosts: map[string]string{}, inherited: map[string][]string{}, engine: r.engine, sources: r.sources}
 	block := &Module{Name: t.Name, Attributes: t.variables, Range: t.Range}
 	if diags = append(diags, r.give(block, tested, given, known)...); diags.HasErrors() {
 		return diags

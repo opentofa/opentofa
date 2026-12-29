@@ -74,7 +74,7 @@ func (l *lab) load(resources ...string) *config.Config {
 	l.Helper()
 	text := "host \"me\" { connection = \"local\" }\n" + strings.Join(resources, "")
 	l.check(os.WriteFile(filepath.Join(l.configuration, "main.hcl"), []byte(text), 0o600))
-	configuration, diags := config.Load(l.configuration, nil)
+	configuration, diags := config.Load(l.configuration, nil, nil)
 	if diags.HasErrors() {
 		l.Fatal(diags)
 	}

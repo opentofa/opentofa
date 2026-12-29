@@ -133,6 +133,16 @@ func (p *Plan) Empty() bool {
 // nothing. The plan keeps the connections to the machines until it is closed.
 func New(configuration *config.Config, store *state.Store, connect Connect) (_ *Plan, diags hcl.Diagnostics) {
 	declared, diags := targets(configuration)
+	for _, address := range configuration.Order {
+		if one := configuration.Resources[address]; one.Provider != nil {
+			diags = append(diags, &hcl.Diagnostic{
+				Severity: hcl.DiagError,
+				Summary:  "Resource of a provider",
+				Detail:   address + " can be checked, but not planned: only the types that tofa has are.",
+				Subject:  one.Range.Ptr(),
+			})
+		}
+	}
 	actions, actionDiags := actionTargets(configuration)
 	diags = append(diags, actionDiags...)
 	if diags.HasErrors() {

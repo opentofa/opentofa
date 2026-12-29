@@ -4,6 +4,7 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"io"
 
@@ -28,9 +29,11 @@ func test(args []string, stdout, stderr io.Writer) int {
 	if diags.HasErrors() {
 		return failed(diags)
 	}
+	engine := plan.NewEngine(context.Background())
+	defer engine.Close()
 	failures := 0
 	for _, one := range tests.List {
-		diags := one.Run(plan.Check)
+		diags := one.Run(engine, plan.Check)
 		result := "pass"
 		if diags.HasErrors() {
 			result = "fail"

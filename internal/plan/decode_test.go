@@ -24,7 +24,7 @@ func decodeText(t *testing.T, kind, body string) (*resource.Object, bool, hcl.Di
 	if err := os.WriteFile(filepath.Join(dir, "main.hcl"), []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	configuration, diags := config.Load(dir, nil)
+	configuration, diags := config.Load(dir, nil, nil)
 	if diags.HasErrors() {
 		t.Fatal(diags)
 	}

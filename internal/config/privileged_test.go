@@ -33,7 +33,7 @@ func TestPrivileged(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(dir, "main.hcl"), []byte(text), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			config, diags := Load(dir, nil)
+			config, diags := Load(dir, nil, nil)
 			if tt.wantError != "" {
 				wantError(t, diags, tt.wantError, 0)
 				return

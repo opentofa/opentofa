@@ -41,6 +41,10 @@ func targets(configuration *config.Config) ([]target, hcl.Diagnostics) {
 	claims := map[string]*config.Resource{}
 	for _, address := range configuration.Order {
 		declared := configuration.Resources[address]
+		if declared.Provider != nil {
+			// The provider checked it when it got its value.
+			continue
+		}
 		object, _, objectDiags := decode(declared)
 		diags = append(diags, objectDiags...)
 		if objectDiags.HasErrors() {

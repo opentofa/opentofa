@@ -31,7 +31,7 @@ func runTests(t *testing.T, configuration, tests string) (map[string]string, hcl
 	results := map[string]string{}
 	for _, one := range loaded.List {
 		var texts []string
-		for _, diagnostic := range one.Run(func(*Config) hcl.Diagnostics { return nil }) {
+		for _, diagnostic := range one.Run(nil, func(*Config) hcl.Diagnostics { return nil }) {
 			texts = append(texts, diagnostic.Summary+": "+diagnostic.Detail)
 			if diagnostic.Subject == nil || loaded.Files[diagnostic.Subject.Filename] == nil {
 				t.Errorf("%s: no source for %v", one.Name, diagnostic)

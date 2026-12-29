@@ -28,7 +28,7 @@ func loadTree(t *testing.T, files map[string]string) (*Config, hcl.Diagnostics) 
 			t.Fatal(err)
 		}
 	}
-	return Load(filepath.Join(dir, "main"), nil)
+	return Load(filepath.Join(dir, "main"), nil, nil)
 }
 
 const site = `

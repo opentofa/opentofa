@@ -26,7 +26,9 @@ type source struct {
 	sshConfig string
 }
 
-func (s source) load() (*config.Config, hcl.Diagnostics) { return config.Load(s.dir, s.inputs) }
+func (s source) load(engine config.Engine) (*config.Config, hcl.Diagnostics) {
+	return config.Load(s.dir, s.inputs, engine)
+}
 
 // parse parses the options of a command. The command ends with the code when ok is false.
 func parse(flags *flagSet, args []string, stdout, stderr io.Writer) (code int, ok bool) {

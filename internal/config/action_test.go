@@ -26,7 +26,7 @@ func TestActions(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(dir, "main.hcl"), []byte(base+tt.text), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			config, diags := Load(dir, nil)
+			config, diags := Load(dir, nil, nil)
 			if tt.want != "" {
 				wantError(t, diags, tt.want, 0)
 				return

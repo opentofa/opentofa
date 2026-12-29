@@ -27,6 +27,10 @@ type node struct {
 	expressions []hcl.Expression
 	// links name other declarations without using their value.
 	links []link
+	// references are those of the blocks that are not expressions, and after the
+	// nodes to evaluate before this one without a reference.
+	references []hcl.Traversal
+	after      []string
 	// evaluate computes the value once every reference has one.
 	evaluate func(scope) (cty.Value, hcl.Diagnostics)
 }
@@ -50,7 +54,9 @@ type resolver struct {
 
 // resolve checks the references between the declarations and computes their
 // values, each one after those it refers to.
-func (c *Config) resolve() hcl.Diagnostics { return newResolver(c, caller{}).run() }
+func (c *Config) resolve(engine Engine) hcl.Diagnostics {
+	return newResolver(c, caller{engine: engine, sources: map[string]*Source{}}).run()
+}
 
 func newResolver(c *Config, given caller) *resolver {
 	r := &resolver{
@@ -90,7 +96,7 @@ func (r *resolver) order() ([]string, hcl.Diagnostics) {
 		current := r.nodes[address]
 		// Inside the block, each and count have a meaning; not in the
 		// expressions that define them.
-		references := map[bool][]hcl.Traversal{}
+		references := map[bool][]hcl.Traversal{true: slices.Clone(current.references)}
 		for _, expr := range current.expressions {
 			references[true] = append(references[true], expr.Variables()...)
 		}
@@ -104,6 +110,11 @@ func (r *resolver) order() ([]string, hcl.Diagnostics) {
 			references[false] = append(references[false], expr.Variables()...)
 		}
 		dependencies.Add(address)
+		for _, before := range current.after {
+			if _, ok := r.nodes[before]; ok {
+				dependencies.Add(address, before)
+			}
+		}
 		for _, inside := range []bool{false, true} {
 			for _, reference := range references[inside] {
 				if name := reference.RootName(); name == "each" || name == "count" {
@@ -159,7 +170,10 @@ func (r *resolver) order() ([]string, hcl.Diagnostics) {
 func outputNode(name string) string { return "output " + name }
 
 func (r *resolver) addNodes() hcl.Diagnostics {
-	var diags hcl.Diagnostics
+	diags := r.addProviders()
+	if diags.HasErrors() {
+		return diags
+	}
 	for _, variable := range r.Variables {
 		r.nodes[variable.Address()] = node{declared: variable.Range, evaluate: variable.evaluate}
 	}
@@ -198,6 +212,10 @@ func (r *resolver) addNodes() hcl.Diagnostics {
 	}
 	for _, address := range slices.Sorted(maps.Keys(resources)) {
 		block := resources[address]
+		if block.Provider != nil {
+			diags = append(diags, r.addExternal(address, block)...)
+			continue
+		}
 		diags = append(diags, r.addBlock(address, block, func(resource Resource, _ []string) *Resource {
 			added := &resource
 			r.Resources[added.Address()] = added
@@ -618,8 +636,17 @@ func (s scope) with(local map[string]cty.Value) scope {
 // of evaluates an expression whose references all have a value. The result
 // is unknown when the evaluation fails, so that a mistake is reported once.
 func (s scope) of(expr hcl.Expression) (cty.Value, hcl.Diagnostics) {
+	value, diags := expr.Value(s.context(expr.Variables()))
+	if diags.HasErrors() {
+		return cty.DynamicVal, diags
+	}
+	return value, diags
+}
+
+// context gives their value to references.
+func (s scope) context(references []hcl.Traversal) *hcl.EvalContext {
 	roots := map[string]map[string]cty.Value{}
-	for _, reference := range expr.Variables() {
+	for _, reference := range references {
 		if _, ok := s.local[reference.RootName()]; ok {
 			continue
 		}
@@ -635,11 +662,7 @@ func (s scope) of(expr hcl.Expression) (cty.Value, hcl.Diagnostics) {
 	for root, names := range roots {
 		context.Variables[root] = cty.ObjectVal(names)
 	}
-	value, diags := expr.Value(context)
-	if diags.HasErrors() {
-		return cty.DynamicVal, diags
-	}
-	return value, diags
+	return context
 }
 
 // target returns the address of the declaration a reference names.

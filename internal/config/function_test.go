@@ -46,7 +46,7 @@ func TestFunctions(t *testing.T) {
 				os.WriteFile(filepath.Join(dir, "main.hcl"), []byte("locals { x = "+tt.expr+" }\n"), 0o600)); err != nil {
 				t.Fatal(err)
 			}
-			config, diags := Load(dir, nil)
+			config, diags := Load(dir, nil, nil)
 			if tt.wantError != "" {
 				wantError(t, diags, tt.wantError, 1)
 				return

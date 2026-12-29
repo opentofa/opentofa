@@ -51,7 +51,7 @@ func TestValidation(t *testing.T) {
 		{"password", "hunter2", "The password is too short.", 13},
 		{"unset", "", "The condition is false.", 21},
 	} {
-		_, diags := Load(dir, map[string]string{tt.name: tt.value})
+		_, diags := Load(dir, map[string]string{tt.name: tt.value}, nil)
 		if strings.Contains(diags.Error(), "a b") || strings.Contains(diags.Error(), "hunter2") {
 			t.Errorf("%s: the refused value is in the error: %v", tt.name, diags)
 		}

@@ -89,6 +89,10 @@ type caller struct {
 	after     []string
 	// undetermined tells that the instances of the module are not known yet.
 	undetermined bool
+	// engine runs the providers, and sources holds those of all the modules by
+	// name.
+	engine  Engine
+	sources map[string]*Source
 }
 
 // addModule adds the node of the call of a module.
@@ -103,6 +107,7 @@ func (r *resolver) addModule(block *Module) hcl.Diagnostics {
 		repetition:  block.repetition,
 		expressions: expressions(block.Attributes),
 		links:       after,
+		after:       r.providerNodes(block),
 		evaluate: func(known scope) (cty.Value, hcl.Diagnostics) {
 			return r.repeat(known, block.repetition, func(one instance, known scope) (cty.Value, hcl.Diagnostics) {
 				var diags hcl.Diagnostics
@@ -113,6 +118,8 @@ func (r *resolver) addModule(block *Module) hcl.Diagnostics {
 					inherited:    map[string][]string{},
 					after:        r.after,
 					undetermined: r.undetermined || one.suffix == unknownSuffix,
+					engine:       r.engine,
+					sources:      r.sources,
 				}
 				for _, l := range after {
 					addresses, linkDiags := r.linked(known, l)
@@ -163,6 +170,14 @@ func (r *resolver) call(block *Module, address string, given caller, known scope
 			Summary:  "Host in a module",
 			Detail:   "A module does not choose its hosts: it gets them through variables whose type is host.",
 			Subject:  module.Hosts[name].Range.Ptr(),
+		})
+	}
+	for _, name := range slices.Sorted(maps.Keys(module.settings)) {
+		diags = append(diags, &hcl.Diagnostic{
+			Severity: hcl.DiagError,
+			Summary:  "Provider configured in a module",
+			Detail:   "A module lists the providers it uses; only the configuration that calls it configures them.",
+			Subject:  module.settings[name].rng.Ptr(),
 		})
 	}
 	if diags.HasErrors() {

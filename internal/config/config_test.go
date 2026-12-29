@@ -21,7 +21,7 @@ func load(t *testing.T, files map[string]string) (*Config, hcl.Diagnostics) {
 			t.Fatal(err)
 		}
 	}
-	return Load(dir, nil)
+	return Load(dir, nil, nil)
 }
 
 // wantError checks that the only diagnostic holds the text and, unless line
@@ -74,6 +74,6 @@ func TestLoadWithoutFile(t *testing.T) {
 }
 
 func TestLoadMissingDirectory(t *testing.T) {
-	_, diags := Load(filepath.Join(t.TempDir(), "missing"), nil)
+	_, diags := Load(filepath.Join(t.TempDir(), "missing"), nil, nil)
 	wantError(t, diags, "Cannot read the configuration directory", 0)
 }
