@@ -48,6 +48,8 @@ type changeDescription struct {
 	Drifted bool   `json:"drifted"`
 	// Spared tells that the former object is left as it is instead of being deleted.
 	Spared bool `json:"spared,omitempty"`
+	// Purged tells that a package is deleted with its configuration files.
+	Purged bool `json:"purged,omitempty"`
 	// Unanswered tells that the apply has to look whether it is done.
 	Unanswered bool `json:"unanswered,omitempty"`
 	// TriggeredBy holds the changes that trigger an action, or a replacement.
@@ -112,7 +114,7 @@ func (p *Plan) Describe() ([]byte, error) { return p.describe(p.date()) }
 func (p *Plan) describe(madeAt time.Time) ([]byte, error) {
 	shown := description{Format: describedFormat, Version: version.Version, MadeAt: madeAt, Changes: []changeDescription{}, Unchanged: []changeDescription{}, Outputs: map[string]outputDescription{}}
 	for _, change := range p.Changes {
-		one := changeDescription{Address: change.Address, Host: change.Host, Action: change.Action, Former: change.Former, Drifted: change.Drifted, Spared: change.rules.Spared && (change.Action == Replace || change.Action == Forget), Unanswered: change.unanswered != nil, TriggeredBy: slices.Concat(change.causes, change.removals, change.replacedBy)}
+		one := changeDescription{Address: change.Address, Host: change.Host, Action: change.Action, Former: change.Former, Drifted: change.Drifted, Spared: change.rules.Spared && (change.Action == Replace || change.Action == Forget), Purged: change.purges(), Unanswered: change.unanswered != nil, TriggeredBy: slices.Concat(change.causes, change.removals, change.replacedBy)}
 		var err error
 		if one.Before, one.After, err = change.describe(); err != nil {
 			return nil, err
