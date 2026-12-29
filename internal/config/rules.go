@@ -17,6 +17,8 @@ import (
 type Rules struct {
 	// PreventDestroy tells to refuse a plan that deletes the object.
 	PreventDestroy bool
+	// Spared tells that the object is left as it is instead of being deleted.
+	Spared bool
 }
 
 // BlockRules holds the rules of all the resources that the files declare, those of the

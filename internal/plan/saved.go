@@ -238,6 +238,7 @@ func (c *Change) sum() (string, error) {
 		Values                                           map[string][]byte
 		ObjectCauses                                     []string
 		Machine                                          string `json:",omitempty"`
+		Spared                                           bool   `json:",omitempty"`
 	}{
 		Host: c.Host, Endpoint: c.at.host.Endpoint(), Before: c.before.host.Endpoint(), Former: c.Former, Action: c.Action,
 		Actual: c.rest(c.Actual), Previous: c.before.matches.Erase(c.Previous), Desired: c.rest(c.Desired),
@@ -246,6 +247,7 @@ func (c *Change) sum() (string, error) {
 		Deferred: c.deferred != nil, Placed: c.deferred != nil && c.deferred.placed, Rollback: c.rollback,
 		Unanswered: c.unanswered != nil,
 		Causes:     c.causes, Removals: c.removals, OnDelete: c.onDelete, DependsOn: c.dependsOn,
+		Spared: c.rules.Spared,
 	}
 	if c.operation != nil {
 		covered.Triggers = c.operation.Triggers

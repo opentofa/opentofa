@@ -73,6 +73,7 @@ func (p *Plan) postpone(configuration *config.Config, t target) (*Change, error)
 		sensitive: t.sensitive,
 		rollback:  rollbackOf(t),
 		dependsOn: t.declared.Dependencies,
+		rules:     t.declared.Rules,
 		deferred:  &deferred{target: t},
 	}
 	var err error

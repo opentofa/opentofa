@@ -56,10 +56,14 @@ func (p *Plan) heirs(change *Change, from place, brought map[string]string) (nam
 	p.mutex.Lock()
 	defer p.mutex.Unlock()
 	forgotten := map[string]bool{}
-	for _, other := range p.Changes {
-		forgotten[other.Address] = other.Action == Forget
-	}
 	free := maps.Clone(brought)
+	for _, other := range p.Changes {
+		forgotten[other.Address] = other.Action == Forget && !other.rules.Spared
+		if other.rules.Spared && other.Recorded != nil && other.Recorded.Type == from.typeName && lastHost(p.configuration, other.Recorded).Endpoint() == from.host.Endpoint() {
+			// It stays, even if the state no longer has it.
+			delete(free, other.Recorded.Attributes[change.kind.Key()])
+		}
+	}
 	for _, address := range slices.Sorted(maps.Keys(p.state.Resources)) {
 		recorded := p.state.Resources[address]
 		if recorded.Type != from.typeName || lastHost(p.configuration, recorded).Endpoint() != from.host.Endpoint() {

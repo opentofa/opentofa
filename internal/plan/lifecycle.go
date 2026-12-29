@@ -8,7 +8,18 @@ import (
 	"strings"
 
 	"github.com/hashicorp/hcl/v2"
+
+	"github.com/opentofa/opentofa/internal/config"
 )
+
+// rulesOf returns the rules of what is no longer declared: those of its block, if the
+// files still have it. Otherwise, the state only tells whether the object is spared.
+func (p *Plan) rulesOf(address string, spared bool) config.Rules {
+	if rule, ok, _ := p.rules.Of(address); ok {
+		return rule.Rules
+	}
+	return config.Rules{Spared: spared}
+}
 
 // protected refuses the changes that delete an object whose block has prevent_destroy.
 func (p *Plan) protected() hcl.Diagnostics {
@@ -35,6 +46,7 @@ func errProtected(loss string) error {
 // loss tells which object a change deletes, empty for none.
 func (c *Change) loss() string {
 	switch {
+	case c.rules.Spared:
 	case c.object != nil && c.object.action == Replace && c.object.recorded.Unfinished:
 		return c.Address + " would be deleted and made again, as its creation failed"
 	case c.object != nil && c.object.action == Replace:

@@ -114,6 +114,8 @@ type Change struct {
 	// before is where the object to replace is.
 	at, before place
 	dependsOn  []string
+	// rules are those of the lifecycle of the resource.
+	rules config.Rules
 	// operation is set for an action. The causes are the changes that trigger
 	// it; pending tells that it was triggered before and not done.
 	operation *config.Action
@@ -333,6 +335,7 @@ func (p *Plan) compare(configuration *config.Config, t target, claimed map[strin
 		sensitive: t.sensitive,
 		rollback:  rollbackOf(t),
 		dependsOn: t.declared.Dependencies,
+		rules:     t.declared.Rules,
 
 		createOnly: t.declared.CreateOnly.True(),
 	}
@@ -382,7 +385,7 @@ func (p *Plan) compare(configuration *config.Config, t target, claimed map[strin
 	if oldKey := change.Recorded.Attributes[t.kind.Key()]; oldKey != key || last != t.host.Endpoint() {
 		change.Action = Replace
 		// The old object stays when another resource now manages it.
-		if claimed[claim(last, t.declared.Type, oldKey)] || !removable(t.kind, change.Recorded) {
+		if change.rules.Spared || claimed[claim(last, t.declared.Type, oldKey)] || !removable(t.kind, change.Recorded) {
 			return change, nil
 		}
 		if t.matches != nil {
@@ -500,7 +503,11 @@ func (p *Plan) removals(configuration *config.Config, claimed, renamed map[strin
 			if err != nil {
 				return nil, err
 			}
-			changes = append(changes, &Change{Address: address, Action: o.action, dependsOn: o.recorded.DependsOn, object: o})
+			rules := p.rulesOf(address, o.recorded.Spared)
+			if rules.Spared {
+				o.action = Forget
+			}
+			changes = append(changes, &Change{Address: address, Action: o.action, dependsOn: o.recorded.DependsOn, rules: rules, object: o})
 			continue
 		}
 		recorded := p.state.Resources[address]
@@ -518,6 +525,7 @@ func (p *Plan) removals(configuration *config.Config, claimed, renamed map[strin
 			Recorded:  recorded,
 			kind:      kind,
 			dependsOn: recorded.DependsOn,
+			rules:     p.rulesOf(address, recorded.Spared),
 		}
 		changes = append(changes, change)
 	}
@@ -533,7 +541,7 @@ func (p *Plan) removals(configuration *config.Config, claimed, renamed map[strin
 // compareRemoved completes the change of a resource that is no longer
 // declared.
 func (p *Plan) compareRemoved(configuration *config.Config, change *Change, claimed map[string]bool) (err error) {
-	if change.at, err = p.lastPlace(configuration, change.Recorded); err != nil {
+	if change.at, err = p.lastPlace(configuration, change.Recorded); err != nil || change.rules.Spared {
 		return err
 	}
 	key := change.Recorded.Attributes[change.kind.Key()]

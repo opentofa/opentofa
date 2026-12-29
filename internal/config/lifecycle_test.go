@@ -17,9 +17,10 @@ func TestLifecycleErrors(t *testing.T) {
 		line             int
 	}{
 		{"two blocks", inside("  lifecycle {}\n  lifecycle {}"), "is already declared at", 6},
-		{"another setting", inside("  lifecycle {\n    ignore_changes = all\n    create_before_destroy = true\n  }"), "ignore_matches and prevent_destroy: tofa does not have create_before_destroy", 7},
+		{"another setting", inside("  lifecycle {\n    ignore_changes = all\n    create_before_destroy = true\n  }"), "prevent_destroy and destroy: tofa does not have create_before_destroy", 7},
 		{"a protection that depends on a variable", inside("  lifecycle { prevent_destroy = var.names }"), "without any variable", 5},
 		{"a protection that is a list", inside("  lifecycle { prevent_destroy = [true] }"), "This is true or false", 5},
+		{"a destroy that is not constant", inside("  lifecycle { destroy = length(var.names) > 0 }"), "This is true or false", 5},
 		{"a protection that is null", inside("  lifecycle { prevent_destroy = null }"), "This is true or false", 5},
 		{"another block", inside("  lifecycle {\n    precondition { condition = true }\n  }"), "tofa does not have precondition", 6},
 		{"quotes", inside("  lifecycle { ignore_changes = [\"content\"] }"), "without quotes", 5},

@@ -437,7 +437,7 @@ func (p *Plan) applyObject(change *Change, done func(*Change)) error {
 		if err != nil {
 			return err
 		}
-		recorded.Unfinished = unfinished
+		recorded.Unfinished, recorded.Spared = unfinished, change.rules.Spared
 		p.state.Objects[change.Address] = recorded
 		if finished {
 			p.setPending(change)
@@ -445,17 +445,19 @@ func (p *Plan) applyObject(change *Change, done func(*Change)) error {
 		return p.store.Write(p.state)
 	}
 	result := o.found
-	switch o.action {
-	case Forget:
+	// The former object is not deleted: the state has it until there is another one.
+	spared := o.action == Replace && change.rules.Spared
+	switch {
+	case o.action == Forget:
 		result = none
-	case Delete, Replace:
+	case o.action == Delete || o.action == Replace && !spared:
 		left, diags := running.Apply(p.engine.context, o.typeName, o.found, provider.Object{Value: none.Value, Private: o.found.Private}, none.Value)
 		if diags.HasErrors() {
 			return errors.Join(withoutPosition(p.engine.explain(o.source.Name, diags)), save(left, o.recorded.Unfinished, false))
 		}
 		result = none
 	}
-	if o.action == Replace {
+	if o.action == Replace && !spared {
 		if err := save(none, false, false); err != nil {
 			return err
 		}
@@ -466,7 +468,9 @@ func (p *Plan) applyObject(change *Change, done func(*Change)) error {
 			before = none
 		}
 		made, diags := running.Apply(p.engine.context, o.typeName, before, o.planned.Object, o.planned.Declared)
-		if diags.HasErrors() {
+		if diags.HasErrors() && spared && made.Value.IsNull() {
+			return withoutPosition(p.engine.tunnels.explain(o.source.Name, diags))
+		} else if diags.HasErrors() {
 			// What was made before the failure must not be lost.
 			failed := withoutPosition(p.engine.explain(o.source.Name, diags))
 			if host, lost := p.engine.lost(o.source.Name); lost && before.Value.IsNull() && made.Value.IsNull() {
@@ -477,7 +481,7 @@ func (p *Plan) applyObject(change *Change, done func(*Change)) error {
 		result = made
 	}
 	// What is ignored is recorded as it is.
-	if o.action != None || !o.found.Value.RawEquals(o.last) {
+	if o.action != None || !o.found.Value.RawEquals(o.last) || o.recorded.Spared != change.rules.Spared {
 		if err := save(result, false, o.action != None); err != nil {
 			return err
 		}
@@ -530,7 +534,7 @@ func (p *Plan) objectChanges(configuration *config.Config) map[string]*Change {
 			continue
 		}
 		o := p.engine.lookup(address)
-		changes[address] = &Change{Address: address, Action: o.action, dependsOn: declared.Dependencies, object: o}
+		changes[address] = &Change{Address: address, Action: o.action, dependsOn: declared.Dependencies, rules: declared.Rules, object: o}
 	}
 	return changes
 }

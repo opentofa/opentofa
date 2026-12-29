@@ -94,6 +94,8 @@ type Resource struct {
 	// Matches holds the expressions, by argument, of what makes no difference in the
 	// object: its removal compares it too.
 	Matches map[string][]string `json:"matches,omitempty"`
+	// Spared tells that the object is left as it is once it is no longer managed.
+	Spared bool `json:"spared,omitempty"`
 	// Brought holds the versions, by name, of what came with the object.
 	Brought   map[string]string `json:"brought,omitempty"`
 	DependsOn []string          `json:"depends_on,omitempty"`
@@ -123,8 +125,10 @@ type Object struct {
 	Sensitive []string `json:"sensitive,omitempty"`
 	// Unfinished tells that the object was made and that its creation failed: it
 	// is to be replaced.
-	Unfinished bool     `json:"unfinished,omitempty"`
-	DependsOn  []string `json:"depends_on,omitempty"`
+	Unfinished bool `json:"unfinished,omitempty"`
+	// Spared tells that the object is left as it is once it is no longer managed.
+	Spared    bool     `json:"spared,omitempty"`
+	DependsOn []string `json:"depends_on,omitempty"`
 }
 
 // Hide replaces the values that must not be shown.

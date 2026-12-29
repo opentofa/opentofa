@@ -64,10 +64,14 @@ func (c *Change) showObject(text *strings.Builder) {
 	case Update:
 		o.showDifference(text, "", o.found.Value, o.planned.Value)
 	case Replace:
+		done := "deleted and made again"
+		if c.rules.Spared {
+			done = "left as it is, as destroy = false tells, and another one is made"
+		}
 		if o.recorded.Unfinished {
-			text.WriteString("  its creation failed: it is deleted and made again\n")
+			fmt.Fprintf(text, "  its creation failed: it is %s\n", done)
 		} else {
-			fmt.Fprintf(text, "  deleted and made again, for the change of: %s\n", strings.Join(o.causes, ", "))
+			fmt.Fprintf(text, "  %s, for the change of: %s\n", done, strings.Join(o.causes, ", "))
 		}
 		o.showDifference(text, "", o.found.Value, o.planned.Value)
 	case Delete:
@@ -76,10 +80,21 @@ func (c *Change) showObject(text *strings.Builder) {
 			text.WriteString(": " + id)
 		}
 		text.WriteString("\n")
-	case Refresh, Forget:
+	case Forget:
+		c.showForgotten(text)
+	case Refresh:
 		text.WriteString("  only the state changes\n")
 	}
 	text.WriteString("\n")
+}
+
+// showForgotten tells why an object is only removed from the state.
+func (c *Change) showForgotten(text *strings.Builder) {
+	if c.rules.Spared {
+		text.WriteString("  not deleted, as destroy = false tells: only the state changes\n")
+		return
+	}
+	text.WriteString("  only the state changes\n")
 }
 
 // id returns the ID that the provider gives to an object that was found, empty

@@ -96,6 +96,9 @@ func (c *Change) show(text *strings.Builder) {
 			fmt.Fprintf(text, "  %s on %s will be deleted\n", printable(c.Previous.Attributes[c.kind.Key()]), c.Recorded.Host)
 			showBrought(text, c.Previous)
 		}
+		if c.rules.Spared {
+			fmt.Fprintf(text, "  %s on %s is left as it is, as destroy = false tells\n", printable(c.Recorded.Attributes[c.kind.Key()]), c.Recorded.Host)
+		}
 		if c.Actual != nil && c.overwrites() {
 			text.WriteString("  the new one already exists: it will be overwritten\n")
 		}
@@ -143,7 +146,7 @@ func (c *Change) show(text *strings.Builder) {
 			text.WriteString("  already as declared: only the state changes\n")
 		}
 	case Forget:
-		text.WriteString("  only the state changes\n")
+		c.showForgotten(text)
 	}
 	text.WriteString("\n")
 }

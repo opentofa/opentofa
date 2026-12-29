@@ -58,12 +58,12 @@ func decodeLifecycle(blocks hcl.Blocks) (lifecycle, hcl.Diagnostics) {
 		return &hcl.Diagnostic{
 			Severity: hcl.DiagError,
 			Summary:  "Unsupported setting",
-			Detail:   fmt.Sprintf("The lifecycle of a resource only has ignore_changes, ignore_matches and prevent_destroy: tofa does not have %s.", name),
+			Detail:   fmt.Sprintf("The lifecycle of a resource only has ignore_changes, ignore_matches, prevent_destroy and destroy: tofa does not have %s.", name),
 			Subject:  &subject,
 		}
 	}
 	content, remain, diags := blocks[0].Body.PartialContent(&hcl.BodySchema{
-		Attributes: []hcl.AttributeSchema{{Name: "ignore_changes"}, {Name: "ignore_matches"}, {Name: "prevent_destroy"}},
+		Attributes: []hcl.AttributeSchema{{Name: "ignore_changes"}, {Name: "ignore_matches"}, {Name: "prevent_destroy"}, {Name: "destroy"}},
 		Blocks:     []hcl.BlockHeaderSchema{{Type: "precondition"}, {Type: "postcondition"}},
 	})
 	for _, block := range content.Blocks {
@@ -81,6 +81,11 @@ func decodeLifecycle(blocks hcl.Blocks) (lifecycle, hcl.Diagnostics) {
 		var valueDiags hcl.Diagnostics
 		settings.rules.PreventDestroy, valueDiags = constantBool(attribute)
 		diags = append(diags, valueDiags...)
+	}
+	if attribute, ok := content.Attributes["destroy"]; ok {
+		destroy, valueDiags := constantBool(attribute)
+		diags = append(diags, valueDiags...)
+		settings.rules.Spared = !destroy
 	}
 	ignored := &Ignored{}
 	if attribute, ok := content.Attributes["ignore_changes"]; ok {
