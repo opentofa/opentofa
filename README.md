@@ -732,6 +732,32 @@ resource "directory" "data" {
 - `tofa state rm` still works, and leaves the object as it is.
 - It is `true` or `false`, without any variable.
 
+### Objects that stay
+
+With `destroy = false`, `tofa` stops managing the object instead of deleting it. The plan
+says `forget`:
+
+```hcl
+resource "file" "key" {
+  host    = host.web1
+  path    = "/etc/app/license.key"
+  content = var.license
+  lifecycle {
+    destroy = false
+  }
+}
+```
+
+- It counts when the resource is no longer declared, when `count` or `for_each` no longer
+  has it, and for `destroy`. When the object is replaced, the new one is made and the
+  former one is left as it is.
+- The next `apply` records the setting in the state, even if nothing else changes. The
+  object is then also left when the whole block is removed from the files, as with
+  OpenTofu.
+- Nothing remembers an object that was left: delete it yourself, or declare it again.
+- The actions that follow a removal, with `on_delete`, are not done.
+- It is `true` or `false`, without any variable. `true` is the default.
+
 `lifecycle` has no other setting.
 
 ## Existing machines
