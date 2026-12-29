@@ -39,6 +39,8 @@ stack:
              one
   state rm   given the ADDRESS of a resource or of a host, stop managing it
              without reaching the machine
+  import     given the ADDRESS of a declared resource and the ID of an object
+             that exists, start managing it, unchanged
   push       send to its bucket the state that a former command could not send
   force-unlock
              given the ID of a lock, remove the one of a command that no longer
@@ -111,6 +113,8 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return showOutput(flags.Args()[1:], stdout, stderr)
 	case !*showVersion && flags.Arg(0) == "state":
 		return changeState(flags.Args()[1:], stdout, stderr)
+	case !*showVersion && flags.Arg(0) == "import":
+		return importObject(flags.Args()[1:], stdout, stderr)
 	case !*showVersion && flags.Arg(0) == "push":
 		return push(flags.Args()[1:], stdout, stderr)
 	case !*showVersion && flags.Arg(0) == "force-unlock":

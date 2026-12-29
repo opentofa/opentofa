@@ -26,6 +26,7 @@ tofa apply -wave=N          # change N machines, then the next ones
 tofa run ACTION             # do an action, once confirmed
 tofa show -json             # show what is managed, as JSON
 tofa state rm NAME          # stop managing a resource or a host
+tofa import ADDRESS ID      # start managing an object that exists
 tofa init -migrate-state    # move the state to where the configuration keeps it
 tofa push                   # send a state that a former command could not send
 tofa force-unlock ID        # remove the lock of a command that was killed
@@ -649,6 +650,32 @@ The objects are read again by each plan, which shows what changed outside of
 
 An interruption, such as Ctrl-C, lets the changes under way end, so that no
 object is lost. A second one stops at once.
+
+### Existing objects
+
+`tofa import` starts to manage an object that was made outside of `tofa`, and does
+not change it. Declare its resource first, then give its address and the ID of the
+object:
+
+```console
+$ tofa import 'random_uuid.name["web1"]' 5a3c1f0e-8d1b-4c0e-9a55-0f6f3d1c2b7a
+random_uuid.name["web1"]: imported, nothing else was changed
+  id: 5a3c1f0e-8d1b-4c0e-9a55-0f6f3d1c2b7a
+To see what the next apply will change, run tofa plan.
+```
+
+- The documentation of the provider tells what the ID of each type is, and which
+  types can be imported.
+- The next `plan` shows what differs between the object and its declaration. Read
+  it before the `apply`: a difference may replace the object.
+- An address that is already in the state is refused: `tofa state rm` it first.
+- A provider whose configuration depends on what does not exist yet cannot
+  import.
+- When the provider gives other objects with this one, the command names their
+  types and does not import them.
+- An ID can be a secret, such as a password. `tofa` does not show the one that it is
+  given, but the shell may keep it in its history.
+- What is on a machine needs no import: `apply` manages what is already there.
 
 ### Data sources
 
