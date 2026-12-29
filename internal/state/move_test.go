@@ -18,10 +18,7 @@ import (
 // apply saves a content as a command does, and returns its digest.
 func (p *place) apply(bucket *state.Bucket, address, content string) string {
 	p.Helper()
-	store, err := state.Open(p.dir, p.key, bucket)
-	if err != nil {
-		p.Fatal(err)
-	}
+	store := p.open(bucket)
 	unlock := lock(p.T, store)
 	digest, err := save(store, read(p.T, store), address, content)
 	if err := errors.Join(err, unlock()); err != nil {
@@ -30,13 +27,23 @@ func (p *place) apply(bucket *state.Bucket, address, content string) string {
 	return digest
 }
 
-// want checks that the state is in a place, with its content.
-func (p *place) want(bucket *state.Bucket, address, digest, content string) {
+// open returns the store of a new command.
+func (p *place) open(bucket *state.Bucket) *state.Store {
 	p.Helper()
 	store, err := state.Open(p.dir, p.key, bucket)
 	if err != nil {
 		p.Fatal(err)
 	}
+	if p.inClear {
+		store.InClear()
+	}
+	return store
+}
+
+// want checks that the state is in a place, with its content.
+func (p *place) want(bucket *state.Bucket, address, digest, content string) {
+	p.Helper()
+	store := p.open(bucket)
 	if got := read(p.T, store); got.Resources[address] == nil {
 		p.Errorf("got %+v, want %s", got, address)
 	}
@@ -47,7 +54,7 @@ func (p *place) want(bucket *state.Bucket, address, digest, content string) {
 
 func (p *place) move(bucket *state.Bucket) error {
 	p.Helper()
-	_, _, err := state.Move(p.dir, p.key, bucket, false)
+	_, _, err := state.Move(p.dir, p.key, bucket, p.inClear)
 	return err
 }
 

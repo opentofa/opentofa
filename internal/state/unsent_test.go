@@ -20,6 +20,8 @@ type place struct {
 	*testing.T
 	server   *statetest.Server
 	dir, key string
+	// inClear is the form that the configuration wants.
+	inClear bool
 }
 
 func newPlace(t *testing.T) *place {
@@ -33,6 +35,9 @@ func (p *place) command() *state.Store {
 	store, err := state.NewBucketStore(p.dir, p.key, p.server.Bucket("web/prod"))
 	if err != nil {
 		p.Fatal(err)
+	}
+	if p.inClear {
+		store.InClear()
 	}
 	return store
 }
