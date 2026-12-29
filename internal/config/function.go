@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/hashicorp/hcl/v2"
+	"github.com/hashicorp/hcl/v2/ext/tryfunc"
 	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"github.com/zclconf/go-cty/cty"
 	"github.com/zclconf/go-cty/cty/convert"
@@ -24,17 +25,20 @@ import (
 func functions(dir string) map[string]function.Function {
 	all := map[string]function.Function{
 		"file":        readFile(dir),
+		"alltrue":     allTrue,
+		"can":         tryfunc.CanFunc,
 		"concat":      stdlib.ConcatFunc,
 		"contains":    stdlib.ContainsFunc,
 		"format":      stdlib.FormatFunc,
 		"join":        stdlib.JoinFunc,
 		"jsonencode":  stdlib.JSONEncodeFunc,
 		"keys":        stdlib.KeysFunc,
-		"length":      stdlib.LengthFunc,
+		"length":      length,
 		"lookup":      stdlib.LookupFunc,
 		"lower":       stdlib.LowerFunc,
 		"merge":       stdlib.MergeFunc,
 		"range":       stdlib.RangeFunc,
+		"regex":       stdlib.RegexFunc,
 		"replace":     stdlib.ReplaceFunc,
 		"split":       stdlib.SplitFunc,
 		"strcontains": contains,
@@ -51,6 +55,38 @@ func functions(dir string) map[string]function.Function {
 	all["templatefile"] = templateFile(dir, maps.Clone(all))
 	return all
 }
+
+// allTrue tells whether every element of a list is true. An empty list has none
+// that is false.
+var allTrue = function.New(&function.Spec{
+	Params: []function.Parameter{{Name: "list", Type: cty.List(cty.Bool)}},
+	Type:   function.StaticReturnType(cty.Bool),
+	Impl: func(args []cty.Value, _ cty.Type) (cty.Value, error) {
+		for elements := args[0].ElementIterator(); elements.Next(); {
+			_, element := elements.Element()
+			if !element.IsKnown() {
+				return cty.UnknownVal(cty.Bool), nil
+			}
+			if element.IsNull() || element.False() {
+				return cty.False, nil
+			}
+		}
+		return cty.True, nil
+	},
+})
+
+// length returns the number of elements of a collection or of an object.
+var length = function.New(&function.Spec{
+	Params: []function.Parameter{{Name: "value", Type: cty.DynamicPseudoType, AllowDynamicType: true, AllowUnknown: true, AllowMarked: true}},
+	Type:   function.StaticReturnType(cty.Number),
+	Impl: func(args []cty.Value, _ cty.Type) (cty.Value, error) {
+		if !args[0].Type().IsObjectType() {
+			return stdlib.Length(args[0])
+		}
+		_, marks := args[0].Unmark()
+		return cty.NumberIntVal(int64(len(args[0].Type().AttributeTypes()))).WithMarks(marks), nil
+	},
+})
 
 // contains tells whether a text holds another one.
 var contains = function.New(&function.Spec{
