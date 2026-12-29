@@ -234,7 +234,7 @@ func (e *Engine) settled(address string, value provider.Object) {
 	e.values.Lock()
 	defer e.values.Unlock()
 	e.made[address] = value
-	if o := e.objects[address]; o.planned == nil || !o.planned.Value.RawEquals(value.Value) {
+	if o := e.objects[address]; o.planned == nil || e.unread() || !o.planned.Value.RawEquals(value.Value) {
 		e.generation++
 	}
 }
@@ -248,7 +248,7 @@ func (e *Engine) waiting() bool {
 			return true
 		}
 	}
-	return false
+	return e.unread()
 }
 
 func unknownSettings(name string) *hcl.Diagnostic {

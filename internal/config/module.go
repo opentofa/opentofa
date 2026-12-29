@@ -90,9 +90,11 @@ type caller struct {
 	// undetermined tells that the instances of the module are not known yet.
 	undetermined bool
 	// engine runs the providers, and sources holds those of all the modules by
-	// name.
-	engine  Engine
-	sources map[string]*Source
+	// name. external holds the addresses of the resources of the providers, also
+	// of all the modules.
+	engine   Engine
+	sources  map[string]*Source
+	external map[string]bool
 }
 
 // addModule adds the node of the call of a module.
@@ -120,6 +122,7 @@ func (r *resolver) addModule(block *Module) hcl.Diagnostics {
 					undetermined: r.undetermined || one.suffix == unknownSuffix,
 					engine:       r.engine,
 					sources:      r.sources,
+					external:     r.external,
 				}
 				for _, l := range after {
 					addresses, linkDiags := r.linked(known, l)

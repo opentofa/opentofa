@@ -52,6 +52,8 @@ type Engine interface {
 	// Value returns the value of the object of a resource, given the declared
 	// one. What is not known yet is unknown.
 	Value(resource *Resource) (cty.Value, hcl.Diagnostics)
+	// Data returns the value of a data source, given the declared one.
+	Data(source *Resource) (cty.Value, hcl.Diagnostics)
 }
 
 // settings is the block that configures a provider.
@@ -255,7 +257,7 @@ func (r *resolver) addProviders() hcl.Diagnostics {
 	return diags
 }
 
-// addExternal adds the node of a resource of a provider.
+// addExternal adds the node of a resource, or of a data source, of a provider.
 func (r *resolver) addExternal(address string, block *Resource) hcl.Diagnostics {
 	after, diags := linksOf(block.DependsOn)
 	if diags.HasErrors() {
@@ -265,13 +267,9 @@ func (r *resolver) addExternal(address string, block *Resource) hcl.Diagnostics 
 	if diags.HasErrors() {
 		return diags
 	}
-	schema, ok := running.Resources[block.Type]
-	if !ok {
-		return hcl.Diagnostics{{
-			Severity: hcl.DiagError, Summary: "Unknown resource type",
-			Detail:  fmt.Sprintf("The provider %q has no resource type %q. Its types are: %s.", block.Provider.Name, block.Type, strings.Join(slices.Sorted(maps.Keys(running.Resources)), ", ")),
-			Subject: block.Range.Ptr(),
-		}}
+	schema, diags := schemaOf(running, block)
+	if diags.HasErrors() {
+		return diags
 	}
 	spec := schema.Spec()
 	references := dynblock.VariablesHCLDec(block.body, spec)
@@ -288,21 +286,34 @@ func (r *resolver) addExternal(address string, block *Resource) hcl.Diagnostics 
 				resource.Name += one.suffix
 				resource.Undetermined = r.undetermined || one.suffix == unknownSuffix
 				resource.Dependencies = union(r.dependenciesOf(references), r.inherited[providerNode(block.Provider.Name)], r.after)
+				resource.After = r.after
 				var diags hcl.Diagnostics
 				for _, l := range after {
 					addresses, linkDiags := r.linked(known, l)
 					diags = append(diags, linkDiags...)
 					resource.Dependencies = union(resource.Dependencies, addresses)
+					resource.After = union(resource.After, addresses)
 				}
 				declared, bodyDiags := known.body(block.body, spec)
 				if diags = append(diags, bodyDiags...); diags.HasErrors() {
 					return cty.DynamicVal, at(diags, block.Range)
 				}
 				resource.Declared = declared
-				r.Resources[resource.Address()] = &resource
-				r.Order = append(r.Order, resource.Address())
-				r.instances[address] = append(r.instances[address], resource.Address())
-				value, valueDiags := r.engine.Value(&resource)
+				var value cty.Value
+				var valueDiags hcl.Diagnostics
+				if resource.Data {
+					// What uses it comes after what it depends on.
+					r.inherited[address] = union(r.inherited[address], resource.Dependencies)
+					if valueDiags = r.checkAfter(&resource); !valueDiags.HasErrors() {
+						value, valueDiags = r.engine.Data(&resource)
+					}
+				} else {
+					r.Resources[resource.Address()] = &resource
+					r.external[resource.Address()] = true
+					r.Order = append(r.Order, resource.Address())
+					r.instances[address] = append(r.instances[address], resource.Address())
+					value, valueDiags = r.engine.Value(&resource)
+				}
 				if diags = append(diags, valueDiags...); diags.HasErrors() {
 					return cty.DynamicVal, at(diags, block.Range)
 				}

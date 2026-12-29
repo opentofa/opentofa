@@ -55,7 +55,7 @@ type resolver struct {
 // resolve checks the references between the declarations and computes their
 // values, each one after those it refers to.
 func (c *Config) resolve(engine Engine) hcl.Diagnostics {
-	return newResolver(c, caller{engine: engine, sources: map[string]*Source{}}).run()
+	return newResolver(c, caller{engine: engine, sources: map[string]*Source{}, external: map[string]bool{}}).run()
 }
 
 func newResolver(c *Config, given caller) *resolver {
@@ -201,6 +201,9 @@ func (r *resolver) addNodes() hcl.Diagnostics {
 	}
 	for _, output := range r.Outputs {
 		r.nodes[outputNode(output.Name)] = node{declared: output.Range, expressions: []hcl.Expression{output.Expr}, evaluate: output.evaluate}
+	}
+	for _, address := range slices.Sorted(maps.Keys(r.Data)) {
+		diags = append(diags, r.addExternal(address, r.Data[address])...)
 	}
 	hosts, resources, actions := r.Hosts, r.Resources, r.Actions
 	r.Hosts, r.Resources, r.Actions = map[string]*Host{}, map[string]*Resource{}, map[string]*Action{}
@@ -656,13 +659,22 @@ func (s scope) of(expr hcl.Expression) (cty.Value, hcl.Diagnostics) {
 
 // context gives their value to references.
 func (s scope) context(references []hcl.Traversal) *hcl.EvalContext {
-	roots := map[string]map[string]cty.Value{}
+	roots, data := map[string]map[string]cty.Value{}, map[string]map[string]cty.Value{}
 	for _, reference := range references {
 		if _, ok := s.local[reference.RootName()]; ok {
 			continue
 		}
 		address, _ := target(reference)
 		root, name, _ := strings.Cut(address, ".")
+		if root == dataRoot {
+			// Its names are in objects by type, under data.
+			typeName, name, _ := strings.Cut(name, ".")
+			if data[typeName] == nil {
+				data[typeName] = map[string]cty.Value{}
+			}
+			data[typeName][name] = s.values[address]
+			continue
+		}
 		if roots[root] == nil {
 			roots[root] = map[string]cty.Value{}
 		}
@@ -672,6 +684,13 @@ func (s scope) context(references []hcl.Traversal) *hcl.EvalContext {
 	maps.Copy(context.Variables, s.local)
 	for root, names := range roots {
 		context.Variables[root] = cty.ObjectVal(names)
+	}
+	if len(data) > 0 {
+		types := map[string]cty.Value{}
+		for name, sources := range data {
+			types[name] = cty.ObjectVal(sources)
+		}
+		context.Variables[dataRoot] = cty.ObjectVal(types)
 	}
 	return context
 }
@@ -685,6 +704,13 @@ func target(reference hcl.Traversal) (string, bool) {
 	if !ok {
 		return "", false
 	}
+	if reference.RootName() == dataRoot {
+		if len(reference) < 3 {
+			return "", false
+		}
+		source, ok := reference[2].(hcl.TraverseAttr)
+		return dataRoot + "." + name.Name + "." + source.Name, ok
+	}
 	return reference.RootName() + "." + name.Name, true
 }
 
@@ -692,7 +718,7 @@ func invalidReference(subject hcl.Range) *hcl.Diagnostic {
 	return &hcl.Diagnostic{
 		Severity: hcl.DiagError,
 		Summary:  "Invalid reference",
-		Detail:   "A reference is var.NAME, local.NAME, host.NAME, module.NAME, remote_state.NAME or, for a resource, TYPE.NAME.",
+		Detail:   "A reference is var.NAME, local.NAME, host.NAME, module.NAME, remote_state.NAME, data.TYPE.NAME or, for a resource, TYPE.NAME.",
 		Subject:  &subject,
 	}
 }

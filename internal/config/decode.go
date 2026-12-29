@@ -70,6 +70,10 @@ type Resource struct {
 	// Declared is then what is declared, and Value the object it gives.
 	Provider *Source
 	Declared cty.Value
+	// Data tells that it is a data source: it is only read. After holds the
+	// addresses of the objects that must be made before.
+	Data  bool
+	After []string
 	// Undetermined tells that count or for_each depends on a variable without
 	// value: the resource stands for instances that are not known.
 	Undetermined bool
@@ -82,7 +86,12 @@ type Resource struct {
 }
 
 // Address is the name of the resource in a reference.
-func (r *Resource) Address() string { return r.Module + r.Type + "." + r.Name }
+func (r *Resource) Address() string {
+	if r.Data {
+		return r.Module + dataRoot + "." + r.Type + "." + r.Name
+	}
+	return r.Module + r.Type + "." + r.Name
+}
 
 // Action is an operation done on a host once resources have changed, or on
 // demand.
@@ -102,6 +111,7 @@ var rootSchema = &hcl.BodySchema{
 		{Type: "host", LabelNames: []string{"name"}},
 		{Type: "resource", LabelNames: []string{"type", "name"}},
 		{Type: "action", LabelNames: []string{"type", "name"}},
+		{Type: dataRoot, LabelNames: []string{"type", "name"}},
 		{Type: "output", LabelNames: []string{"name"}},
 		{Type: "module", LabelNames: []string{"name"}},
 		{Type: "providers"},
@@ -141,7 +151,7 @@ var actionSchema = &hcl.BodySchema{
 
 // reserved are the first names of the references that are not resources: no
 // resource type can have them.
-var reserved = map[string]bool{"var": true, "local": true, "host": true, "action": true, "module": true, "each": true, "count": true, "remote_state": true}
+var reserved = map[string]bool{"var": true, "local": true, "host": true, "action": true, "module": true, "each": true, "count": true, "remote_state": true, dataRoot: true}
 
 // decode adds the blocks of a file to the configuration, whose providers are
 // known.
@@ -163,6 +173,8 @@ func (c *Config) decode(content *hcl.BodyContent) hcl.Diagnostics {
 			diags = append(diags, c.decodeResource(block)...)
 		case "action":
 			diags = append(diags, c.decodeAction(block)...)
+		case dataRoot:
+			diags = append(diags, c.decodeData(block)...)
 		case "output":
 			diags = append(diags, c.decodeOutput(block)...)
 		case "module":

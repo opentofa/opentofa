@@ -155,7 +155,7 @@ func TestProviderErrors(t *testing.T) {
 		{"configured twice", declared + "provider \"test\" { dir = \"x\" }", "is already declared", 7},
 		{"not declared", `provider "test" { dir = "x" }`, `The provider "test" is not in a providers block.`, 1},
 		{"no configuration", `providers { test = { source = "./terraform-provider-test" } }`, `"dir" is required`, 1},
-		{"unknown type", declared + `resource "test_other" "a" {}`, "Its types are: test_thing.", 7},
+		{"unknown type", declared + `resource "test_other" "a" {}`, "It has: test_thing.", 7},
 		{"missing argument", declared + `resource "test_thing" "a" {}`, `"name" is required`, 7},
 		{"host", declared + "resource \"test_thing\" \"a\" {\n  name = \"a\"\n  host = \"b\"\n}", `"host" is not expected here`, 9},
 		{"what the provider refuses", declared + "resource \"test_thing\" \"a\" {\n  name = \"a\"\n  size = -1\n}", "size: A size is 0 or more.", 7},

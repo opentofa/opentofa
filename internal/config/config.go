@@ -32,6 +32,8 @@ type Config struct {
 	Providers map[string]*Source
 	// Resources holds the resources by address, those of the modules included.
 	Resources map[string]*Resource
+	// Data holds the data sources by address, without those of the modules.
+	Data map[string]*Resource
 	// Actions holds the actions by address, those of the modules included.
 	Actions map[string]*Action
 	// RemoteStates holds the states of other configurations by name.
@@ -116,6 +118,7 @@ func read(parser *reader, dir string) (config *Config, diags hcl.Diagnostics) {
 		Locals:    map[string]*Local{},
 		Hosts:     map[string]*Host{},
 		Resources: map[string]*Resource{},
+		Data:      map[string]*Resource{},
 		Actions:   map[string]*Action{},
 		Outputs:   map[string]*Output{},
 		Providers: map[string]*Source{},

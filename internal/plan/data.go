@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Chris <goabonga@pm.me>
+
+package plan
+
+import (
+	"fmt"
+
+	"github.com/hashicorp/hcl/v2"
+	"github.com/zclconf/go-cty/cty"
+
+	"github.com/opentofa/opentofa/internal/config"
+)
+
+// dataSource is what a provider read for a data source.
+type dataSource struct {
+	declared cty.Value
+	// value is nil until it is read: something that it needs is not made yet.
+	value *cty.Value
+}
+
+// Data returns the value of a data source. It is read once, as soon as what is
+// declared is known and what it comes after is made; it is unknown until then.
+func (e *Engine) Data(source *config.Resource) (cty.Value, hcl.Diagnostics) {
+	running, err := e.Provider(source.Provider)
+	if err != nil {
+		return cty.DynamicVal, hcl.Diagnostics{failure("Cannot start a provider", err, source.Range.Ptr())}
+	}
+	schema := running.Data[source.Type]
+	unknown := schema.Unknown(source.Declared)
+	if e.saved == nil || source.Undetermined {
+		return unknown, running.ValidateData(e.context, source.Type, source.Declared)
+	}
+	e.values.Lock()
+	defer e.values.Unlock()
+	address := source.Address()
+	declared, _ := source.Declared.UnmarkDeep()
+	former := e.data[address]
+	if former != nil && former.value != nil && former.declared.RawEquals(declared) {
+		return *former.value, nil
+	}
+	read := &dataSource{declared: declared}
+	e.data[address] = read
+	diags := running.ValidateData(e.context, source.Type, declared)
+	_, configured := e.configured[source.Provider.Name]
+	if diags.HasErrors() || !configured || !declared.IsWhollyKnown() || e.changing(source.After) {
+		return unknown, diags
+	}
+	value, readDiags := running.ReadData(e.context, source.Type, declared)
+	if readDiags.HasErrors() && e.recall {
+		// What is only removed, or an action, may not need it.
+		for _, diagnostic := range readDiags {
+			diagnostic.Severity = hcl.DiagWarning
+			diagnostic.Detail = fmt.Sprintf("%s is not read. %s", address, diagnostic.Detail)
+		}
+		return unknown, append(diags, readDiags...)
+	}
+	if diags = append(diags, readDiags...); !diags.HasErrors() {
+		read.value = &value
+	}
+	return value, diags
+}
+
+// changing tells whether one of the objects is still to be changed.
+func (e *Engine) changing(addresses []string) bool {
+	for _, address := range addresses {
+		o := e.objects[address]
+		if _, made := e.made[address]; !made && o != nil && o.action != None && o.action != Refresh {
+			return true
+		}
+	}
+	return false
+}
+
+// unread tells whether a data source waits for a change.
+func (e *Engine) unread() bool {
+	for _, source := range e.data {
+		if source.value == nil {
+			return true
+		}
+	}
+	return false
+}
