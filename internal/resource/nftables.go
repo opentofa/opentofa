@@ -61,7 +61,7 @@ func (Nftables) Arguments() map[string]Argument {
 			}
 			return ""
 		}},
-		"rules": {Required: true, Secret: true},
+		"rules": {Required: true, Secret: true, Content: true},
 	}
 }
 

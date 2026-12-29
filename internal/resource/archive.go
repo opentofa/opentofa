@@ -34,7 +34,7 @@ func (Archive) Arguments() map[string]Argument {
 		"path":   {Required: true, Check: checkPath},
 		"sha256": {Required: true, Check: checkSum},
 		"strip":  {Check: checkNumber},
-		"source": {Required: true, Check: func(value string) string {
+		"source": {Required: true, Option: true, Check: func(value string) string {
 			if problem := checkPath(value); problem != "" {
 				return problem
 			}

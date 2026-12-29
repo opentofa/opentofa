@@ -26,7 +26,7 @@ func (Check) Arguments() map[string]Argument {
 			}
 			return ""
 		}},
-		"timeout": {Check: checkNumber},
+		"timeout": {Option: true, Check: checkNumber},
 	}
 }
 

@@ -24,8 +24,8 @@ func (User) Arguments() map[string]Argument {
 		"groups":      {List: true},
 		"home":        {Check: checkPath},
 		"shell":       {Check: checkPath},
-		"create_home": {Check: checkBoolean},
-		"system":      {Check: checkBoolean},
+		"create_home": {Option: true, Check: checkBoolean},
+		"system":      {Option: true, Check: checkBoolean},
 		"comment": {Check: func(value string) string {
 			if strings.ContainsAny(value, ":\n") {
 				return "A comment is one line without a colon."

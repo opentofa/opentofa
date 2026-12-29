@@ -31,8 +31,8 @@ func (AuthorizedKey) Key() string { return "id" }
 // Arguments returns the arguments of a key.
 func (AuthorizedKey) Arguments() map[string]Argument {
 	return map[string]Argument{
-		"user": {Required: true, Check: checkName},
-		"key": {Required: true, Check: func(value string) string {
+		"user": {Required: true, Attributes: []string{"id"}, Check: checkName},
+		"key": {Required: true, Attributes: []string{"id", "comment"}, Check: func(value string) string {
 			value = strings.TrimSpace(value)
 			if strings.ContainsAny(value, "\r\n") || !validPublicKey.MatchString(value) {
 				return `This is not a public key, such as "ssh-ed25519 AAAA... name".`

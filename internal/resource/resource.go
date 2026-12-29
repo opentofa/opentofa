@@ -70,6 +70,14 @@ type Argument struct {
 	List bool
 	// OneOf is the name of another argument: one of the two is set, not both.
 	OneOf string
+	// Attributes holds the names of the attributes of the object that the value
+	// gives. Without any, the value gives the one with the name of the argument.
+	Attributes []string
+	// Content tells that the value gives the content of the object.
+	Content bool
+	// Option tells that the value gives an option of the object, with the name of
+	// the argument.
+	Option bool
 	// Check returns what is wrong with a value, or an empty string.
 	Check func(value string) string
 }

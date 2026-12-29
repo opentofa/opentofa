@@ -35,7 +35,7 @@ func (Group) Arguments() map[string]Argument {
 	return map[string]Argument{
 		"name":   {Required: true, Check: checkName},
 		"gid":    {Check: checkNumber},
-		"system": {Check: checkBoolean},
+		"system": {Option: true, Check: checkBoolean},
 	}
 }
 

@@ -37,7 +37,7 @@ func (Repository) Arguments() map[string]Argument {
 			}
 			return ""
 		}},
-		"key": {Required: true, Check: func(value string) string {
+		"key": {Required: true, Content: true, Check: func(value string) string {
 			if !strings.Contains(value, "-----BEGIN PGP PUBLIC KEY BLOCK-----") {
 				return "The key is the text of a public PGP key, which starts with -----BEGIN PGP PUBLIC KEY BLOCK-----."
 			}

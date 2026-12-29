@@ -39,7 +39,7 @@ func (Download) Arguments() map[string]Argument {
 	arguments["path"] = Argument{Required: true, Check: checkPath}
 	arguments["mode"] = Argument{Check: checkMode}
 	arguments["sha256"] = Argument{Required: true, Check: checkSum}
-	arguments["url"] = Argument{Required: true, Check: func(value string) string {
+	arguments["url"] = Argument{Required: true, Option: true, Check: func(value string) string {
 		if !strings.HasPrefix(value, "https://") && !strings.HasPrefix(value, "http://") || strings.ContainsAny(value, " \n\r\t") {
 			return "The address of a download starts with https:// or http://."
 		}

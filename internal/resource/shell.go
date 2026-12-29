@@ -31,10 +31,10 @@ func (Shell) Arguments() map[string]Argument {
 		return ""
 	}
 	return map[string]Argument{
-		"create":  {Required: true, Check: command},
-		"creates": {Check: checkPath, OneOf: "unless"},
+		"create":  {Required: true, Option: true, Check: command},
+		"creates": {Check: checkPath, OneOf: "unless", Attributes: []string{"unless"}},
 		"unless":  {Check: command, OneOf: "creates"},
-		"delete":  {Check: command},
+		"delete":  {Option: true, Check: command},
 	}
 }
 

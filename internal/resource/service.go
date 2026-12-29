@@ -41,7 +41,7 @@ func (Service) Arguments() map[string]Argument {
 		}},
 		"running":    {Check: checkBoolean},
 		"enabled":    {Check: checkBoolean},
-		stopOnDelete: {Check: checkBoolean},
+		stopOnDelete: {Option: true, Check: checkBoolean},
 	}
 }
 
