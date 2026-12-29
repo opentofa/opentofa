@@ -37,6 +37,10 @@ Commands, on the configuration of the working directory:
   show       with -json, show what is managed
   state rm   given the ADDRESS of a resource or of a host, stop managing it
              without reaching the machine
+  push       send to its bucket the state that a former command could not send
+  force-unlock
+             given the ID of a lock, remove the one of a command that no longer
+             runs
 
 Command options:
   -var NAME=VALUE   give a value to a variable; can be repeated
@@ -49,6 +53,8 @@ Command options:
                     as JSON, without them
   -write            with docs, put it in README.md, between its two markers
   -upgrade          with init, choose the newest versions that fit
+  -migrate-state    with init, move the state first to where the configuration
+                    keeps it
   -allow-unsigned=PROVIDER
                     with init, accept this one without a signature; can be
                     repeated
@@ -100,6 +106,10 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return show(flags.Args()[1:], stdout, stderr)
 	case !*showVersion && flags.Arg(0) == "state":
 		return changeState(flags.Args()[1:], stdout, stderr)
+	case !*showVersion && flags.Arg(0) == "push":
+		return push(flags.Args()[1:], stdout, stderr)
+	case !*showVersion && flags.Arg(0) == "force-unlock":
+		return forceUnlock(flags.Args()[1:], stdout, stderr)
 	case flags.NArg() > 0:
 		return usageError(stderr, fmt.Sprintf("unexpected argument %q", flags.Arg(0)))
 	case *showVersion:

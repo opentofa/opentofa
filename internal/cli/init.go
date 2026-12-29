@@ -30,12 +30,18 @@ func initialize(args []string, stdout, stderr io.Writer) int {
 		unsigned = append(unsigned, address)
 		return err
 	})
+	migrate := flags.Bool("migrate-state", false)
 	from, code, ok := parseSource(flags, args, stdout, stderr)
 	if !ok {
 		return code
 	}
 	if len(from.inputs) > 0 {
 		return usageError(stderr, "init has no -var: it needs no value")
+	}
+	if *migrate {
+		if code := migrateState(from, stdout, stderr); code != ExitOK {
+			return code
+		}
 	}
 	required, diags := config.ReadRequirements(from.dir)
 	if code := report(stderr, &config.Config{Files: required.Files}, diags); code != ExitOK {
