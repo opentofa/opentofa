@@ -31,6 +31,7 @@ func functions(dir string, read readerOfText) map[string]function.Function {
 		"can":          tryfunc.CanFunc,
 		"concat":       stdlib.ConcatFunc,
 		"contains":     stdlib.ContainsFunc,
+		"floor":        stdlib.FloorFunc,
 		"format":       stdlib.FormatFunc,
 		"join":         stdlib.JoinFunc,
 		"jsonencode":   stdlib.JSONEncodeFunc,
@@ -38,12 +39,15 @@ func functions(dir string, read readerOfText) map[string]function.Function {
 		"length":       length,
 		"lookup":       stdlib.LookupFunc,
 		"lower":        stdlib.LowerFunc,
+		"max":          stdlib.MaxFunc,
 		"merge":        stdlib.MergeFunc,
+		"min":          stdlib.MinFunc,
 		"range":        stdlib.RangeFunc,
 		"regex":        stdlib.RegexFunc,
 		"replace":      stdlib.ReplaceFunc,
 		"split":        stdlib.SplitFunc,
 		"strcontains":  contains,
+		"sum":          sum,
 		"tolist":       stdlib.MakeToFunc(cty.List(cty.DynamicPseudoType)),
 		"tomap":        stdlib.MakeToFunc(cty.Map(cty.DynamicPseudoType)),
 		"tonumber":     stdlib.MakeToFunc(cty.Number),
@@ -76,6 +80,37 @@ var allTrue = function.New(&function.Spec{
 		return cty.True, nil
 	},
 })
+
+// sum adds the numbers of a list.
+var sum = function.New(&function.Spec{
+	Params:       []function.Parameter{{Name: "list", Type: cty.DynamicPseudoType}},
+	Type:         function.StaticReturnType(cty.Number),
+	RefineResult: notNull,
+	Impl: func(args []cty.Value, _ cty.Type) (cty.Value, error) {
+		unknown := cty.UnknownVal(cty.Number)
+		if t := args[0].Type(); !t.IsListType() && !t.IsSetType() && !t.IsTupleType() {
+			return unknown, function.NewArgErrorf(0, "must be a list of numbers")
+		}
+		if args[0].LengthInt() == 0 {
+			return unknown, function.NewArgErrorf(0, "the list is empty")
+		}
+		if !args[0].IsWhollyKnown() {
+			return unknown, nil
+		}
+		total := cty.Zero
+		for elements := args[0].ElementIterator(); elements.Next(); {
+			_, element := elements.Element()
+			number, err := convert.Convert(element, cty.Number)
+			if err != nil || number.IsNull() {
+				return unknown, function.NewArgErrorf(0, "must be a list of numbers")
+			}
+			total = total.Add(number)
+		}
+		return total, nil
+	},
+})
+
+func notNull(result *cty.RefinementBuilder) *cty.RefinementBuilder { return result.NotNull() }
 
 // base64Encode encodes a text in base64.
 var base64Encode = function.New(&function.Spec{
