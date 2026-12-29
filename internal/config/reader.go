@@ -84,5 +84,5 @@ func (r *reader) text(dir, path string) (string, string, error) {
 
 // Again evaluates the configuration again, once its engine knows more values.
 func (c *Config) Again() (*Config, hcl.Diagnostics) {
-	return evaluate(c.parser, c.dir, c.inputs, c.Engine)
+	return evaluate(c.parser, c.dir, c.inputs, c.values, c.Engine)
 }

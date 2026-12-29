@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/hashicorp/hcl/v2"
+	"github.com/zclconf/go-cty/cty"
 )
 
 // Extension is the extension of the configuration files.
@@ -47,6 +48,7 @@ type Config struct {
 	Unset []string
 
 	inputs   map[string]string
+	values   map[string]Given
 	dir      string
 	parser   *reader
 	settings map[string]settings
@@ -60,13 +62,25 @@ type Config struct {
 // replaces their default. The engine runs the providers; it may be nil when
 // there is none.
 func Load(dir string, inputs map[string]string, engine Engine) (*Config, hcl.Diagnostics) {
-	return evaluate(newReader(), dir, inputs, engine)
+	return evaluate(newReader(), dir, inputs, nil, engine)
 }
 
-func evaluate(files *reader, dir string, inputs map[string]string, engine Engine) (config *Config, diags hcl.Diagnostics) {
+// Given is a value given to a variable, and where it comes from.
+type Given struct {
+	Value cty.Value
+	Range hcl.Range
+}
+
+// LoadWith reads a configuration like Load. Its variables get values instead of
+// texts. A sensitive value needs a sensitive variable.
+func LoadWith(dir string, values map[string]Given, engine Engine) (*Config, hcl.Diagnostics) {
+	return evaluate(newReader(), dir, nil, values, engine)
+}
+
+func evaluate(files *reader, dir string, inputs map[string]string, values map[string]Given, engine Engine) (config *Config, diags hcl.Diagnostics) {
 	config, diags = read(files, dir)
 	defer func() { diags = config.withoutSecrets(diags) }()
-	config.inputs, config.Engine = inputs, engine
+	config.inputs, config.values, config.Engine = inputs, values, engine
 	if diags.HasErrors() {
 		return config, diags
 	}
@@ -81,6 +95,7 @@ func evaluate(files *reader, dir string, inputs map[string]string, engine Engine
 		}
 	}
 	diags = append(diags, config.setInputs(inputs)...)
+	diags = append(diags, config.setValues()...)
 	if diags.HasErrors() {
 		return config, diags
 	}

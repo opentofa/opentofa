@@ -39,7 +39,11 @@ output "all" { value = "${var.given} ${var.environment} ${var.list[0]} ${module.
 	if diags.HasErrors() {
 		t.Fatal(diags)
 	}
-	text, err := json.Marshal(first.Snapshot())
+	made, err := first.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, err := json.Marshal(made)
 	if err != nil {
 		t.Fatal(err)
 	}

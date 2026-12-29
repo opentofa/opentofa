@@ -153,6 +153,9 @@ func (c *Config) setInputs(inputs map[string]string) hcl.Diagnostics {
 	maps.Copy(all, inputs)
 	for name := range c.Variables {
 		_, given := inputs[name]
+		if _, ok := c.values[name]; ok {
+			continue
+		}
 		if text, ok := os.LookupEnv(environmentPrefix + name); ok && !given && c.parser.saved == nil {
 			all[name] = text
 		}
@@ -192,6 +195,34 @@ func (c *Config) setInputs(inputs map[string]string) hcl.Diagnostics {
 			}}
 		}
 		diags = append(diags, inputDiags...)
+	}
+	return diags
+}
+
+// setValues gives the variables their values.
+func (c *Config) setValues() hcl.Diagnostics {
+	var diags hcl.Diagnostics
+	for _, name := range slices.Sorted(maps.Keys(c.values)) {
+		given := c.values[name]
+		variable, ok := c.Variables[name]
+		problem := ""
+		switch {
+		case !ok:
+			problem = "A value is given to var." + name + ", which is not declared in " + c.dir + "."
+		case IsSensitive(given.Value) && !variable.Sensitive:
+			problem = "A sensitive value is given to var." + name + ", which needs sensitive = true."
+		}
+		if problem != "" {
+			diags = append(diags, &hcl.Diagnostic{Severity: hcl.DiagError, Summary: "Invalid value", Detail: problem, Subject: given.Range.Ptr()})
+			continue
+		}
+		value, _ := given.Value.UnmarkDeep()
+		value, valueDiags := variable.convert(value, hcl.StaticExpr(value, given.Range))
+		if valueDiags.HasErrors() && variable.Sensitive {
+			valueDiags = invalid(hcl.StaticExpr(value, given.Range), "The value given to var."+name+" does not have the type of the variable. It is sensitive and is not shown.")
+		}
+		variable.Input = value
+		diags = append(diags, valueDiags...)
 	}
 	return diags
 }

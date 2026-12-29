@@ -4,10 +4,13 @@
 package config
 
 import (
+	"encoding/json"
 	"fmt"
 	"maps"
 
 	"github.com/hashicorp/hcl/v2"
+	"github.com/zclconf/go-cty/cty"
+	ctyjson "github.com/zclconf/go-cty/cty/json"
 )
 
 // Snapshot is all that the evaluation of a configuration read: its files, those
@@ -19,6 +22,8 @@ type Snapshot struct {
 	// Inputs holds the values given to the variables, those of the environment
 	// included.
 	Inputs map[string]string `json:"inputs"`
+	// Values holds the values given with their type.
+	Values map[string]json.RawMessage `json:"values,omitempty"`
 	// Lists holds the paths of the configuration files, by directory.
 	Lists map[string][]string `json:"lists"`
 	// Files holds the configuration files by path.
@@ -28,7 +33,7 @@ type Snapshot struct {
 }
 
 // Snapshot returns what was read to evaluate the configuration.
-func (c *Config) Snapshot() *Snapshot {
+func (c *Config) Snapshot() (*Snapshot, error) {
 	c.parser.mutex.Lock()
 	defer c.parser.mutex.Unlock()
 	snapshot := &Snapshot{Dir: c.dir, Inputs: maps.Clone(c.inputs), Lists: maps.Clone(c.parser.lists), Files: map[string][]byte{}, Texts: maps.Clone(c.parser.texts)}
@@ -37,13 +42,32 @@ func (c *Config) Snapshot() *Snapshot {
 			snapshot.Files[path] = c.parser.Files()[path].Bytes
 		}
 	}
-	return snapshot
+	for name, given := range c.values {
+		value, _ := given.Value.UnmarkDeep()
+		text, err := ctyjson.Marshal(value, cty.DynamicPseudoType)
+		if err != nil {
+			return nil, fmt.Errorf("var.%s: %w", name, err)
+		}
+		if snapshot.Values == nil {
+			snapshot.Values = map[string]json.RawMessage{}
+		}
+		snapshot.Values[name] = text
+	}
+	return snapshot, nil
 }
 
 // Load evaluates the configuration again. It reads no file, and no variable of
 // the environment.
 func (s *Snapshot) Load(engine Engine) (*Config, hcl.Diagnostics) {
-	return evaluate(s.reader(), s.Dir, s.Inputs, engine)
+	values := map[string]Given{}
+	for name, text := range s.Values {
+		value, err := ctyjson.Unmarshal(text, cty.DynamicPseudoType)
+		if err != nil {
+			return &Config{}, hcl.Diagnostics{{Severity: hcl.DiagError, Summary: "Invalid saved plan", Detail: "The value of var." + name + " cannot be read."}}
+		}
+		values[name] = Given{Value: value}
+	}
+	return evaluate(s.reader(), s.Dir, s.Inputs, values, engine)
 }
 
 // Requirements returns the published providers that the configuration needs.

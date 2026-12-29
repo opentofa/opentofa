@@ -66,14 +66,17 @@ type savedChange struct {
 // Save returns the plan as it is kept in a file. The sum is the one of the state
 // that it was made from.
 func (p *Plan) Save(sum string, locks registry.Locks) (*Saved, error) {
+	configuration, err := p.configuration.Snapshot()
+	if err != nil {
+		return nil, err
+	}
 	saved := &Saved{Kind: savedKind, Format: savedFormat, MadeAt: time.Now().UTC().Truncate(time.Second),
-		Configuration: p.configuration.Snapshot(), Bucket: p.store.Bucket(), State: sum, Locks: locks}
+		Configuration: configuration, Bucket: p.store.Bucket(), State: sum, Locks: locks}
 	if p.engine != nil {
 		saved.Remote = p.engine.remote.saved
 	}
 	var text strings.Builder
-	err := p.Show(&text)
-	if err != nil {
+	if err = p.Show(&text); err != nil {
 		return nil, err
 	}
 	saved.Text = text.String()
