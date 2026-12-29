@@ -193,3 +193,23 @@ func TestProgramThatIsNotAProvider(t *testing.T) {
 		}
 	}
 }
+
+func TestPlanKeepsWhatIsIgnored(t *testing.T) {
+	each(t, func(t *testing.T, program string) {
+		p, _ := start(t, program)
+		size := cty.NumberIntVal
+		ignored := provider.Ignored{Paths: []cty.Path{cty.GetAttrPath("size")}}
+		for _, name := range []string{"a", providertest.Legacy} {
+			planned, diags := p.PlanIgnoring(t.Context(), thing, provider.Object{Value: declare(name, size(1), 80)}, declare(name, size(2), 81), ignored)
+			check(t, diags)
+			if got := planned.Value.GetAttr("size"); !got.RawEquals(size(1)) || !planned.Declared.RawEquals(declare(name, size(1), 81)) {
+				t.Errorf("%s: got the size %#v and the declaration %#v, want the former size", name, got, planned.Declared)
+			}
+		}
+		planned, diags := p.PlanIgnoring(t.Context(), thing, provider.Object{Value: cty.NullVal(p.Resources[thing].Type())}, declare("a", size(2)), ignored)
+		check(t, diags)
+		if got := planned.Value.GetAttr("size"); !got.RawEquals(size(2)) {
+			t.Errorf("creation: got %#v, want the declared size", got)
+		}
+	})
+}

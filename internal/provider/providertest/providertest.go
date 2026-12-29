@@ -361,6 +361,10 @@ func (s *server) ImportResourceState(_ context.Context, r *tfplugin5.ImportResou
 	return response, err
 }
 
+// Legacy is the name of an object that is always planned with another size than the
+// declared one, as only the providers of the old type system can.
+const Legacy = "legacy"
+
 func (*server) PlanResourceChange(_ context.Context, r *tfplugin5.PlanResourceChange_Request) (*tfplugin5.PlanResourceChange_Response, error) {
 	proposed, err := read(r.ProposedNewState)
 	if err != nil || proposed.IsNull() {
@@ -379,6 +383,10 @@ func (*server) PlanResourceChange(_ context.Context, r *tfplugin5.PlanResourceCh
 		if values[name].IsNull() {
 			values[name] = cty.UnknownVal(cty.String)
 		}
+	}
+	if size := values["size"]; values["name"].RawEquals(cty.StringVal(Legacy)) && size.IsKnown() && !size.IsNull() {
+		response.LegacyTypeSystem = true
+		values["size"] = size.Add(cty.NumberIntVal(1000))
 	}
 	if !values["rule"].IsKnown() {
 		response.PlannedState, err = write(cty.ObjectVal(values))
