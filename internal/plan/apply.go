@@ -126,6 +126,12 @@ func (c *Change) sharesMachine(other *Change) bool {
 }
 
 func (p *Plan) apply(change *Change, expected bool, done func(*Change)) error {
+	if change.Action != None || expected {
+		// A change that could not be saved is not made.
+		if err := p.store.Ready(); err != nil {
+			return err
+		}
+	}
 	if change.Action == Run {
 		return p.operate(change, done)
 	}
