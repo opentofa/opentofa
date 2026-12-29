@@ -46,6 +46,8 @@ Command options:
                     line end
   -json             with output, as JSON, with the sensitive values; with show,
                     as JSON, without them
+  -write            with docs, put it in README.md, between its two markers
+  -check            with docs, fail when README.md is missing or out of date
 
 Options:
   -chdir=DIR  go to this directory before anything else
