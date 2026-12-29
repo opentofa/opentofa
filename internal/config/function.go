@@ -51,6 +51,7 @@ func functions(dir string, read readerOfText) map[string]function.Function {
 		"max":          stdlib.MaxFunc,
 		"merge":        stdlib.MergeFunc,
 		"min":          stdlib.MinFunc,
+		"nonsensitive": nonsensitive,
 		"one":          one,
 		"range":        stdlib.RangeFunc,
 		"regex":        stdlib.RegexFunc,
@@ -290,6 +291,20 @@ var coalesce = function.New(&function.Spec{
 			}
 		}
 		return cty.UnknownVal(shared), errors.New("every argument is null or an empty text")
+	},
+})
+
+// nonsensitive returns a value that can be shown. What is sensitive inside a
+// list or an object stays so.
+var nonsensitive = function.New(&function.Spec{
+	Params: []function.Parameter{{
+		Name: "value", Type: cty.DynamicPseudoType, AllowDynamicType: true, AllowUnknown: true, AllowNull: true, AllowMarked: true,
+	}},
+	Type: func(args []cty.Value) (cty.Type, error) { return args[0].Type(), nil },
+	Impl: func(args []cty.Value, _ cty.Type) (cty.Value, error) {
+		value, marks := args[0].Unmark()
+		delete(marks, sensitive)
+		return value.WithMarks(marks), nil
 	},
 })
 
