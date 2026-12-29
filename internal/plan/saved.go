@@ -79,7 +79,7 @@ func (p *Plan) Save(home, sum string, locks registry.Locks) (*Saved, error) {
 	if err != nil {
 		return nil, err
 	}
-	saved := &Saved{Kind: savedKind, Format: savedFormat, MadeAt: time.Now().UTC().Truncate(time.Second),
+	saved := &Saved{Kind: savedKind, Format: savedFormat, MadeAt: p.date(),
 		Configuration: configuration, Home: home, Bucket: p.store.Bucket(), Clear: p.store.IsInClear(), State: sum, Locks: locks}
 	if p.engine != nil {
 		saved.Remote = p.engine.remote.saved

@@ -41,6 +41,8 @@ type source struct {
 	saved *plan.Saved
 	// out is the file that gets the plan, empty for none.
 	out string
+	// asJSON tells to show the plan as JSON, and nothing else on the output.
+	asJSON bool
 }
 
 func (s source) load(engine config.Engine) (*config.Config, hcl.Diagnostics) {

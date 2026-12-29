@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/hashicorp/hcl/v2"
 
@@ -156,6 +157,8 @@ type Plan struct {
 	evaluating sync.Mutex
 	current    *config.Config
 	generation int
+	// madeAt is when the plan was first described or saved.
+	madeAt time.Time
 }
 
 // Close ends the connections to the machines, and the providers.

@@ -95,6 +95,17 @@ type variableDescription struct {
 	Sensitive bool            `json:"sensitive"`
 }
 
+// date returns when the plan was made. It stays the same.
+func (p *Plan) date() time.Time {
+	if p.madeAt.IsZero() {
+		p.madeAt = time.Now().UTC().Truncate(time.Second)
+	}
+	return p.madeAt
+}
+
+// Describe returns the plan as JSON, without what must not be shown.
+func (p *Plan) Describe() ([]byte, error) { return p.describe(p.date()) }
+
 // describe returns the changes of the plan as JSON.
 func (p *Plan) describe(madeAt time.Time) ([]byte, error) {
 	shown := description{Format: describedFormat, Version: version.Version, MadeAt: madeAt, Changes: []changeDescription{}, Unchanged: []changeDescription{}, Outputs: map[string]outputDescription{}}

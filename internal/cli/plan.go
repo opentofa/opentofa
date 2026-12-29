@@ -23,12 +23,13 @@ func showPlan(args []string, stdout, stderr io.Writer) int {
 	flags := newFlags("plan")
 	sshConfig, parallelism := addSSHConfig(flags), addParallelism(flags)
 	out := flags.String("out")
+	asJSON := flags.Bool("json", false)
 	from, code, ok := parseSource(flags, args, stdout, stderr)
 	if !ok {
 		return code
 	}
-	from.sshConfig, from.parallelism, from.out = *sshConfig, *parallelism, *out
-	if from.out != "" {
+	from.sshConfig, from.parallelism, from.out, from.asJSON = *sshConfig, *parallelism, *out, *asJSON
+	if from.out != "" || from.asJSON {
 		var err error
 		if from, err = one(from); err != nil {
 			return failure(stderr, err)
@@ -43,7 +44,7 @@ func showPlan(args []string, stdout, stderr io.Writer) int {
 // changes to make are changing.
 func planOne(from source, stdout, stderr io.Writer, changing map[string]bool) int {
 	var missing *errNotApplied
-	if err := from.fill(); errors.As(err, &missing) && from.out == "" {
+	if err := from.fill(); errors.As(err, &missing) && from.out == "" && !from.asJSON {
 		changing[from.unit.Name] = true
 		return printTo(stdout, "Not planned: "+missing.Error()+".\n")
 	} else if err != nil {
@@ -135,15 +136,30 @@ func makePlan(planned planner, recall bool, from source, store *state.Store, std
 	if from.saved != nil {
 		err = from.saved.Check(changes)
 	}
-	if err == nil {
+	messages := stdout
+	if from.asJSON {
+		messages = stderr
+	} else if err == nil {
 		err = changes.Show(stdout)
 	}
 	if err == nil && from.out != "" {
-		err = savePlan(changes, from, sum, installed.Locks(), from.out, stdout, stderr)
+		err = savePlan(changes, from, sum, installed.Locks(), from.out, messages, stderr)
+	}
+	if err == nil && from.asJSON {
+		err = describePlan(changes, stdout)
 	}
 	if err != nil {
 		_ = changes.Close()
 		return nil, failure(stderr, err)
 	}
 	return changes, ExitOK
+}
+
+// describePlan writes a plan as JSON.
+func describePlan(changes *plan.Plan, stdout io.Writer) error {
+	text, err := changes.Describe()
+	if err == nil {
+		_, err = stdout.Write(append(text, '\n'))
+	}
+	return err
 }
