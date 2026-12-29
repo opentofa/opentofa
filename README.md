@@ -12,6 +12,7 @@ opentofa is the project, `tofa` its command.
 
 ```bash
 tofa validate               # check the configuration of a directory
+tofa test                   # run the tests of a configuration or a module
 tofa plan                   # show the changes to make
 tofa apply                  # show the changes, then make them once confirmed
 tofa apply -auto-approve    # make them without asking
@@ -532,6 +533,57 @@ site changes. `lab/config/` uses it.
 | `port` | port to listen on, `8080` by default |
 
 Its output `url` is the address of the site.
+
+## Tests of a configuration
+
+`tofa test` checks what a configuration or a module gives for some
+values. It computes the configuration and reaches no machine, so it needs neither
+an access nor a state. The tests are the `.hcl` files of its `tests/`
+directory, such as `modules/motd/tests/text.hcl`:
+
+```hcl
+host "web" {
+  address = "192.0.2.10"
+}
+
+variables {
+  host = host.web
+}
+
+run "default" {
+  assert {
+    condition = file.motd.content == "Welcome\n"
+  }
+}
+
+run "text" {
+  variables {
+    text = "Hello"
+  }
+  assert {
+    condition     = strcontains(file.motd.content, "Hello")
+    error_message = "The text is not in the file."
+  }
+}
+
+run "wrong_text" {
+  variables {
+    text = ["a", "b"]
+  }
+  expect_error = "string required"
+}
+```
+
+- Each `run` is a test, on its own. Its `variables` replace those of the file,
+  and the variables without a default need a value. The environment
+  variables `TOFA_VAR_NAME` are not read.
+- The `host` blocks of the file are names and addresses to give to a module.
+- `condition` refers to the declarations of the configuration as they do
+  between themselves, and to its outputs with `output.NAME`. When it is false, the
+  values it uses are shown, unless they are sensitive.
+- `expect_error` is a part of the error that the configuration must have. Such
+  a test has no `assert`.
+- The command exits with 1 when a test fails, or when there is none.
 
 ## Actions
 
