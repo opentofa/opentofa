@@ -27,6 +27,7 @@ import (
 // what is declared, unless it has a state to compare it with.
 type Engine struct {
 	context context.Context
+	remote  remoteStates
 	// cancel kills the providers, even those that are starting.
 	cancel  context.CancelFunc
 	signals chan os.Signal
