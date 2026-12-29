@@ -34,27 +34,30 @@ func keyFile() (string, error) {
 	return filepath.Join(home, "tofa", "key.txt"), nil
 }
 
-// place returns the bucket of the state of a configuration, nil when it is on
-// this computer.
-func place(dir string) (*state.Bucket, error) {
-	backend, files, diags := config.ReadBackend(dir)
-	if diags.HasErrors() {
-		return nil, &configurationError{Diagnostics: diags, files: files}
-	}
-	return (*state.Bucket)(backend), nil
+// place is where and how the state of a configuration is kept.
+type place struct {
+	// home is the directory next to which the state is, and bucket the one that has
+	// it, nil for this computer.
+	home   string
+	bucket *state.Bucket
+	// inClear tells that the state is not encrypted.
+	inClear bool
 }
 
-// placeOf returns the directory next to which the state of a configuration, or of
-// a unit, is, and the bucket that has it, nil for this computer.
-func placeOf(from source) (home string, bucket *state.Bucket, err error) {
+// placeOf returns the place of the state of a configuration, or of a unit.
+func placeOf(from source) (place, error) {
 	if from.stack != nil {
+		var bucket *state.Bucket
 		if backend := from.stack.Backend; backend != nil {
 			bucket = &state.Bucket{Bucket: backend.Bucket, Path: backend.Path + "/" + from.unit.Name, Region: backend.Region, Endpoint: backend.Endpoint}
 		}
-		return from.home, bucket, nil
+		return place{from.home, bucket, from.stack.Clear}, nil
 	}
-	bucket, err = place(from.dir)
-	return from.dir, bucket, err
+	declared, files, diags := config.ReadBackend(from.dir)
+	if diags.HasErrors() {
+		return place{}, &configurationError{Diagnostics: diags, files: files}
+	}
+	return place{from.dir, (*state.Bucket)(declared.Backend), declared.Clear}, nil
 }
 
 // store returns the state of a configuration, or of a unit, and the file of its
@@ -64,12 +67,20 @@ func store(from source) (*state.Store, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	home, bucket, err := placeOf(from)
+	at, err := placeOf(from)
 	if err != nil {
 		return nil, "", err
 	}
-	saved, err := state.Open(home, key, bucket)
+	saved, err := at.open(key)
 	return saved, key, err
+}
+
+func (p place) open(key string) (*state.Store, error) {
+	saved, err := state.Open(p.home, key, p.bucket)
+	if err == nil && p.inClear {
+		saved.InClear()
+	}
+	return saved, err
 }
 
 // storeOf returns the state of what a command names: a configuration, or the unit
@@ -113,6 +124,9 @@ func remoteOutputs(source *config.RemoteState) (map[string]*state.Output, error)
 		from = bucket.String()
 		if saved, err = state.ReadBucket(key, bucket); err != nil {
 			return nil, err
+		}
+		if source.Clear {
+			saved.InClear()
 		}
 	} else {
 		var err error

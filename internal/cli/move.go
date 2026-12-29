@@ -34,11 +34,11 @@ func migrateState(from source, stdout, stderr io.Writer) int {
 	if err != nil {
 		return failure(stderr, err)
 	}
-	home, bucket, err := placeOf(from)
+	at, err := placeOf(from)
 	if err != nil {
 		return failure(stderr, err)
 	}
-	saved, former, err := state.Move(home, key, bucket)
+	saved, former, err := state.Move(at.home, key, at.bucket, at.inClear)
 	var there *state.AlreadyError
 	if errors.As(err, &there) {
 		return printTo(stdout, "The state is where the configuration keeps it: it is not moved.\n")
@@ -47,7 +47,11 @@ func migrateState(from source, stdout, stderr io.Writer) int {
 		return failure(stderr, err)
 	}
 	warnNewKey(stderr, saved, key)
-	return printTo(stdout, fmt.Sprintf("The state was %s. It is now where the configuration keeps it.\n", former))
+	how := ""
+	if at.inClear {
+		how = ", in clear: whoever can read it reads its secrets"
+	}
+	return printTo(stdout, fmt.Sprintf("The state was %s. It is now where the configuration keeps it%s.\n", former, how))
 }
 
 // forceUnlock removes the lock of a command that no longer runs.

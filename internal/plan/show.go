@@ -34,6 +34,7 @@ func (p *Plan) Show(w io.Writer) error {
 		return err
 	}
 	text.WriteString(p.summary())
+	text.WriteString(p.store.Notice())
 	_, err := io.WriteString(w, text.String())
 	return err
 }

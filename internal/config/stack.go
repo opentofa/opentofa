@@ -25,7 +25,9 @@ type Stack struct {
 	Files map[string]*hcl.File
 	// Backend is where the states are, nil for this computer.
 	Backend *Backend
-	Units   map[string]*Unit
+	// Clear tells that the states are not encrypted.
+	Clear bool
+	Units map[string]*Unit
 	// Order holds the names of the units, each one after those it depends on.
 	Order []string
 
@@ -94,8 +96,8 @@ func ReadStack(dir string) (*Stack, hcl.Diagnostics) {
 			}
 		}
 	}
-	var stateDiags hcl.Diagnostics
-	stack.Backend, stateDiags = decodeBackends(states)
+	place, stateDiags := decodeBackends(states)
+	stack.Backend, stack.Clear = place.Backend, place.Clear
 	if diags = append(diags, stateDiags...); diags.HasErrors() {
 		return stack, diags
 	}
@@ -268,8 +270,8 @@ func withoutValues(diags hcl.Diagnostics) hcl.Diagnostics {
 // checkSource tells what is wrong with a configuration as a unit: the stack tells
 // where its state is.
 func (s *Stack) checkSource(unit *Unit) hcl.Diagnostics {
-	backend, _, diags := ReadBackend(unit.Dir)
-	if diags.HasErrors() || backend == nil {
+	place, _, diags := ReadBackend(unit.Dir)
+	if diags.HasErrors() || !place.Declared {
 		return nil
 	}
 	return hcl.Diagnostics{{Severity: hcl.DiagError, Summary: "Two places for a state", Detail: unit.Dir + " has a state block. The units of a stack have theirs where the stack tells: remove it.", Subject: unit.Range.Ptr()}}

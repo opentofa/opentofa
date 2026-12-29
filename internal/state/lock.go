@@ -12,7 +12,9 @@ import (
 	"io/fs"
 	"os"
 	"os/user"
+	"strings"
 	"time"
+	"unicode"
 )
 
 // ErrLockLost reports that the lock of the command was removed.
@@ -26,6 +28,10 @@ type lockInfo struct {
 	ID     string    `json:"id,omitempty"`
 	Holder string    `json:"holder,omitempty"`
 	Since  time.Time `json:"since,omitzero"`
+	// Nonce makes each free lock in clear another version of the object.
+	Nonce string `json:"nonce,omitempty"`
+	// sealed tells that it was encrypted.
+	sealed bool
 }
 
 // heldLock is the lock of this command.
@@ -72,22 +78,31 @@ func (b *bucketFiles) readLock() (info lockInfo, tag string, err error) {
 	if err != nil {
 		return info, "", err
 	}
-	text, err := b.open(lockName, sealed)
+	text, err := b.store.openAny(lockName, sealed)
 	if err != nil {
 		return info, "", err
 	}
 	if err := json.Unmarshal(text, &info); err != nil {
 		return info, "", b.failure(lockName, err)
 	}
+	info.sealed = isSealed(sealed)
+	// Anyone may have written what is in clear, and the messages show it.
+	if strings.ContainsFunc(info.ID, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) || !isPrintable(info.Holder) {
+		return info, "", b.failure(lockName, errDamaged)
+	}
 	return info, tag, nil
 }
 
-func (b *bucketFiles) sealLock(info lockInfo) ([]byte, error) {
-	text, err := json.Marshal(info)
-	if err != nil {
-		return nil, err
+// writeLock returns the content of a lock, encrypted if it is to be sealed.
+func (b *bucketFiles) writeLock(info lockInfo, sealed bool) ([]byte, error) {
+	if !sealed && info.ID == "" {
+		info.Nonce = rand.Text()
 	}
-	return b.seal(text)
+	text, err := json.Marshal(info)
+	if err != nil || !sealed {
+		return text, err
+	}
+	return b.store.encrypt(text)
 }
 
 func (b *bucketFiles) lock() (unlock func() error, err error) {
@@ -99,7 +114,7 @@ func (b *bucketFiles) lock() (unlock func() error, err error) {
 	if err != nil {
 		return nil, err
 	}
-	left, err := b.unsent().exists(fileName)
+	left, err := hasState(b.unsent())
 	switch {
 	case err != nil:
 	case left:
@@ -122,7 +137,7 @@ func (b *bucketFiles) takeAgain(id string) error {
 	if current.ID == "" || current.ID != id {
 		return b.take()
 	}
-	free, err := b.sealLock(lockInfo{})
+	free, err := b.writeLock(lockInfo{}, current.sealed)
 	if err != nil {
 		return err
 	}
@@ -141,21 +156,23 @@ func (b *bucketFiles) take() error {
 	if current.ID != "" {
 		return b.locked(current)
 	}
-	if tag == "" {
-		// A lock made with another key would keep the others out.
-		if err := b.checkKey(); err != nil {
+	sealed := !b.store.inClear
+	if sealed && !current.sealed {
+		// A lock made with another key would keep the others out, and so would an
+		// encrypted one next to a state in clear.
+		if sealed, err = b.checkState(); err != nil {
 			return err
 		}
 	}
 	info := lockInfo{ID: rand.Text(), Holder: holder(), Since: time.Now().UTC().Truncate(time.Second)}
-	free, errFree := b.sealLock(lockInfo{})
-	sealed, errInfo := b.sealLock(info)
+	free, errFree := b.writeLock(lockInfo{}, sealed)
+	content, errInfo := b.writeLock(info, sealed)
 	if err := errors.Join(errFree, errInfo); err != nil {
 		return err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), patience)
 	defer cancel()
-	tag, err = b.put(ctx, lockName, sealed, tag)
+	tag, err = b.put(ctx, lockName, content, tag)
 	if errors.Is(err, errChanged) {
 		if current, _, readErr := b.readLock(); readErr == nil && current.ID != "" {
 			return b.locked(current)
@@ -164,7 +181,7 @@ func (b *bucketFiles) take() error {
 	if err != nil {
 		return err
 	}
-	if err := b.probe(ctx, sealed); err != nil {
+	if err := b.probe(ctx, content); err != nil {
 		if errors.Is(err, errNoConditions) {
 			return errors.Join(err, b.remove(lockName))
 		}
@@ -181,16 +198,23 @@ func (b *bucketFiles) locked(info lockInfo) error {
 	return &LockedError{Place: b.String(), ID: info.ID, Holder: info.Holder, Since: info.Since}
 }
 
-// checkKey checks that the key reads the state, if there is one.
-func (b *bucketFiles) checkKey() error {
-	sealed, _, err := b.get(fileName)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
+// checkState checks that the key reads the state, if there is one, and tells
+// whether the state can have an encrypted lock: one in clear cannot, as those who
+// share it may have no key.
+func (b *bucketFiles) checkState() (sealed bool, err error) {
+	content, _, err := b.get(fileName)
 	if err == nil {
-		_, err = b.open(fileName, sealed)
+		_, err = b.store.open(fileName, content)
+		return true, err
 	}
-	return err
+	if !errors.Is(err, fs.ErrNotExist) {
+		return false, err
+	}
+	tag, err := b.version(clearName)
+	if err == nil && tag != "" && !b.store.trusted {
+		err = b.failure(clearName, ErrInClear)
+	}
+	return tag == "", err
 }
 
 // probe checks that the server refuses the writes whose condition is false. It
@@ -264,7 +288,7 @@ func (s *Store) Unlock(id string) error {
 	if info.ID != id {
 		return fmt.Errorf("this is not the ID of the lock: %w", b.locked(info))
 	}
-	free, err := b.sealLock(lockInfo{})
+	free, err := b.writeLock(lockInfo{}, info.sealed)
 	if err != nil {
 		return err
 	}

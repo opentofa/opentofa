@@ -5,6 +5,7 @@
 package state
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,7 +25,7 @@ const Directory = ".tofa"
 const (
 	format   = 1
 	fileName = "state.age"
-	// clearName is the state of the versions that did not encrypt it.
+	// clearName is the state in clear.
 	clearName = "state.json"
 	lockName  = "lock"
 )
@@ -148,7 +149,7 @@ type Version struct {
 	AppliedAt time.Time `json:"applied_at"`
 }
 
-// Store reads and writes the state in a directory, encrypted.
+// Store reads and writes the state, encrypted unless InClear was called.
 type Store struct {
 	// KeyCreated tells that there was no key and that one was made.
 	KeyCreated bool
@@ -163,8 +164,17 @@ type Store struct {
 	salt  []byte
 	// locked is called once the state is locked, nil for nothing.
 	locked func() error
-	// clear tells that the state found was not encrypted.
-	clear bool
+	// inClear tells that the state is written in clear.
+	inClear bool
+	// trusted tells that a state in clear can be read by a store that encrypts. In a
+	// bucket, it may be there instead of an encrypted one that nobody but the
+	// owners of the key could have written.
+	trusted bool
+	// former is the text of the state that was read, when it was not in the form
+	// that this store writes. Convert then changes it.
+	former []byte
+	// converted tells that no state is left in the other form.
+	converted bool
 }
 
 // NewStore returns the store of the configuration of a directory. Nothing is
@@ -172,7 +182,7 @@ type Store struct {
 // saved for the first time.
 func NewStore(configuration, keyFile string) *Store {
 	dir := filepath.Join(configuration, Directory)
-	return &Store{dir: dir, files: localFiles(dir), keyFile: keyFile}
+	return &Store{dir: dir, files: localFiles(dir), keyFile: keyFile, trusted: true}
 }
 
 // Lock keeps other commands from changing the state until the returned function
@@ -187,23 +197,61 @@ func (s *Store) Lock() (unlock func() error, err error) {
 	return unlock, err
 }
 
-// Read returns the state, empty when nothing was applied yet.
+// Read returns the state, empty when nothing was applied yet. Both forms are read,
+// first the one that the store writes: an interrupted conversion leaves the same
+// state in both.
 func (s *Store) Read() (*State, error) {
-	name := fileName
-	text, err := s.decrypt(name)
+	name, former := stateName(s.inClear), false
+	text, err := s.readState(name)
 	if errors.Is(err, fs.ErrNotExist) {
-		name = clearName
-		text, err = s.files.read(name)
-		s.clear = err == nil
+		name, former = stateName(!s.inClear), true
+		text, err = s.readState(name)
 	}
+	s.former = nil
 	if errors.Is(err, fs.ErrNotExist) {
+		if err := s.files.gone(); err != nil {
+			return nil, err
+		}
 		return &State{Format: format, Resources: map[string]*Resource{}, Objects: map[string]*Object{}}, nil
 	}
 	if err != nil {
 		return nil, err
 	}
+	state, err := s.decode(name, text)
+	if err != nil {
+		return nil, err
+	}
+	// Whoever read a state in clear knows its salt.
+	s.salt = nil
+	if name == fileName {
+		s.salt = state.Salt
+	}
+	if former {
+		s.former, s.converted = text, false
+	}
+	return state, nil
+}
+
+func (s *Store) readState(name string) ([]byte, error) {
+	if name == fileName {
+		return s.decrypt(name)
+	}
+	text, err := s.files.read(name)
+	if err == nil && !s.inClear && !s.trusted {
+		return nil, fmt.Errorf("%s: %w", s.files.path(name), ErrInClear)
+	}
+	return text, err
+}
+
+func (s *Store) decode(name string, text []byte) (*State, error) {
 	state := &State{}
-	if err := json.Unmarshal(text, state); err != nil {
+	// The values are compared as they were before they were indented.
+	var compact bytes.Buffer
+	err := json.Compact(&compact, text)
+	if err == nil {
+		err = json.Unmarshal(compact.Bytes(), state)
+	}
+	if err != nil {
 		return nil, fmt.Errorf("%s: %w", s.files.path(name), err)
 	}
 	if state.Format != format {
@@ -215,37 +263,42 @@ func (s *Store) Read() (*State, error) {
 	if state.Objects == nil {
 		state.Objects = map[string]*Object{}
 	}
-	s.salt = state.Salt
 	return state, nil
 }
 
 // Write saves the state. The store must be locked.
 func (s *Store) Write(state *State) error {
-	if err := s.encryptContents(state); err != nil {
+	if err := s.Convert(); err != nil {
 		return err
+	}
+	state.Serial++
+	return s.write(state)
+}
+
+// write saves a state in the form of the store.
+func (s *Store) write(state *State) error {
+	text, err := s.encode(state)
+	if err != nil {
+		return err
+	}
+	return s.files.write(stateName(s.inClear), text)
+}
+
+func (s *Store) encode(state *State) ([]byte, error) {
+	if s.inClear {
+		state.Salt = nil
+		return Readable(state)
 	}
 	salt, err := s.contentSalt()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	state.Salt = salt
-	state.Serial++
 	text, err := json.Marshal(state)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	encrypted, err := s.encrypt(text)
-	if err != nil {
-		return err
-	}
-	if err := s.files.write(fileName, encrypted); err != nil {
-		return err
-	}
-	if err := s.files.remove(clearName); err != nil {
-		return err
-	}
-	s.clear = false
-	return nil
+	return s.encrypt(text)
 }
 
 // writeFile replaces a file at once, so that an interruption leaves the old

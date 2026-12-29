@@ -47,7 +47,7 @@ func (p *place) want(bucket *state.Bucket, address, digest, content string) {
 
 func (p *place) move(bucket *state.Bucket) error {
 	p.Helper()
-	_, _, err := state.Move(p.dir, p.key, bucket)
+	_, _, err := state.Move(p.dir, p.key, bucket, false)
 	return err
 }
 

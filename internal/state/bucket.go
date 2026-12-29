@@ -65,9 +65,8 @@ type bucketFiles struct {
 	client *s3.Client
 	// here is the directory of the state on this computer, empty to only read.
 	here localFiles
-	// seal and open encrypt and decrypt the lock.
-	seal func(text []byte) ([]byte, error)
-	open func(name string, text []byte) ([]byte, error)
+	// store has the form of the files, and the key.
+	store *Store
 	// direct tells that a move writes: a failure leaves nothing here.
 	direct bool
 
@@ -109,12 +108,13 @@ func NewBucketStore(configuration, keyFile string, bucket Bucket) (*Store, error
 			options.BaseEndpoint, options.UsePathStyle = aws.String(bucket.Endpoint), true
 		}
 		// The compatible servers do not all know the other checksums, and age
-		// already detects a change.
+		// already detects a change of what is encrypted.
 		options.RequestChecksumCalculation = aws.RequestChecksumCalculationWhenRequired
 		options.ResponseChecksumValidation = aws.ResponseChecksumValidationWhenRequired
 	})
 	store := NewStore(configuration, keyFile)
-	store.files = &bucketFiles{Bucket: bucket, client: client, here: localFiles(filepath.Join(configuration, Directory)), seal: store.encrypt, open: store.open}
+	store.files = &bucketFiles{Bucket: bucket, client: client, here: localFiles(filepath.Join(configuration, Directory)), store: store}
+	store.trusted = false
 	return store, nil
 }
 
@@ -256,7 +256,8 @@ func (b *bucketFiles) put(ctx context.Context, name string, content []byte, tag 
 		return written, err
 	}
 	// The answer to a first try may have been lost. What is encrypted is never
-	// twice the same: the same content is this one.
+	// twice the same, nor is a lock or a state in clear, which have a random text
+	// and a serial: the same content is this one.
 	current, found, getErr := b.get(name)
 	if getErr == nil && bytes.Equal(current, content) {
 		return found, nil
@@ -265,10 +266,7 @@ func (b *bucketFiles) put(ctx context.Context, name string, content []byte, tag 
 }
 
 func (b *bucketFiles) read(name string) ([]byte, error) {
-	if name == clearName {
-		return nil, fs.ErrNotExist
-	}
-	if name == fileName {
+	if isState(name) {
 		if left, err := b.hasUnsent(); err != nil {
 			return nil, err
 		} else if left {
@@ -278,12 +276,7 @@ func (b *bucketFiles) read(name string) ([]byte, error) {
 		return b.unsent().read(name)
 	}
 	content, tag, err := b.get(name)
-	if name == fileName && errors.Is(err, fs.ErrNotExist) && !b.direct {
-		if moved := b.errMoved(); moved != nil {
-			return nil, moved
-		}
-	}
-	if name == fileName && (err == nil || errors.Is(err, fs.ErrNotExist)) {
+	if name == stateName(b.store.inClear) && (err == nil || errors.Is(err, fs.ErrNotExist)) {
 		b.mutex.Lock()
 		b.tag = tag
 		b.mutex.Unlock()
@@ -296,7 +289,7 @@ func (b *bucketFiles) exists(name string) (bool, error) {
 		return true, nil
 	}
 	tag, err := b.version(name)
-	if err != nil && name != fileName {
+	if err != nil && !isState(name) {
 		// The content is written again, or waits here.
 		return false, nil
 	}
@@ -304,15 +297,21 @@ func (b *bucketFiles) exists(name string) (bool, error) {
 }
 
 func (b *bucketFiles) write(name string, content []byte) error {
-	if name == fileName {
-		return b.writeState(content)
+	if isState(name) {
+		return b.writeState(name, content)
 	}
 	return b.writeContent(name, content)
 }
 
 func (b *bucketFiles) remove(name string) error {
-	if name == clearName {
-		return nil
+	if isState(name) {
+		// It may be the one of another command once the lock is lost.
+		b.mutex.Lock()
+		err := b.checkLock()
+		b.mutex.Unlock()
+		if err != nil {
+			return err
+		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), patience)
 	defer cancel()

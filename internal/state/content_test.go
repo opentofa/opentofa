@@ -41,8 +41,8 @@ func TestContentReportsDamage(t *testing.T) {
 	store := newStore(t.TempDir())
 	a, errA := store.PutContent([]byte("a"))
 	b, errB := store.PutContent([]byte("b"))
-	nameA, errNameA := store.contentName(a)
-	nameB, errNameB := store.contentName(b)
+	nameA, _, errNameA := store.contentNames(a)
+	nameB, _, errNameB := store.contentNames(b)
 	if err := errors.Join(errA, errB, errNameA, errNameB, os.Rename(store.files.path(nameA), store.files.path(nameB))); err != nil {
 		t.Fatal(err)
 	}

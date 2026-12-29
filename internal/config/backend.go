@@ -22,19 +22,31 @@ type Backend struct {
 	Endpoint string
 }
 
-// backendKind is the only kind of state block.
-const backendKind = "s3"
+// The kinds of state block.
+const (
+	backendKind = "s3"
+	localKind   = "local"
+)
 
-// ReadBackend returns where the configuration of a directory keeps its state,
-// nil for the default. It is read before anything has a value, and without the
+// StatePlace is where and how a configuration keeps its state.
+type StatePlace struct {
+	// Backend is the bucket, nil for this computer.
+	Backend *Backend
+	// Clear tells that the state is not encrypted.
+	Clear bool
+	// Declared tells that a state block says so.
+	Declared bool
+}
+
+// ReadBackend returns where the configuration of a directory keeps its state. It is read before anything has a value, and without the
 // rest of the configuration. The files give the source of the diagnostics. A
 // directory without configuration keeps its state as by default.
-func ReadBackend(dir string) (backend *Backend, files map[string]*hcl.File, diags hcl.Diagnostics) {
+func ReadBackend(dir string) (place StatePlace, files map[string]*hcl.File, diags hcl.Diagnostics) {
 	parser := hclparse.NewParser()
 	defer func() { diags = (&Config{Files: files}).withoutSecrets(diags) }()
 	paths, listDiags := list(dir)
 	if listDiags.HasErrors() {
-		return nil, parser.Files(), nil
+		return place, parser.Files(), nil
 	}
 	var blocks hcl.Blocks
 	for _, path := range paths {
@@ -48,10 +60,10 @@ func ReadBackend(dir string) (backend *Backend, files map[string]*hcl.File, diag
 		blocks = append(blocks, content.Blocks...)
 	}
 	if diags.HasErrors() {
-		return nil, parser.Files(), diags
+		return place, parser.Files(), diags
 	}
-	backend, diags = decodeBackends(blocks)
-	return backend, parser.Files(), diags
+	place, diags = decodeBackends(blocks)
+	return place, parser.Files(), diags
 }
 
 var stateHeader = hcl.BlockHeaderSchema{Type: "state", LabelNames: []string{"kind"}}
@@ -68,16 +80,16 @@ func (c *Config) decodeState(block *hcl.Block) hcl.Diagnostics {
 }
 
 // decodeBackends decodes the state blocks of a configuration, one at most.
-func decodeBackends(blocks hcl.Blocks) (*Backend, hcl.Diagnostics) {
+func decodeBackends(blocks hcl.Blocks) (StatePlace, hcl.Diagnostics) {
 	if len(blocks) == 0 {
-		return nil, nil
+		return StatePlace{}, nil
 	}
 	var diags hcl.Diagnostics
 	for _, block := range blocks[1:] {
 		diags = append(diags, duplicate("The place of the state", block.DefRange, blocks[0].DefRange))
 	}
-	backend, backendDiags := decodeBackend(blocks[0])
-	return backend, append(diags, backendDiags...)
+	place, placeDiags := decodeBackend(blocks[0])
+	return place, append(diags, placeDiags...)
 }
 
 var (
@@ -85,19 +97,41 @@ var (
 	bucketPath = regexp.MustCompile(`^[A-Za-z0-9._=-]+(/[A-Za-z0-9._=-]+)*$`)
 )
 
-func decodeBackend(block *hcl.Block) (*Backend, hcl.Diagnostics) {
-	if block.Labels[0] != backendKind {
-		return nil, hcl.Diagnostics{{
+func decodeBackend(block *hcl.Block) (StatePlace, hcl.Diagnostics) {
+	place := StatePlace{Declared: true}
+	schema := &hcl.BodySchema{Attributes: []hcl.AttributeSchema{{Name: "encrypted"}}}
+	switch block.Labels[0] {
+	case localKind:
+	case backendKind:
+		schema.Attributes = append(schema.Attributes, []hcl.AttributeSchema{
+			{Name: "bucket", Required: true}, {Name: "path", Required: true}, {Name: "region", Required: true}, {Name: "endpoint"},
+		}...)
+	default:
+		return place, hcl.Diagnostics{{
 			Severity: hcl.DiagError,
 			Summary:  "Unknown kind of state",
-			Detail:   `The only kind is "s3", a bucket. Without a state block, the state is on this computer.`,
+			Detail:   `The kinds are "s3", a bucket, and "local", this computer, which is the default.`,
 			Subject:  &block.LabelRanges[0],
 		}}
 	}
-	content, diags := block.Body.Content(&hcl.BodySchema{Attributes: []hcl.AttributeSchema{
-		{Name: "bucket", Required: true}, {Name: "path", Required: true}, {Name: "region", Required: true}, {Name: "endpoint"},
-	}})
+	content, diags := block.Body.Content(schema)
+	if attribute, ok := content.Attributes["encrypted"]; ok {
+		// A variable could change the form of the state from one run to another.
+		value, valueDiags := attribute.Expr.Value(nil)
+		diags = append(diags, valueDiags...)
+		if !valueDiags.HasErrors() {
+			if value.Type() != cty.Bool || value.IsNull() {
+				diags = append(diags, invalid(attribute.Expr, "This is true, the default, or false to keep the state in clear.")...)
+			} else {
+				place.Clear = value.False()
+			}
+		}
+	}
+	if block.Labels[0] == localKind {
+		return place, diags
+	}
 	backend := &Backend{}
+	place.Backend = backend
 	text := func(name string, set *string, problem func(string) string) {
 		attribute, ok := content.Attributes[name]
 		if !ok {
@@ -138,7 +172,7 @@ func decodeBackend(block *hcl.Block) (*Backend, hcl.Diagnostics) {
 	})
 	text("endpoint", &backend.Endpoint, checkEndpoint)
 	backend.Endpoint = strings.TrimSuffix(backend.Endpoint, "/")
-	return backend, diags
+	return place, diags
 }
 
 // checkEndpoint returns what is wrong with the URL of a server.

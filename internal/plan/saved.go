@@ -47,6 +47,8 @@ type Saved struct {
 	// has it, nil for this computer.
 	Home   string        `json:"home"`
 	Bucket *state.Bucket `json:"bucket,omitempty"`
+	// Clear tells that the configuration keeps its state in clear.
+	Clear bool `json:"clear,omitempty"`
 	// State is the sum of the state.
 	State string `json:"state"`
 	// Locks are the versions of the providers.
@@ -74,7 +76,7 @@ func (p *Plan) Save(home, sum string, locks registry.Locks) (*Saved, error) {
 		return nil, err
 	}
 	saved := &Saved{Kind: savedKind, Format: savedFormat, MadeAt: time.Now().UTC().Truncate(time.Second),
-		Configuration: configuration, Home: home, Bucket: p.store.Bucket(), State: sum, Locks: locks}
+		Configuration: configuration, Home: home, Bucket: p.store.Bucket(), Clear: p.store.IsInClear(), State: sum, Locks: locks}
 	if p.engine != nil {
 		saved.Remote = p.engine.remote.saved
 	}

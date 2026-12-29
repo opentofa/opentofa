@@ -22,6 +22,8 @@ type description struct {
 	MadeAt  time.Time                    `json:"made_at"`
 	Changes []changeDescription          `json:"changes"`
 	Outputs map[string]outputDescription `json:"outputs"`
+	// State tells how the apply will keep the state, when this changes.
+	State string `json:"state,omitempty"`
 }
 
 type changeDescription struct {
@@ -79,6 +81,12 @@ func (p *Plan) describe(madeAt time.Time) ([]byte, error) {
 			one.Before, one.After = outputValue(before), outputValue(after)
 		}
 		shown.Outputs[name] = one
+	}
+	if p.store.Converts() {
+		shown.State = "encrypted"
+		if p.store.IsInClear() {
+			shown.State = "clear"
+		}
 	}
 	return json.Marshal(shown)
 }

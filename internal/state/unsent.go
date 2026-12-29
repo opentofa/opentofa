@@ -46,7 +46,7 @@ type unsentInfo struct {
 	Tag string `json:"tag"`
 	// Lock is the ID of the lock of the command.
 	Lock string `json:"lock"`
-	// Sent holds the SHA-256 sums of the states, encrypted, that the command
+	// Sent holds the SHA-256 sums of the states, as they were written, that the command
 	// tried to send: one of them may have arrived without an answer.
 	Sent []string `json:"sent"`
 }
@@ -59,7 +59,7 @@ func (b *bucketFiles) hasUnsent() (bool, error) {
 	if b.here == "" {
 		return false, nil
 	}
-	found, err := b.unsent().exists(fileName)
+	found, err := hasState(b.unsent())
 	if err != nil || !found {
 		return false, err
 	}
@@ -71,7 +71,7 @@ func (b *bucketFiles) hasUnsent() (bool, error) {
 		return false, err
 	}
 	// The other command may have ended in the meantime.
-	found, err = b.unsent().exists(fileName)
+	found, err = hasState(b.unsent())
 	return found, errors.Join(err, unlock())
 }
 
@@ -80,7 +80,7 @@ func (b *bucketFiles) errUnsent() error {
 }
 
 // keep saves a state here before it is sent.
-func (b *bucketFiles) keep(content []byte) error {
+func (b *bucketFiles) keep(name string, content []byte) error {
 	sum := sha256.Sum256(content)
 	b.sent = append(b.sent, hex.EncodeToString(sum[:]))
 	info := unsentInfo{Place: b.Bucket, Tag: b.tag, Sent: b.sent}
@@ -94,27 +94,27 @@ func (b *bucketFiles) keep(content []byte) error {
 	if err := b.unsent().write(unsentInfoName, text); err != nil {
 		return err
 	}
-	return b.unsent().write(fileName, content)
+	return b.unsent().write(name, content)
 }
 
 // forget deletes what is saved here, once it has arrived.
 func (b *bucketFiles) forget() error {
 	b.sent, b.waiting, b.broken = nil, nil, nil
-	if err := b.unsent().remove(fileName); err != nil {
+	if err := errors.Join(b.unsent().remove(fileName), b.unsent().remove(clearName)); err != nil {
 		return err
 	}
 	return os.RemoveAll(string(b.unsent()))
 }
 
 // writeState sends a state, which stays here when it does not arrive.
-func (b *bucketFiles) writeState(content []byte) error {
+func (b *bucketFiles) writeState(name string, content []byte) error {
 	b.mutex.Lock()
 	defer b.mutex.Unlock()
 	if b.direct {
-		return b.sendState(content)
+		return b.sendState(name, content)
 	}
-	keepErr := b.keep(content)
-	err := b.sendState(content)
+	keepErr := b.keep(name, content)
+	err := b.sendState(name, content)
 	if err == nil {
 		return b.forget()
 	}
@@ -126,7 +126,7 @@ func (b *bucketFiles) writeState(content []byte) error {
 }
 
 // sendState sends a state after the contents that wait for it.
-func (b *bucketFiles) sendState(content []byte) error {
+func (b *bucketFiles) sendState(name string, content []byte) error {
 	if err := b.checkLock(); err != nil {
 		return err
 	}
@@ -142,10 +142,10 @@ func (b *bucketFiles) sendState(content []byte) error {
 		}
 		b.waiting = b.waiting[1:]
 	}
-	tag, err := b.put(ctx, fileName, content, b.tag)
+	tag, err := b.put(ctx, name, content, b.tag)
 	if errors.Is(err, errChanged) {
 		// It may be a former state of this command, whose answer was lost.
-		current, found, getErr := b.get(fileName)
+		current, found, getErr := b.get(name)
 		if getErr != nil {
 			return errors.Join(err, getErr)
 		}
@@ -153,7 +153,7 @@ func (b *bucketFiles) sendState(content []byte) error {
 		if !slices.Contains(b.sent, hex.EncodeToString(sum[:])) {
 			return err
 		}
-		tag, err = b.put(ctx, fileName, content, found)
+		tag, err = b.put(ctx, name, content, found)
 	}
 	if err == nil {
 		b.tag = tag
@@ -210,7 +210,13 @@ func (s *Store) Push() (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, unlock()) }()
-	content, err := b.unsent().read(fileName)
+	// It is sent in the form that the former command gave it.
+	name := fileName
+	content, err := b.unsent().read(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		name = clearName
+		content, err = b.unsent().read(name)
+	}
 	if errors.Is(err, fs.ErrNotExist) {
 		return errors.New("there is nothing to send: the bucket has the last state")
 	}
@@ -237,7 +243,7 @@ func (s *Store) Push() (err error) {
 	}
 	b.mutex.Lock()
 	b.tag, b.sent, b.waiting = info.Tag, info.Sent, waiting
-	err = b.sendState(content)
+	err = b.sendState(name, content)
 	if err == nil {
 		err = b.forget()
 	}

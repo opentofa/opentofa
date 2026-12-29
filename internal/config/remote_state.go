@@ -18,7 +18,9 @@ type RemoteState struct {
 	// is. It is empty when Backend tells it.
 	Directory string
 	Backend   *Backend
-	Range     hcl.Range
+	// Clear tells that the state in the Backend can be in clear.
+	Clear bool
+	Range hcl.Range
 }
 
 // Address is the name of the state in a reference.
@@ -57,9 +59,17 @@ func (c *Config) decodeRemoteState(block *hcl.Block) hcl.Diagnostics {
 		diags = append(diags, pathDiags...)
 		remote.Directory = filepath.Join(c.dir, path)
 	}
-	var backendDiags hcl.Diagnostics
-	remote.Backend, backendDiags = decodeBackends(content.Blocks)
-	diags = append(diags, backendDiags...)
+	place, placeDiags := decodeBackends(content.Blocks)
+	diags = append(diags, placeDiags...)
+	remote.Backend, remote.Clear = place.Backend, place.Clear
+	if place.Declared && place.Backend == nil && !placeDiags.HasErrors() {
+		diags = append(diags, &hcl.Diagnostic{
+			Severity: hcl.DiagError,
+			Summary:  "Invalid remote state",
+			Detail:   "A state on this computer is given by its source, the directory of its configuration, which tells whether it is encrypted.",
+			Subject:  content.Blocks[0].DefRange.Ptr(),
+		})
+	}
 	if previous, ok := c.RemoteStates[remote.Name]; ok {
 		return append(diags, duplicate(remote.Address(), remote.Range, previous.Range))
 	}

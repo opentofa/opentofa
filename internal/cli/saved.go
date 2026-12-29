@@ -11,7 +11,6 @@ import (
 	"github.com/opentofa/opentofa/internal/config"
 	"github.com/opentofa/opentofa/internal/plan"
 	"github.com/opentofa/opentofa/internal/provider/registry"
-	"github.com/opentofa/opentofa/internal/state"
 )
 
 // savePlan puts a plan in a file, and tells how to apply it.
@@ -59,10 +58,11 @@ func applySaved(from source, path string, wave int, stdout, stderr io.Writer) in
 		return failure(stderr, err)
 	}
 	from.saved, from.dir = planned, planned.Configuration.Dir
-	store, err := state.Open(planned.Home, key, planned.Bucket)
+	store, err := place{planned.Home, planned.Bucket, planned.Clear}.open(key)
 	if err != nil {
 		return failure(stderr, err)
 	}
+	defer func() { warnNewKey(stderr, store, key) }()
 	return changeIn(store, "apply", plan.New, from, wave, func() bool { return true }, stdout, stderr)
 }
 

@@ -21,11 +21,11 @@ func readBackend(t *testing.T, text string) (*Backend, error) {
 	if err := os.WriteFile(filepath.Join(dir, "main.hcl"), []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	backend, _, diags := ReadBackend(dir)
+	place, _, diags := ReadBackend(dir)
 	if diags.HasErrors() {
-		return backend, diags
+		return place.Backend, diags
 	}
-	return backend, nil
+	return place.Backend, nil
 }
 
 func TestReadBackend(t *testing.T) {
@@ -50,7 +50,7 @@ func TestReadBackend(t *testing.T) {
 			}
 		})
 	}
-	if got, _, diags := ReadBackend(t.TempDir()); got != nil || diags.HasErrors() {
+	if got, _, diags := ReadBackend(t.TempDir()); got != (StatePlace{}) || diags.HasErrors() {
 		t.Errorf("got %v and %v, want the default without a configuration", got, diags)
 	}
 }
@@ -65,7 +65,7 @@ func TestReadBackendErrors(t *testing.T) {
 		line             int
 	}{
 		{"syntax", "state {", "", 0},
-		{"kind", "state \"consul\" {}\n", `The only kind is "s3"`, 1},
+		{"kind", "state \"consul\" {}\n", `The kinds are "s3"`, 1},
 		{"missing", "state \"s3\" {\n  bucket = \"states\"\n  path = \"web\"\n}\n", `"region" is required`, 1},
 		{"secret", "state \"s3\" {\n  bucket = \"states\"\n  path = \"web\"\n  region = \"r\"\n  secret_key = \"a\"\n}\n", `named "secret_key" is not expected`, 5},
 		{"twice", block(bucket, path, region, endpoint) + block(bucket, path, region, endpoint), "already declared", 7},
@@ -126,7 +126,7 @@ func TestStateBlock(t *testing.T) {
 	_, diags := load(t, map[string]string{"a.hcl": block, "b.hcl": block})
 	wantError(t, diags, "already declared", 1)
 	_, diags = load(t, map[string]string{"main.hcl": "state \"consul\" {}\n"})
-	wantError(t, diags, "The only kind", 1)
+	wantError(t, diags, "The kinds are", 1)
 
 	dir := t.TempDir()
 	if err := errors.Join(os.Mkdir(filepath.Join(dir, "web"), 0o700),

@@ -12,7 +12,8 @@ import (
 )
 
 // files is where the files of a state are, by name: the state, and its contents,
-// whose names start with those of their directory. They are encrypted before.
+// whose names start with those of their directory. They are encrypted before, unless
+// the state is in clear.
 type files interface {
 	// path tells where a file is, for the messages.
 	path(name string) string
@@ -28,6 +29,8 @@ type files interface {
 	list(directory string) ([]string, error)
 	// lock keeps others from changing the files until unlock is called.
 	lock() (unlock func() error, err error)
+	// gone returns an error when there is no state because it went elsewhere.
+	gone() error
 	// ready tells whether the files can still be written.
 	ready() error
 }
@@ -73,6 +76,8 @@ func (d localFiles) list(directory string) ([]string, error) {
 	}
 	return names, nil
 }
+
+func (localFiles) gone() error { return nil }
 
 func (localFiles) ready() error { return nil }
 

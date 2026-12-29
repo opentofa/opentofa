@@ -26,6 +26,10 @@ func (p *Plan) Apply(done func(*Change)) error {
 	if err != nil {
 		return err
 	}
+	// What the changes save goes with a state that already has its form.
+	if err := p.store.Convert(); err != nil {
+		return err
+	}
 	n := len(p.Changes)
 	errs, stopped, finished := make([]error, n), make([]bool, n), make([]chan struct{}, n)
 	// touched holds the changes that may have changed what depends on them.

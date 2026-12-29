@@ -29,10 +29,15 @@ func removeState(args []string, stdout, stderr io.Writer) int {
 	if !ok {
 		return code
 	}
-	saved, err := storeOf(from)
+	from, err := one(from)
 	if err != nil {
 		return failure(stderr, err)
 	}
+	saved, key, err := store(from)
+	if err != nil {
+		return failure(stderr, err)
+	}
+	defer func() { warnNewKey(stderr, saved, key) }()
 	forgotten, err := forgetIn(saved, name, stderr)
 	if err != nil {
 		return failure(stderr, err)
@@ -70,6 +75,7 @@ func forgetIn(store *state.Store, name string, stderr io.Writer) (forgotten []st
 	if len(forgotten) == 0 {
 		return nil, fmt.Errorf("nothing in the state is %s or is on it", name)
 	}
+	_, _ = io.WriteString(stderr, store.Notice())
 	if err := store.Write(recorded); err != nil {
 		return nil, err
 	}

@@ -27,21 +27,30 @@ func (e *AlreadyError) Error() string { return "the state is already " + e.where
 // Move moves the state of the configuration of a directory from where the last
 // command had it to a bucket, or to this computer when it is nil. It returns the
 // new store and where the state was. The former state is deleted once the new
-// one has been read back. An interrupted move can be done again.
-func Move(configuration, keyFile string, bucket *Bucket) (to *Store, former string, err error) {
+// one has been read back. An interrupted move can be done again. The new state is in
+// clear or encrypted, whatever the former one was. One that only changes this stays
+// where it is.
+func Move(configuration, keyFile string, bucket *Bucket, inClear bool) (to *Store, former string, err error) {
 	here := localFiles(filepath.Join(configuration, Directory))
-	last, err := readPlace(here)
+	last, lastInClear, err := readPlace(here)
 	if err != nil {
 		return nil, "", err
 	}
-	if samePlace(last, bucket) {
-		return nil, "", &AlreadyError{describe(bucket)}
-	}
-	from, errFrom := storeAt(configuration, keyFile, last)
-	to, errTo := storeAt(configuration, keyFile, bucket)
-	if err := errors.Join(errFrom, errTo); err != nil {
+	if to, err = storeAt(configuration, keyFile, bucket); err != nil {
 		return nil, "", err
 	}
+	// Whoever moves a state wants this one, even if it is in clear.
+	to.inClear, to.trusted = inClear, true
+	if samePlace(last, bucket) {
+		former, err = to.convertHere()
+		return to, former, err
+	}
+	from, err := storeAt(configuration, keyFile, last)
+	if err != nil {
+		return nil, "", err
+	}
+	from.inClear, from.trusted = lastInClear, true
+	former = describe(last)
 
 	unlock, err := here.lock()
 	if err != nil {
@@ -55,7 +64,7 @@ func Move(configuration, keyFile string, bucket *Bucket) (to *Store, former stri
 			continue
 		}
 		b.direct = true
-		if left, err := b.unsent().exists(fileName); err != nil {
+		if left, err := hasState(b.unsent()); err != nil {
 			return nil, "", err
 		} else if left {
 			return nil, "", b.errUnsent()
@@ -64,7 +73,7 @@ func Move(configuration, keyFile string, bucket *Bucket) (to *Store, former stri
 		var locked *LockedError
 		if errors.As(err, &locked) && len(ids) > 0 && locked.ID == ids[0] {
 			// Two names of the same place.
-			return to, describe(last), writePlace(here, bucket)
+			return to, former, writePlace(here, bucket, lastInClear)
 		}
 		if err != nil {
 			return nil, "", err
@@ -81,18 +90,29 @@ func Move(configuration, keyFile string, bucket *Bucket) (to *Store, former stri
 		if err := copyState(from, to); err != nil {
 			return nil, "", err
 		}
+		if from.readInClear() != inClear {
+			former += ", " + formOf(!inClear)
+		}
 		check, err := storeAt(configuration, keyFile, bucket)
 		if err != nil {
 			return nil, "", err
 		}
+		check.inClear = inClear
 		if err := compareStates(from, check); err != nil {
 			return nil, "", err
 		}
 		if err := from.leave(describe(bucket)); err != nil {
 			return nil, "", err
 		}
+	} else if _, err := to.Read(); err != nil {
+		return nil, "", err
+	} else if to.Converts() {
+		// This computer did not know the state that is there.
+		if err := to.Convert(); err != nil {
+			return nil, "", err
+		}
 	}
-	if err := writePlace(here, bucket); err != nil {
+	if err := writePlace(here, bucket, inClear); err != nil {
 		return nil, "", err
 	}
 	names, err := from.files.list(contentsName)
@@ -104,8 +124,40 @@ func Move(configuration, keyFile string, bucket *Bucket) (to *Store, former stri
 			return nil, "", err
 		}
 	}
-	return to, describe(last), nil
+	return to, former, nil
 }
+
+// convertHere changes the form of a state that stays where it is, and tells what
+// it was.
+func (s *Store) convertHere() (former string, err error) {
+	where := describe(s.Bucket())
+	if _, err := s.Read(); err != nil {
+		return "", err
+	}
+	if !s.Converts() {
+		return "", &AlreadyError{where}
+	}
+	unlock, err := s.Lock()
+	if err != nil {
+		return "", err
+	}
+	defer func() { err = errors.Join(err, unlock()) }()
+	// Another command may have changed it before the lock.
+	if _, err := s.Read(); err != nil {
+		return "", err
+	}
+	return where + ", " + formOf(!s.inClear), s.Convert()
+}
+
+func formOf(inClear bool) string {
+	if inClear {
+		return "in clear"
+	}
+	return "encrypted"
+}
+
+// readInClear tells whether the state that was read is in clear.
+func (s *Store) readInClear() bool { return s.inClear != s.Converts() }
 
 // withoutCopy returns a state as JSON, without what a copy changes.
 func withoutCopy(state *State) ([]byte, error) {
@@ -173,8 +225,11 @@ func copyState(from, to *Store) error {
 		_, err := to.PutContent(content)
 		return err
 	})
-	if err != nil || occupied {
+	if err != nil {
 		return err
+	}
+	if occupied {
+		return to.Convert()
 	}
 	copied := *source
 	return to.Write(&copied)
@@ -203,20 +258,26 @@ func compareStates(from, to *Store) error {
 // leave deletes a state that was copied, and tells where it went.
 func (s *Store) leave(destination string) error {
 	if b, ok := s.files.(*bucketFiles); ok {
-		sealed, err := s.encrypt([]byte(destination))
-		if err != nil {
-			return err
+		text := []byte(destination)
+		if !s.inClear {
+			var err error
+			if text, err = s.encrypt(text); err != nil {
+				return err
+			}
 		}
-		if err := b.write(movedName, sealed); err != nil {
+		if err := b.write(movedName, text); err != nil {
 			return err
 		}
 	}
 	return errors.Join(s.files.remove(fileName), s.files.remove(clearName))
 }
 
-// errMoved returns the error of a state that went to another place, nil when
-// there never was one.
-func (b *bucketFiles) errMoved() error {
+// gone returns the error of a state that went to another place, nil when there
+// never was one.
+func (b *bucketFiles) gone() error {
+	if b.direct {
+		return nil
+	}
 	sealed, _, err := b.get(movedName)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -224,7 +285,7 @@ func (b *bucketFiles) errMoved() error {
 	if err != nil {
 		return err
 	}
-	destination, err := b.open(movedName, sealed)
+	destination, err := b.store.openAny(movedName, sealed)
 	if err != nil {
 		return err
 	}

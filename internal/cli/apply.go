@@ -126,7 +126,9 @@ func changeIn(saved *state.Store, command string, planned planner, from source, 
 			return code
 		}
 	}
-	if !changes.Empty() && !confirmed() {
+	// Nothing takes back what was once in clear.
+	exposes := saved.Converts() && saved.IsInClear()
+	if (!changes.Empty() || exposes) && !confirmed() {
 		_ = printTo(stdout, "Nothing was changed.\n")
 		return ExitError
 	}
