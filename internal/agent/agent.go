@@ -105,7 +105,7 @@ func Execute(root string, request Request) (*resource.Object, error) {
 		return nil, kind.Write(root, request.Object)
 	case Delete:
 		if custom, ok := kind.(resource.Custom); ok {
-			return nil, custom.DeleteWith(root, request.Options)
+			return nil, custom.DeleteWith(root, request.Key, request.Options)
 		}
 		return nil, kind.Delete(root, request.Key)
 	case Prune:

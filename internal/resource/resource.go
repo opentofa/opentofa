@@ -95,8 +95,8 @@ type Custom interface {
 	Type
 	// CanDelete tells whether the options allow to delete the object.
 	CanDelete(options map[string]string) bool
-	// DeleteWith deletes the object as its options tell.
-	DeleteWith(root string, options map[string]string) error
+	// DeleteWith deletes the object with a key as its options tell.
+	DeleteWith(root, key string, options map[string]string) error
 }
 
 // Bringer is a type whose objects bring others that are not declared.

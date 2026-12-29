@@ -24,6 +24,9 @@ func checkBoolean(value string) string {
 	return ""
 }
 
+// stopOnDelete is the option of a service to stop once it is not declared.
+const stopOnDelete = "stop_on_delete"
+
 // Key returns the attribute that identifies a service.
 func (Service) Key() string { return "name" }
 
@@ -36,14 +39,22 @@ func (Service) Arguments() map[string]Argument {
 			}
 			return ""
 		}},
-		"running": {Check: checkBoolean},
-		"enabled": {Check: checkBoolean},
+		"running":    {Check: checkBoolean},
+		"enabled":    {Check: checkBoolean},
+		stopOnDelete: {Check: checkBoolean},
 	}
 }
 
 // Object returns the service that the arguments describe. What is not
 // declared is left as it is.
-func (Service) Object(arguments map[string]string) *Object { return declared(arguments) }
+func (Service) Object(arguments map[string]string) *Object {
+	object := declared(arguments)
+	delete(object.Attributes, stopOnDelete)
+	if arguments[stopOnDelete] == "true" {
+		object.Options = map[string]string{stopOnDelete: "true"}
+	}
+	return object
+}
 
 // Read returns the service with a name, nil when systemd does not know it.
 func (Service) Read(root, name string) (*Object, error) {
@@ -102,11 +113,26 @@ func (Service) Write(root string, object *Object) error {
 	return nil
 }
 
-// Removable is always false: a service belongs to its package. To stop it,
-// declare that it does not run.
-func (Service) Removable(bool) bool { return false }
+// Removable leaves the choice to the options.
+func (Service) Removable(bool) bool { return true }
 
-// Delete is not possible.
+// CanDelete tells whether the service is stopped once it is no longer
+// declared. Otherwise it is left as it is: it belongs to its package.
+func (Service) CanDelete(options map[string]string) bool { return options[stopOnDelete] == "true" }
+
+// DeleteWith stops and disables the service.
+func (s Service) DeleteWith(root, name string, options map[string]string) error {
+	if !s.CanDelete(options) {
+		return s.Delete(root, name)
+	}
+	if err := running(root); err != nil {
+		return err
+	}
+	_, err := output(root, "systemctl", "disable", "--now", "--", name)
+	return err
+}
+
+// Delete is not possible without its options.
 func (Service) Delete(string, string) error { return errors.New("a service cannot be deleted") }
 
 // running checks that the root is the one of the running system.

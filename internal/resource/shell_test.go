@@ -24,7 +24,7 @@ func TestShell(t *testing.T) {
 	if !(Shell{}).CanDelete(object.Options) || (Shell{}).CanDelete(nil) {
 		t.Error("a command is undone only when it tells how")
 	}
-	if err := (Shell{}).DeleteWith("/", object.Options); err != nil {
+	if err := (Shell{}).DeleteWith("/", "", object.Options); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := (Shell{}).Read("/", test); err != nil || got != nil {

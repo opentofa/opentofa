@@ -89,7 +89,7 @@ func (Shell) Removable(adopted bool) bool { return !adopted }
 func (Shell) CanDelete(options map[string]string) bool { return options["delete"] != "" }
 
 // DeleteWith runs the command that undoes it.
-func (Shell) DeleteWith(root string, options map[string]string) error {
+func (Shell) DeleteWith(root, _ string, options map[string]string) error {
 	_, err := output(root, "sh", "-c", options["delete"])
 	return err
 }

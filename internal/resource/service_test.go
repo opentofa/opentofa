@@ -22,6 +22,7 @@ if [ "$1" = show ]; then
   if [ -f "$FAKE/enabled" ]; then echo UnitFileState=enabled; else echo UnitFileState=disabled; fi
   exit
 fi
+echo "$*" >>"$FAKE/log"
 case $1 in
 start) [ ! -f "$FAKE/broken" ] || { echo "Job failed" >&2; exit 1; }; touch "$FAKE/running" ;;
 stop) rm -f "$FAKE/running" ;;
@@ -73,7 +74,24 @@ func TestServiceArguments(t *testing.T) {
 	if arguments["running"].Check("yes") == "" {
 		t.Error("yes is not a boolean")
 	}
-	if (Service{}).Removable(false) {
-		t.Error("a service is never removed")
+}
+
+func TestServiceStoppedOnDelete(t *testing.T) {
+	dir := fakeSystemd(t)
+	arguments := map[string]string{"name": "web", "running": "true", "stop_on_delete": "true"}
+	object := Service{}.Object(arguments)
+	if _, ok := object.Attributes["stop_on_delete"]; ok || !(Service{}).CanDelete(object.Options) {
+		t.Errorf("got %+v, want an option", object)
+	}
+	if err := (Service{}).DeleteWith("/", "web", object.Options); err != nil {
+		t.Fatal(err)
+	}
+	if log, err := os.ReadFile(filepath.Join(dir, "log")); err != nil || !strings.Contains(string(log), "disable --now -- web") {
+		t.Errorf("got %q (%v), want the service disabled and stopped", log, err)
+	}
+	arguments["stop_on_delete"] = "false"
+	options := Service{}.Object(arguments).Options
+	if (Service{}).CanDelete(options) || (Service{}).DeleteWith("/", "web", options) == nil {
+		t.Error("a service is left as it is unless it asks to be stopped")
 	}
 }

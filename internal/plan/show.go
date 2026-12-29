@@ -90,7 +90,11 @@ func (c *Change) show(text *strings.Builder) {
 		}
 		c.showDifference(text, c.Actual, c.Desired)
 	case Delete:
-		fmt.Fprintf(text, "  %s will be deleted\n", printable(c.Actual.Attributes[c.kind.Key()]))
+		done := "deleted"
+		if c.at.typeName == "service" {
+			done = "stopped and disabled"
+		}
+		fmt.Fprintf(text, "  %s will be %s\n", printable(c.Actual.Attributes[c.kind.Key()]), done)
 		showBrought(text, c.Actual)
 	case Run:
 		if len(c.causes) > 0 {
