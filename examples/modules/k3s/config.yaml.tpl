@@ -12,3 +12,13 @@ write-kubeconfig-mode: "0600"
 secrets-encryption: true
 secrets-encryption-provider: secretbox
 tls-san: ${jsonencode(api_names)}
+%{ if token != null ~}
+
+# The servers keep the state of the cluster together, with etcd.
+token-file: ${token}
+%{ if join == null ~}
+cluster-init: true
+%{ else ~}
+server: https://${join}:6443
+%{ endif ~}
+%{ endif ~}

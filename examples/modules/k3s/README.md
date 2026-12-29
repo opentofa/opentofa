@@ -2,7 +2,7 @@
 
 <!-- BEGIN_TOFA_DOCS -->
 
-A k3s cluster of one node, without a network: another program provides it.
+A server of a k3s cluster, without a network: another program provides it.
 
 ## Variables
 
@@ -12,12 +12,16 @@ A k3s cluster of one node, without a network: another program provides it.
 | `release` | Release of k3s. | `string` | `"v1.37.4+k3s1"` |
 | `sha256` | SHA-256 of the k3s file of this release, for amd64. | `string` | `"ad6b0a993104a25431e33689048daa021c446e0dbe084da22ab3efe4cea65107"` |
 | `api_names` | Other names and addresses of the API, for its certificate. | `list(string)` | `[]` |
+| `token` | Secret that the servers of a cluster share, which makes it one of several servers. It is not changed afterwards. *Sensitive.* | `string` | *not shown* |
+| `join` | Address of a server of the cluster to join, which needs the token. The first server has none. | `string` | `null` |
 | `delete_data` | Whether the removal of the cluster deletes its data too. | `bool` | `false` |
 
 A wrong value is refused, with one of these messages:
 
 - `release`: A release looks like v1.2.3+k3s1.
 - `api_names`: This is not a list of names and addresses.
+- `token`: A token has at least 32 letters and digits.
+- `join`: This is not the name or the IPv4 address of a server.
 
 ## Outputs
 

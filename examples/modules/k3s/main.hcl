@@ -1,11 +1,13 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Chris <goabonga@pm.me>
 
-# A k3s cluster of one node, without a network: another program provides it.
+# A server of a k3s cluster, without a network: another program provides it.
 
 locals {
   binary = "/usr/local/bin/k3s"
   data   = "/var/lib/rancher/k3s /var/lib/kubelet /etc/rancher/node"
+  # Whether there is a token is no secret.
+  shared = var.join != null || nonsensitive(var.token != null)
 }
 
 resource "download" "k3s" {
@@ -32,11 +34,24 @@ resource "directory" "config" {
   depends_on = [command.parent]
 }
 
+resource "file" "token" {
+  count      = local.shared ? 1 : 0
+  host       = var.host
+  path       = "${directory.config.path}/token"
+  mode       = "0600"
+  content    = "${var.token}\n"
+  privileged = true
+}
+
 resource "file" "config" {
   host       = var.host
   path       = "${directory.config.path}/config.yaml"
   mode       = "0600"
-  content    = templatefile("config.yaml.tpl", { api_names = var.api_names })
+  content    = templatefile("config.yaml.tpl", {
+    api_names = var.api_names
+    join      = var.join
+    token     = local.shared ? file.token[0].path : null
+  })
   privileged = true
 }
 
@@ -81,6 +96,22 @@ resource "check" "api" {
   timeout    = 120
   privileged = true
   depends_on = [service.k3s, action.service_restart.k3s]
+}
+
+# A server that only stops still counts for the majority that the others need: it
+# leaves the cluster before.
+resource "command" "member" {
+  count      = var.join == null ? 0 : 1
+  host       = var.host
+  unless     = "${local.binary} kubectl get node \"$(uname -n | tr A-Z a-z)\""
+  create     = "timeout 120 sh -c 'until ${local.binary} kubectl get node \"$(uname -n | tr A-Z a-z)\"; do sleep 2; done'"
+  delete     = <<-EOT
+    set -e
+    ${local.binary} kubectl --server=https://${var.join}:6443 delete node "$(uname -n | tr A-Z a-z)" --ignore-not-found --timeout=120s
+    systemctl stop k3s.service
+  EOT
+  privileged = true
+  depends_on = [check.api]
 }
 
 action "service_restart" "k3s" {

@@ -32,6 +32,27 @@ variable "api_names" {
   }
 }
 
+variable "token" {
+  description = "Secret that the servers of a cluster share, which makes it one of several servers. It is not changed afterwards."
+  type        = string
+  default     = null
+  sensitive   = true
+  validation {
+    condition     = var.token == null ? true : can(regex("^(K10[0-9a-f]{64}::server:)?[A-Za-z0-9]{32,}$", var.token))
+    error_message = "A token has at least 32 letters and digits."
+  }
+}
+
+variable "join" {
+  description = "Address of a server of the cluster to join, which needs the token. The first server has none."
+  type        = string
+  default     = null
+  validation {
+    condition     = var.join == null ? true : can(regex("^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$", var.join))
+    error_message = "This is not the name or the IPv4 address of a server."
+  }
+}
+
 variable "delete_data" {
   description = "Whether the removal of the cluster deletes its data too."
   type        = bool
