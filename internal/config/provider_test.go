@@ -17,6 +17,7 @@ import (
 	"github.com/opentofa/opentofa/internal/config"
 	"github.com/opentofa/opentofa/internal/plan"
 	"github.com/opentofa/opentofa/internal/provider/providertest"
+	"github.com/opentofa/opentofa/internal/provider/registry"
 )
 
 func TestMain(m *testing.M) { providertest.Main(m) }
@@ -44,7 +45,7 @@ func load(t *testing.T, files map[string]string) (*config.Config, hcl.Diagnostic
 			t.Fatal(err)
 		}
 	}
-	engine := plan.NewEngine(t.Context())
+	engine := plan.NewEngine(t.Context(), registry.NewInstalled(dir))
 	t.Cleanup(engine.Close)
 	return config.Load(dir, nil, engine)
 }
@@ -141,9 +142,13 @@ func TestProviderErrors(t *testing.T) {
 		name, text, want string
 		line             int
 	}{
-		{"another source", `providers { test = { source = "me/test" } }`, "which starts with ./ or ../", 1},
+		{"another source", `providers { test = { source = "/test" } }`, "which starts with ./ or ../", 1},
 		{"no source", `providers { test = {} }`, "A provider needs a source.", 1},
 		{"unknown argument", `providers { test = { source = "./x", from = "y" } }`, `no argument "from"`, 1},
+		{"published and not installed", `providers { test = { source = "me/test", version = "~> 1.0" } }`, "me/test is not installed: run tofa init", 1},
+		{"version of a program", `providers { test = { source = "./x", version = "1.0.0" } }`, "has no version to choose", 1},
+		{"wrong version", `providers { test = { source = "me/test", version = "new" } }`, `"new" is not a version`, 1},
+		{"version that is not a text", `providers { test = { source = "me/test", version = 3 } }`, "The version of a provider is a text.", 1},
 		{"name", `providers { a_b = { source = "./x" } }`, "has no underscore", 1},
 		{"program that is missing", `providers { none = { source = "./none" } }`, "Cannot start a provider", 1},
 		{"declared twice", declared + `providers { test = { source = "./x" } }`, "The provider test is already declared", 7},
@@ -205,7 +210,7 @@ func TestProviderOfTheCurrentDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Chdir(dir)
-	engine := plan.NewEngine(t.Context())
+	engine := plan.NewEngine(t.Context(), registry.NewInstalled(dir))
 	defer engine.Close()
 	if _, diags := config.Load(".", nil, engine); diags.HasErrors() {
 		t.Error(diags)

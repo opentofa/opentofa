@@ -11,6 +11,7 @@ import (
 
 	"github.com/opentofa/opentofa/internal/config"
 	"github.com/opentofa/opentofa/internal/plan"
+	"github.com/opentofa/opentofa/internal/provider/registry"
 	"github.com/opentofa/opentofa/internal/state"
 	"github.com/opentofa/opentofa/internal/transport"
 )
@@ -49,7 +50,7 @@ func makePlan(planned planner, recall bool, from source, store *state.Store, std
 	if err != nil {
 		return nil, failure(stderr, err)
 	}
-	engine := plan.NewEngine(context.Background())
+	engine := plan.NewEngine(context.Background(), registry.NewInstalled(from.dir))
 	planning := false
 	defer func() {
 		if !planning {

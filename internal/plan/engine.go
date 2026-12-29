@@ -20,6 +20,7 @@ import (
 
 	"github.com/opentofa/opentofa/internal/config"
 	"github.com/opentofa/opentofa/internal/provider"
+	"github.com/opentofa/opentofa/internal/provider/registry"
 	"github.com/opentofa/opentofa/internal/state"
 )
 
@@ -39,6 +40,8 @@ type Engine struct {
 	mutex   sync.Mutex
 	running map[string]*provider.Provider
 	closed  bool
+	// installed finds the published providers.
+	installed Installed
 
 	// saved is the state to compare with, nil to only check.
 	saved *state.State
@@ -59,14 +62,20 @@ type Engine struct {
 	applying, interrupted atomic.Bool
 }
 
+// Installed finds the programs of the published providers.
+type Installed interface {
+	// Program returns the program of a provider, once checked.
+	Program(address registry.Address, constraint registry.Constraint) (string, error)
+}
+
 var errInterrupted = errors.New("the command is interrupted")
 
-// NewEngine returns an engine without any provider. It must be closed. A signal
+// NewEngine returns an engine that runs no provider yet. It must be closed. A signal
 // that ends the command closes it first: the providers ignore the interruptions
 // and would go on alone.
-func NewEngine(ctx context.Context) *Engine {
+func NewEngine(ctx context.Context, installed Installed) *Engine {
 	ctx, cancel := context.WithCancel(ctx)
-	e := &Engine{context: ctx, cancel: cancel, running: map[string]*provider.Provider{}, signals: make(chan os.Signal, 1), pipes: make(chan os.Signal, 1), handled: make(chan struct{}),
+	e := &Engine{context: ctx, cancel: cancel, installed: installed, running: map[string]*provider.Provider{}, signals: make(chan os.Signal, 1), pipes: make(chan os.Signal, 1), handled: make(chan struct{}),
 		configured: map[string]cty.Value{}, sources: map[string]*config.Source{}, objects: map[string]*object{}, made: map[string]provider.Object{}}
 	signal.Notify(e.pipes, syscall.SIGPIPE)
 	for _, one := range []os.Signal{os.Interrupt, syscall.SIGTERM, syscall.SIGHUP} {
@@ -136,10 +145,17 @@ func (e *Engine) Provider(source *config.Source) (*provider.Provider, error) {
 	if e.closed {
 		return nil, errInterrupted
 	}
-	if running, ok := e.running[source.Program]; ok {
+	program := source.Program
+	if source.Published != nil {
+		var err error
+		if program, err = e.installed.Program(*source.Published, source.Constraint); err != nil {
+			return nil, err
+		}
+	}
+	if running, ok := e.running[source.ID()]; ok {
 		return running, nil
 	}
-	running, err := provider.Start(e.context, source.Program)
+	running, err := provider.Start(e.context, program)
 	if e.context.Err() != nil {
 		if err == nil {
 			running.Close()
@@ -149,6 +165,6 @@ func (e *Engine) Provider(source *config.Source) (*provider.Provider, error) {
 	if err != nil {
 		return nil, err
 	}
-	e.running[source.Program] = running
+	e.running[source.ID()] = running
 	return running, nil
 }

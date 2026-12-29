@@ -12,6 +12,7 @@ import (
 
 	"github.com/opentofa/opentofa/internal/config"
 	"github.com/opentofa/opentofa/internal/plan"
+	"github.com/opentofa/opentofa/internal/provider/registry"
 )
 
 // test runs the tests of the configuration of a directory without reaching any
@@ -29,7 +30,7 @@ func test(args []string, stdout, stderr io.Writer) int {
 	if diags.HasErrors() {
 		return failed(diags)
 	}
-	engine := plan.NewEngine(context.Background())
+	engine := plan.NewEngine(context.Background(), registry.NewInstalled(from.dir))
 	defer engine.Close()
 	failures := 0
 	for _, one := range tests.List {

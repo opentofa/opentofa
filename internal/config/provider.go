@@ -16,15 +16,31 @@ import (
 	"github.com/zclconf/go-cty/cty"
 
 	"github.com/opentofa/opentofa/internal/provider"
+	"github.com/opentofa/opentofa/internal/provider/registry"
 )
 
 // Source is where a provider comes from. The types of its resources start with
 // its name.
 type Source struct {
 	Name string
-	// Program is the path of the provider.
+	// Program is the path of the provider, empty when it is published.
 	Program string
-	Range   hcl.Range
+	// Published is the address of a published provider, nil for a program, and
+	// Constraint tells which of its versions fit.
+	Published  *registry.Address
+	Constraint registry.Constraint
+	Range      hcl.Range
+
+	// written is the source as it is in the file.
+	written string
+}
+
+// ID identifies the provider among all the sources.
+func (s *Source) ID() string {
+	if s.Published != nil {
+		return s.Published.String()
+	}
+	return absolute(s.Program)
 }
 
 // Engine runs the providers of a configuration and knows their objects.
@@ -48,7 +64,8 @@ type settings struct {
 // No reference can have it.
 func providerNode(name string) string { return "provider " + name }
 
-var sourceSchema = map[string]cty.Type{"source": cty.String}
+// sourceArguments are what describes a provider.
+var sourceArguments = []string{"source", "version"}
 
 // decodeProviders reads a block that lists the providers.
 func (c *Config) decodeProviders(block *hcl.Block) hcl.Diagnostics {
@@ -65,35 +82,62 @@ func (c *Config) decodeProviders(block *hcl.Block) hcl.Diagnostics {
 			diags = append(diags, duplicate("The provider "+name, attribute.NameRange, previous.Range))
 			continue
 		}
-		path, pathDiags := sourcePath(attribute.Expr)
-		diags = append(diags, pathDiags...)
-		c.Providers[name] = &Source{Name: name, Program: absolute(filepath.Join(c.dir, path)), Range: attribute.NameRange}
+		source, sourceDiags := readSource(attribute.Expr)
+		diags = append(diags, sourceDiags...)
+		source.Name, source.Range = name, attribute.NameRange
+		if source.Published == nil {
+			source.Program = absolute(filepath.Join(c.dir, source.written))
+		}
+		c.Providers[name] = source
 	}
 	return diags
 }
 
-// sourcePath reads the description of a provider, before anything has a value.
-func sourcePath(expr hcl.Expression) (string, hcl.Diagnostics) {
+// readSource reads the description of a provider, before anything has a value.
+// The source is never nil.
+func readSource(expr hcl.Expression) (*Source, hcl.Diagnostics) {
+	source := &Source{}
 	value, diags := expr.Value(nil)
 	if diags.HasErrors() {
-		return "", diags
+		return source, diags
 	}
 	if !value.Type().IsObjectType() || value.IsNull() {
-		return "", invalid(expr, `A provider is described by an object, such as { source = "./terraform-provider-random" }.`)
+		return source, invalid(expr, `A provider is described by an object, such as { source = "hashicorp/random", version = "3.7.2" }.`)
 	}
+	texts := map[string]string{}
 	for name := range value.Type().AttributeTypes() {
-		if _, ok := sourceSchema[name]; !ok {
-			return "", invalid(expr, fmt.Sprintf("A provider has no argument %q. Its argument is: source.", name))
+		if !slices.Contains(sourceArguments, name) {
+			return source, invalid(expr, fmt.Sprintf("A provider has no argument %q. Its arguments are: %s.", name, strings.Join(sourceArguments, ", ")))
+		}
+		one := value.GetAttr(name)
+		if one.Type() != cty.String || one.IsNull() {
+			return source, invalid(expr, fmt.Sprintf("The %s of a provider is a text.", name))
+		}
+		texts[name] = one.AsString()
+	}
+	written, ok := texts["source"]
+	if !ok {
+		return source, invalid(expr, "A provider needs a source.")
+	}
+	source.written = written
+	version, hasVersion := texts["version"]
+	if strings.HasPrefix(written, "./") || strings.HasPrefix(written, "../") {
+		if hasVersion {
+			return source, invalid(expr, "A program of this computer has no version to choose: only a published provider has one.")
+		}
+		return source, nil
+	}
+	address, err := registry.ParseAddress(written)
+	if err != nil {
+		return source, invalid(expr, fmt.Sprintf("The source of a provider is the path of a program, which starts with ./ or ../ and from the directory of this file, or the address of a published provider: %s.", err))
+	}
+	source.Published = &address
+	if hasVersion {
+		if source.Constraint, err = registry.ParseConstraint(version); err != nil {
+			return source, invalid(expr, err.Error()+".")
 		}
 	}
-	if !value.Type().HasAttribute("source") {
-		return "", invalid(expr, "A provider needs a source.")
-	}
-	source := value.GetAttr("source")
-	if source.Type() != cty.String || source.IsNull() || !strings.HasPrefix(source.AsString(), "./") && !strings.HasPrefix(source.AsString(), "../") {
-		return "", invalid(expr, "The source of a provider is the path of its program, which starts with ./ or ../ and from the directory of this file.")
-	}
-	return source.AsString(), nil
+	return source, nil
 }
 
 func (c *Config) decodeSettings(block *hcl.Block) hcl.Diagnostics {
@@ -170,12 +214,17 @@ func (r *resolver) addProviders() hcl.Diagnostics {
 	for _, name := range slices.Sorted(maps.Keys(r.Providers)) {
 		source := r.Providers[name]
 		if previous, ok := r.sources[name]; ok {
-			if absolute(previous.Program) != absolute(source.Program) {
+			if previous.ID() != source.ID() {
 				diags = append(diags, &hcl.Diagnostic{
 					Severity: hcl.DiagError, Summary: "Two providers with one name",
 					Detail:  fmt.Sprintf("The provider %q has another source at %s.", name, previous.Range),
 					Subject: source.Range.Ptr(),
 				})
+			}
+			if source.Published != nil && previous.ID() == source.ID() {
+				// The one that runs must fit this module too.
+				_, startDiags := r.start(source)
+				diags = append(diags, startDiags...)
 			}
 			// The caller of the module configures it.
 			continue

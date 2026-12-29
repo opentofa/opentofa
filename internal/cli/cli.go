@@ -24,6 +24,7 @@ const usage = `Usage: tofa [options]
        tofa [options] COMMAND [command options] [arguments]
 
 Commands, on the configuration of the working directory:
+  init       install the published providers of the configuration
   validate   check the configuration, or the one of the PATH that is given
   test       run the tests of the configuration, without any machine
   docs       show the documentation of a module, in Markdown
@@ -47,6 +48,10 @@ Command options:
   -json             with output, as JSON, with the sensitive values; with show,
                     as JSON, without them
   -write            with docs, put it in README.md, between its two markers
+  -upgrade          with init, choose the newest versions that fit
+  -allow-unsigned=PROVIDER
+                    with init, accept this one without a signature; can be
+                    repeated
   -check            with docs, fail when README.md is missing or out of date
 
 Options:
@@ -73,6 +78,8 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return printTo(stdout, usage)
 	case err != nil:
 		return usageError(stderr, err.Error())
+	case !*showVersion && flags.Arg(0) == "init":
+		return initialize(flags.Args()[1:], stdout, stderr)
 	case !*showVersion && flags.Arg(0) == "validate":
 		return validate(flags.Args()[1:], stdout, stderr)
 	case !*showVersion && flags.Arg(0) == "test":

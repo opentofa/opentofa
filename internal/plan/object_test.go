@@ -41,7 +41,7 @@ func (o *objects) planned(planner func(*config.Config, *state.Store, Connect) (*
 	o.check(os.WriteFile(filepath.Join(o.configuration, "main.hcl"), []byte(text), 0o600))
 	saved, err := o.store.Read()
 	o.check(err)
-	engine := NewEngine(o.Context())
+	engine := NewEngine(o.Context(), nil)
 	if recall {
 		engine.Recall(saved)
 	} else {
@@ -66,7 +66,7 @@ func (o *objects) bare() (*Plan, hcl.Diagnostics) {
 	o.check(os.WriteFile(filepath.Join(o.configuration, "main.hcl"), []byte("host \"me\" { connection = \"local\" }\n"), 0o600))
 	saved, err := o.store.Read()
 	o.check(err)
-	engine := NewEngine(o.Context())
+	engine := NewEngine(o.Context(), nil)
 	defer engine.Close()
 	engine.Compare(saved)
 	configuration, diags := config.Load(o.configuration, nil, engine)

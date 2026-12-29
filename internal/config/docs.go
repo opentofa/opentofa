@@ -94,8 +94,8 @@ func ReadDocs(dir string) (*Docs, hcl.Diagnostics) {
 				docs.Modules = append(docs.Modules, SourceDocs{block.Labels[0], config.Modules[block.Labels[0]].Source})
 			case "providers":
 				for _, attribute := range inOrder(block.Body.Attributes) {
-					source, _ := sourcePath(attribute.Expr)
-					docs.Providers = append(docs.Providers, SourceDocs{attribute.Name, source})
+					source, _ := readSource(attribute.Expr)
+					docs.Providers = append(docs.Providers, SourceDocs{attribute.Name, source.written})
 				}
 			}
 		}

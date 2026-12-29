@@ -8,6 +8,7 @@ import (
 	"io"
 
 	"github.com/opentofa/opentofa/internal/plan"
+	"github.com/opentofa/opentofa/internal/provider/registry"
 )
 
 // validate checks the configuration of a directory without reaching any
@@ -22,7 +23,7 @@ func validate(args []string, stdout, stderr io.Writer) int {
 	if flags.NArg() == 1 {
 		from.dir = flags.Arg(0)
 	}
-	engine := plan.NewEngine(context.Background())
+	engine := plan.NewEngine(context.Background(), registry.NewInstalled(from.dir))
 	defer engine.Close()
 	configuration, diags := from.load(engine)
 	if !diags.HasErrors() {
