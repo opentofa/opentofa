@@ -108,7 +108,11 @@ func (c *Change) show(text *strings.Builder) {
 	case Refresh:
 		text.WriteString("  not declared: only the state changes\n")
 	case Adopt:
-		text.WriteString("  already as declared: only the state changes\n")
+		if c.createOnly {
+			text.WriteString("  already exists: it is left as it is, only the state changes\n")
+		} else {
+			text.WriteString("  already as declared: only the state changes\n")
+		}
 	case Forget:
 		text.WriteString("  only the state changes\n")
 	}

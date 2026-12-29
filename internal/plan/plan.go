@@ -82,7 +82,9 @@ type Change struct {
 	// rollback is the number of seconds after which the change is undone when
 	// the machine can no longer be reached. undo holds how, once it is made.
 	rollback int
-	undo     []agent.Request
+	// createOnly tells that an object that exists is left as it is.
+	createOnly bool
+	undo       []agent.Request
 	// unprotected tells that nothing can be undone for an action that asks for
 	// it.
 	unprotected bool
@@ -257,6 +259,8 @@ func (p *Plan) compare(configuration *config.Config, t target, claimed map[strin
 		sensitive: t.sensitive,
 		rollback:  rollbackOf(t),
 		dependsOn: t.declared.Dependencies,
+
+		createOnly: t.declared.CreateOnly.True(),
 	}
 	former, owner := p.formerOwner(configuration, t)
 	if owner != nil && change.Recorded == nil {
@@ -277,7 +281,7 @@ func (p *Plan) compare(configuration *config.Config, t target, claimed map[strin
 	} else {
 		change.foreign = actual != nil && !p.cameWithAnother(t.declared.Address(), t.declared.Type, t.host.Endpoint(), key)
 	}
-	equal := actual.Satisfies(t.object)
+	equal := actual.Satisfies(t.object) || change.createOnly && actual != nil
 	if change.Recorded == nil {
 		switch {
 		case actual == nil:
@@ -312,6 +316,12 @@ func (p *Plan) compare(configuration *config.Config, t target, claimed map[strin
 		change.Action = None
 	default:
 		change.Action = Update
+	}
+	if change.createOnly && actual != nil {
+		if change.Former != "" {
+			change.Action = Rename
+		}
+		return change, nil
 	}
 	if err := p.drift(change, actual); err != nil {
 		return nil, err

@@ -200,7 +200,7 @@ func (c *Change) run(machines *machines, expected bool) (*resource.Object, error
 	if !expected && !current.Equal(c.Actual) {
 		return nil, changed(key)
 	}
-	if c.Previous == nil && current.Satisfies(c.Desired) {
+	if c.Previous == nil && (current.Satisfies(c.Desired) || c.createOnly && current != nil) {
 		return current, nil
 	}
 	undo := c.undoOf(current)
