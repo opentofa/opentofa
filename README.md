@@ -633,6 +633,33 @@ The objects are read again by each plan, which shows what changed outside of
 An interruption, such as Ctrl-C, lets the changes under way end, so that no
 object is lost. A second one stops at once.
 
+### Data sources
+
+A data source reads what a provider finds, and manages nothing:
+
+```hcl
+data "local_file" "license" {
+  filename = "/usr/share/licenses/app/LICENSE"
+}
+
+resource "file" "license" {
+  host    = host.web1
+  path    = "/etc/app/license"
+  content = data.local_file.license.content
+}
+```
+
+- It has the arguments that the provider documents, `for_each`, `count` and
+  `depends_on`. A reference to it is `data.TYPE.NAME`, or `data.TYPE.NAME["key"]`.
+- Each command that compares or changes something reads it again, and the state
+  does not keep it. When it depends on what a provider makes, it is read during
+  the apply, as soon as that is made: its value is `(known after apply)` until
+  then.
+- With `depends_on`, it is read after the changes of these resources. They must be
+  those of a provider: a data source cannot wait for a change on a machine.
+- `validate` and `test` do not read it: its value is not known there.
+- `destroy` and `run` go on, with a warning, when it can no longer be read.
+
 ### Installation of the providers
 
 ```console
@@ -741,7 +768,7 @@ use it:
   validations;
 - its outputs;
 - its actions, with the command that does them;
-- the types of its resources, its providers and the modules that it calls.
+- the types of its resources and of its data sources, its providers and the modules that it calls.
 
 It only reads the files: it needs no value, starts no provider and reaches no
 machine. The default of a sensitive variable is not shown. The descriptions are
