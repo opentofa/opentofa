@@ -13,6 +13,7 @@ opentofa is the project, `tofa` its command.
 ```bash
 tofa validate               # check the configuration of a directory
 tofa test                   # run the tests of a configuration or a module
+tofa docs                   # show the documentation of a module, in Markdown
 tofa plan                   # show the changes to make
 tofa apply                  # show the changes, then make them once confirmed
 tofa apply -auto-approve    # make them without asking
@@ -665,6 +666,38 @@ run "wrong_text" {
 - `expect_error` is a part of the error that the configuration must have. Such
   a test has no `assert`.
 - The command exits with 1 when a test fails, or when there is none.
+
+## Documentation of a module
+
+`tofa docs` writes, in Markdown, what the files of a module tell to those who
+use it:
+
+- the first comment of `main.hcl`, without the lines of its license;
+- its variables: description, type, default, and the messages of their
+  validations;
+- its outputs;
+- its actions, with the command that does them;
+- the types of its resources, its providers and the modules that it calls.
+
+It only reads the files: it needs no value, starts no provider and reaches no
+machine. The default of a sensitive variable is not shown. The descriptions are
+shown as they are written; only text between backticks becomes code.
+
+```bash
+tofa -chdir=modules/motd docs           # show it
+tofa -chdir=modules/motd docs -write   # put it in modules/motd/README.md
+tofa -chdir=modules/motd docs -check   # exit with 1 when this file is out of date
+```
+
+`-write` only replaces what is between these two lines of `README.md`:
+
+```markdown
+<!-- BEGIN_TOFA_DOCS -->
+<!-- END_TOFA_DOCS -->
+```
+
+When there is no `README.md`, it creates one that has them. It refuses to
+change a file without these lines: add them where the documentation goes.
 
 ## Example modules
 
