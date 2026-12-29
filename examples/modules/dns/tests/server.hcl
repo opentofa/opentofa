@@ -31,3 +31,68 @@ run "default" {
     error_message = "The server does not run with its own account."
   }
 }
+
+run "name" {
+  variables {
+    name = "vpn-dns"
+  }
+  assert {
+    condition = output.unit == "vpn-dns.service" && file.unit.path == "/etc/systemd/system/vpn-dns.service"
+  }
+  assert {
+    condition = strcontains(file.unit.content, "--conf-file=/etc/vpn-dns/dnsmasq.conf\n")
+  }
+}
+
+run "names" {
+  variables {
+    hosts_directories = ["/etc/names", "/srv/names"]
+    local_domains     = ["home.example"]
+    upstreams         = ["192.0.2.54", "192.0.2.53"]
+  }
+  assert {
+    condition = strcontains(file.config.content, "hostsdir=/etc/names\nhostsdir=/srv/names\nlocal=/home.example/\n")
+  }
+  assert {
+    condition     = strcontains(file.config.content, "server=192.0.2.54\nserver=192.0.2.53\n")
+    error_message = "The servers are not in the given order."
+  }
+  assert {
+    condition = directory.hosts["/srv/names"].path == "/srv/names"
+  }
+}
+
+run "wrong_directory" {
+  variables {
+    hosts_directories = ["names"]
+  }
+  expect_error = "absolute"
+}
+
+run "wrong_name" {
+  variables {
+    name = "the dns"
+  }
+  expect_error = "not the name"
+}
+
+run "every_interface" {
+  variables {
+    interface = "*"
+  }
+  expect_error = "name of an interface"
+}
+
+run "wrong_domain" {
+  variables {
+    local_domains = ["home/example"]
+  }
+  expect_error = "name of a domain"
+}
+
+run "wrong_upstream" {
+  variables {
+    upstreams = ["one.example"]
+  }
+  expect_error = "is an IP address"
+}
