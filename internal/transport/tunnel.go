@@ -171,8 +171,7 @@ func (t *Tunnel) relay(local net.Conn) error {
 	// left is closed once this computer has nothing more to send.
 	left := make(chan struct{})
 	t.group.Go(func() {
-		defer close(left)
-		_, _ = io.Copy(remote, local)
+		_, _ = io.Copy(remote, &ending{Reader: local, ended: sync.OnceFunc(func() { close(left) })})
 		_ = remote.(*net.UnixConn).CloseWrite()
 	})
 	first := make([]byte, 4096)
@@ -195,6 +194,21 @@ func (t *Tunnel) relay(local net.Conn) error {
 		return t.reason(nil, nil)
 	}
 	return t.reason(t.refused, fmt.Errorf("%s closed the connection to %s without an answer: %w", t.host.Address, t.target, err))
+}
+
+// ending calls a function when a reader has nothing more to give. The end of a copy
+// does not tell it: the copy also ends when the other side is closed.
+type ending struct {
+	io.Reader
+	ended func()
+}
+
+func (e *ending) Read(into []byte) (int, error) {
+	n, err := e.Reader.Read(into)
+	if err != nil {
+		e.ended()
+	}
+	return n, err
 }
 
 // reason returns why a connection ended, or the given error when it is not
