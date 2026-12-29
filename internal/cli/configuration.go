@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -33,6 +34,9 @@ type source struct {
 	inputs map[string]string
 	// sshConfig is the configuration file given to ssh.
 	sshConfig string
+	// parallelism is the number of operations at the same time, 0 for the usual
+	// ones.
+	parallelism int
 	// saved is the plan to make again, nil to read the configuration.
 	saved *plan.Saved
 	// out is the file that gets the plan, empty for none.
@@ -119,6 +123,19 @@ func newSource(dir string) source { return source{dir: dir} }
 
 // addSSHConfig adds the option of the commands that reach the hosts.
 func addSSHConfig(flags *flagSet) *string { return flags.String("ssh-config") }
+
+// addParallelism adds the option of the commands that make a plan. It stays 0 when
+// it is not given.
+func addParallelism(flags *flagSet) *int {
+	number := new(int)
+	flags.Func("parallelism", func(text string) (err error) {
+		if *number, err = strconv.Atoi(text); err != nil || *number < 1 {
+			return errors.New("the number of operations at the same time is 1 or more")
+		}
+		return nil
+	})
+	return number
+}
 
 // warnNewKey tells that the key of the states was created: losing it loses
 // them.

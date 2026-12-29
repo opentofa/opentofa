@@ -34,7 +34,7 @@ func runAction(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 func change(command string, planned planner, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	flags := newFlags(command)
 	confirmed := flags.Bool("auto-approve", false)
-	sshConfig := addSSHConfig(flags)
+	sshConfig, parallelism := addSSHConfig(flags), addParallelism(flags)
 	wave := flags.Int("wave", 0)
 	count, missing := 0, ""
 	if command == "run" {
@@ -55,7 +55,7 @@ func change(command string, planned planner, args []string, stdin io.Reader, std
 	if *wave < 0 {
 		return usageError(stderr, "a wave has at least one machine")
 	}
-	from.sshConfig = *sshConfig
+	from.sshConfig, from.parallelism = *sshConfig, *parallelism
 	if command == "apply" && flags.NArg() == 1 {
 		if isDirectory(flags.Arg(0)) {
 			return usageError(stderr, givenDirectory(flags, flags.Arg(0)))

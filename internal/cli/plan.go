@@ -21,13 +21,13 @@ import (
 // showPlan shows what apply would change, without changing anything.
 func showPlan(args []string, stdout, stderr io.Writer) int {
 	flags := newFlags("plan")
-	sshConfig := addSSHConfig(flags)
+	sshConfig, parallelism := addSSHConfig(flags), addParallelism(flags)
 	out := flags.String("out")
 	from, code, ok := parseSource(flags, args, stdout, stderr)
 	if !ok {
 		return code
 	}
-	from.sshConfig, from.out = *sshConfig, *out
+	from.sshConfig, from.parallelism, from.out = *sshConfig, *parallelism, *out
 	if from.out != "" {
 		var err error
 		if from, err = one(from); err != nil {
@@ -107,6 +107,7 @@ func makePlan(planned planner, recall bool, from source, store *state.Store, std
 		installed, remote = registry.NewInstalledAs(from.saved.Locks), from.saved.RemoteOutputs
 	}
 	engine := plan.NewEngine(context.Background(), installed)
+	engine.Limit(from.parallelism)
 	planning := false
 	defer func() {
 		if !planning {

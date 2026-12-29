@@ -56,6 +56,8 @@ Command options:
   -auto-approve     with apply and destroy, make the changes without asking
   -out=FILE         with plan, save it, encrypted, to apply it later; with
                     discover, the new directory of a module to write
+  -parallelism=N    with plan, apply, destroy and run, do at most N operations
+                    at the same time
   -wave=N           change N machines, then the next ones if all went well
   -raw              with output, write the value of NAME without quotes nor a
                     line end
