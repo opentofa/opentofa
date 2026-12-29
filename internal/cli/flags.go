@@ -141,7 +141,7 @@ func (f *flagSet) without(argument string) string {
 			variable, _, _ := strings.Cut(one, "=")
 			one = variable + "=..."
 		}
-		words = append(words, shellWord(one))
+		words = append(words, shellWord(harmless(one)))
 	}
 	return strings.Join(words, " ")
 }

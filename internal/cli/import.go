@@ -73,7 +73,7 @@ func importIn(from source, address, id string, stdout, stderr io.Writer) int {
 		text += "  id: " + imported.ID + "\n"
 	}
 	if len(imported.Others) > 0 {
-		text += fmt.Sprintf("The provider also gave %s, not imported.\n", strings.Join(imported.Others, ", "))
+		text += fmt.Sprintf("The provider also gave %s, not imported.\n", harmless(strings.Join(imported.Others, ", ")))
 	}
 	return printTo(stdout, text+"To see what the next apply will change, run tofa plan.\n")
 }

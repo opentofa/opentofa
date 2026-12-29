@@ -9,6 +9,7 @@ import (
 	"io"
 	"maps"
 	"strings"
+	"unicode"
 
 	"github.com/hashicorp/hcl/v2"
 
@@ -131,10 +132,27 @@ func newKey(stderr io.Writer, key string) {
 	_, _ = fmt.Fprintf(stderr, "The state is encrypted with a new key, %s.\nKeep a copy of it: without it, the state cannot be read.\n", key)
 }
 
+// harmless replaces the characters of a message that could act on a terminal: a
+// provider or a machine may have written it.
+func harmless(text string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '\n' || r == '\t' || unicode.IsPrint(r) {
+			return r
+		}
+		return '\uFFFD'
+	}, text)
+}
+
 // report writes the diagnostics with the source they point to, and returns
 // the exit code.
 func report(stderr io.Writer, configuration *config.Config, diags hcl.Diagnostics) int {
-	if err := hcl.NewDiagnosticTextWriter(stderr, configuration.Files, 80, false).WriteDiagnostics(diags); err != nil {
+	shown := make(hcl.Diagnostics, len(diags))
+	for i, diagnostic := range diags {
+		one := *diagnostic
+		one.Summary, one.Detail = harmless(one.Summary), harmless(one.Detail)
+		shown[i] = &one
+	}
+	if err := hcl.NewDiagnosticTextWriter(stderr, configuration.Files, 80, false).WriteDiagnostics(shown); err != nil {
 		return ExitError
 	}
 	if diags.HasErrors() {
