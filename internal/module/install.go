@@ -167,7 +167,9 @@ type errReach struct {
 	err error
 }
 
-func (e *errReach) Error() string { return "cannot read " + e.url + "\n" + e.err.Error() }
+func (e *errReach) Error() string {
+	return "cannot read " + e.url + "\n" + e.err.Error() + "\nGit must reach it without asking anything. To see what it needs, run:\n  git ls-remote " + e.url
+}
 
 func (e *errReach) Unwrap() error { return e.err }
 
