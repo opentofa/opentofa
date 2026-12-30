@@ -112,7 +112,7 @@ func stateCommands() []*command {
 			run:     withoutInput(removeState),
 		},
 		{
-			name: "state show", arguments: "[options] ADDRESS",
+			documents: true, name: "state show", arguments: "[options] ADDRESS",
 			summary: "show the attributes of a resource, as they were last applied",
 			description: []string{
 				"The sensitive values are hidden.",

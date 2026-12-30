@@ -46,7 +46,24 @@ type Test struct {
 	expected string
 	// applied tells that the test can be applied on machines.
 	applied bool
+	// inputs and values are those of the command, for the variables without a value in the
+	// file.
+	inputs map[string]string
+	values map[string]Given
+	// tested is the configuration of the last evaluation.
+	tested *Config
 }
+
+// Give gives values to the variables that have none in the files of the tests: texts, and
+// values that have their type.
+func (t *Tests) Give(inputs map[string]string, values map[string]Given) {
+	for _, one := range t.List {
+		one.inputs, one.values = inputs, values
+	}
+}
+
+// Tested returns the configuration that the test evaluated last, nil before that.
+func (t *Test) Tested() *Config { return t.tested }
 
 var testFileSchema = &hcl.BodySchema{
 	Blocks: []hcl.BlockHeaderSchema{
@@ -63,10 +80,14 @@ var runSchema = &hcl.BodySchema{
 
 // LoadTests reads the tests of the configuration of a directory. The result is
 // never nil: its files give the source of the diagnostics.
-func LoadTests(dir string) (*Tests, hcl.Diagnostics) {
+func LoadTests(dir string) (*Tests, hcl.Diagnostics) { return LoadTestsIn(dir, TestDirectory) }
+
+// LoadTestsIn is LoadTests for the tests of another directory, from the one of the
+// configuration.
+func LoadTestsIn(dir, directory string) (*Tests, hcl.Diagnostics) {
 	parser := newReader()
 	tests := &Tests{Files: parser.Files()}
-	paths, diags := list(filepath.Join(dir, TestDirectory))
+	paths, diags := list(filepath.Join(dir, directory))
 	for _, path := range paths {
 		file, fileDiags := parser.ParseHCLFile(path)
 		diags = append(diags, fileDiags...)
@@ -84,7 +105,7 @@ func LoadTests(dir string) (*Tests, hcl.Diagnostics) {
 		diags = append(diags, &hcl.Diagnostic{
 			Severity: hcl.DiagError,
 			Summary:  "No test",
-			Detail:   "The files of " + filepath.Join(dir, TestDirectory) + " have no run block.",
+			Detail:   "The files of " + filepath.Join(dir, directory) + " have no run block.",
 		})
 	}
 	return tests, diags
@@ -222,6 +243,7 @@ func (t *Test) run(engine Engine, check func(*Config) hcl.Diagnostics) hcl.Diagn
 	if diags.HasErrors() {
 		return diags
 	}
+	t.tested = tested
 	if diags = append(diags, check(tested)...); diags.HasErrors() {
 		return diags
 	}
@@ -273,7 +295,11 @@ func (t *Test) call(r *resolver, known scope, machines map[string]Machine) (*Con
 	}
 	t.parser.begin(t.dir, tested.trust)
 	given := caller{hosts: map[string]string{}, inherited: map[string][]string{}, behind: map[string][]string{}, engine: r.engine, sources: r.sources, external: r.external}
-	block := &Module{Name: t.Name, Attributes: t.variables, Range: t.Range}
+	attributes, givenDiags := t.given(tested)
+	if diags = append(diags, givenDiags...); diags.HasErrors() {
+		return tested, diags
+	}
+	block := &Module{Name: t.Name, Attributes: attributes, Range: t.Range}
 	if diags = append(diags, r.give(block, tested, given, known)...); diags.HasErrors() {
 		return tested, diags
 	}
@@ -293,6 +319,37 @@ func (t *Test) call(r *resolver, known scope, machines map[string]Machine) (*Con
 		tested.Hosts[name] = r.Hosts[name]
 	}
 	return tested, diags
+}
+
+// given returns the values of the variables: those of the file, then those of the command.
+func (t *Test) given(tested *Config) (hcl.Attributes, hcl.Diagnostics) {
+	all := maps.Clone(t.variables)
+	if all == nil {
+		all = hcl.Attributes{}
+	}
+	var diags hcl.Diagnostics
+	add := func(name string, value cty.Value, at hcl.Range) {
+		if _, ok := all[name]; !ok {
+			all[name] = &hcl.Attribute{Name: name, Expr: hcl.StaticExpr(value, at), Range: at, NameRange: at}
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(t.inputs)) {
+		variable, ok := tested.Variables[name]
+		if !ok {
+			diags = append(diags, undeclared(name))
+			continue
+		}
+		value, inputDiags := variable.read(t.inputs[name], t.parser.Files())
+		if diags = append(diags, inputDiags...); !inputDiags.HasErrors() {
+			add(name, value, t.Range)
+		}
+	}
+	for name, one := range t.values {
+		if _, ok := tested.Variables[name]; ok {
+			add(name, one.Value, one.Range)
+		}
+	}
+	return all, diags
 }
 
 // Judge checks the assertions of the test on its configuration. When the test can be

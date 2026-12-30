@@ -5,6 +5,8 @@ package cli
 
 import (
 	"errors"
+	"io"
+	"os"
 	"time"
 )
 
@@ -22,6 +24,9 @@ func (c *command) addOptions(flags *flagSet, shown *view) {
 	if c.lines {
 		flags.BoolVar(&shown.eventsOut, "json")
 		flags.StringVar(&shown.eventsFile, "json-into")
+	}
+	if c.documents {
+		flags.StringVar(&shown.document, "json-into")
 	}
 	for _, option := range c.options {
 		switch option.name {
@@ -56,3 +61,27 @@ func (c *command) addOptions(flags *flagSet, shown *view) {
 }
 
 func (o option) isBool() bool { return o.value == "" || o.value == isFalse }
+
+// writeDocument writes what a command shows, as a text or as JSON. With -json-into, the JSON
+// goes to a file first, which only its user can read. It returns the exit code of what is shown.
+func writeDocument(asJSON bool, stdout, stderr io.Writer, write func(asJSON bool, stdout io.Writer) int) int {
+	path := viewOf(stderr).document
+	if path == "" {
+		return write(asJSON, stdout)
+	}
+	if asJSON {
+		return usageError(stderr, "-json writes the document on the output, and -json-into in a file: give one of them")
+	}
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return failure(stderr, err)
+	}
+	written := write(true, file)
+	if err := file.Close(); err != nil {
+		return failure(stderr, err)
+	}
+	if code := write(false, stdout); code != ExitOK {
+		return code
+	}
+	return written
+}

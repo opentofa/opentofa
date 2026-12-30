@@ -76,7 +76,7 @@ func typedLines(hostile []string) []typed {
 		{[]string{"-chdir=a", "plan", "-out", ""}, ""},
 	}
 	for _, word := range hostile {
-		list = append(list, typed{[]string{"plan", "-out", word, "-js"}, "-json"},
+		list = append(list, typed{[]string{"plan", "-out", word, "-wa"}, "-wave"},
 			typed{[]string{"plan", word}, ""}, typed{[]string{word, ""}, ""}, typed{[]string{"fmt", word, ""}, "files"})
 	}
 	for _, one := range allCommands() {

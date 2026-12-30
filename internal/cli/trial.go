@@ -27,6 +27,8 @@ type trial struct {
 	test     *config.Test
 	machines map[string]config.Machine
 	hold     *plan.Hold
+	// verbose shows the plans.
+	verbose bool
 	// loaded is the configuration of the last plan.
 	loaded *config.Config
 }
@@ -149,9 +151,13 @@ func (t *trial) apply(from source, saved *state.Store, tell func(string), stderr
 
 // change makes the changes of a plan.
 func (t *trial) change(planned planner, recall bool, from source, saved *state.Store, tell func(string), stderr io.Writer) bool {
-	changes, code := makePlan(planned, recall, from, saved, io.Discard, stderr)
+	var shown strings.Builder
+	changes, code := makePlan(planned, recall, from, saved, &shown, stderr)
 	if code != ExitOK {
 		return false
+	}
+	if t.verbose {
+		tell(shown.String())
 	}
 	err := changes.Apply(func(change *plan.Change) { tell(fmt.Sprintf("  %s: %s done\n", change.Address, change.Action)) })
 	if err = errors.Join(err, changes.Close()); err != nil {

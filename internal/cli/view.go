@@ -37,10 +37,12 @@ type view struct {
 	terminal io.Reader
 	// events are the lines of JSON, nil without any: on the output, stdout, or in a file.
 	// onlyEvents tells that they come instead of the texts.
-	events      *events
-	onlyEvents  bool
-	eventsOut   bool
-	eventsFile  string
+	events     *events
+	onlyEvents bool
+	eventsOut  bool
+	eventsFile string
+	// document is the file that gets the JSON of a command that writes one document.
+	document    string
 	closeEvents func() error
 	stdout      io.Writer
 }

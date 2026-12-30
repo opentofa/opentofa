@@ -35,7 +35,17 @@ func showOutput(args []string, stdout, stderr io.Writer) int {
 	case *asIs && name == "":
 		return usageError(stderr, "-raw writes one output: give its name")
 	}
-	if name == "" && !*asJSON && from.unitName == "" {
+	if viewOf(stderr).document != "" && *asIs {
+		return usageError(stderr, "output takes either -raw or -json-into")
+	}
+	return writeDocument(*asJSON, stdout, stderr, func(asJSON bool, stdout io.Writer) int {
+		return writeOutputs(from, flags, name, asJSON, *asIs, stdout, stderr)
+	})
+}
+
+// writeOutputs writes the output that has a name, or all of them.
+func writeOutputs(from source, flags *flagSet, name string, asJSON, asIs bool, stdout, stderr io.Writer) int {
+	if name == "" && !asJSON && from.unitName == "" {
 		return eachUnit(from, stdout, stderr, func(from source) int {
 			recorded, err := readState(from)
 			if err == nil {
@@ -65,10 +75,10 @@ func showOutput(args []string, stdout, stderr io.Writer) int {
 		}
 		text, end := string(output.Value), "\n"
 		switch {
-		case *asIs:
+		case asIs:
 			text, err = plan.RawOutput(output)
 			end = ""
-		case *asJSON:
+		case asJSON:
 		default:
 			text, err = plan.FormatOutput(output)
 		}
@@ -77,7 +87,7 @@ func showOutput(args []string, stdout, stderr io.Writer) int {
 		}
 		return printTo(stdout, text+end)
 	}
-	if *asJSON {
+	if asJSON {
 		all := recorded.Outputs
 		if all == nil {
 			all = map[string]*state.Output{}

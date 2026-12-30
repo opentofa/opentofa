@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -49,6 +50,10 @@ func showPlan(args []string, stdout, stderr io.Writer) int {
 	}
 	from.options, from.changing, from.tolerant = *options, &atomic.Bool{}, true
 	from.sshConfig, from.parallelism, from.out, from.asJSON = *sshConfig, *parallelism, *out, *asJSON
+	from.document = viewOf(stderr).document
+	if from.document != "" && from.asJSON {
+		return usageError(stderr, "-json writes the document on the output, and -json-into in a file: give one of them")
+	}
 	if code := showPlans(from, stdout, stderr); code != ExitOK || !*detailed || !from.changing.Load() {
 		return code
 	}
@@ -57,7 +62,7 @@ func showPlan(args []string, stdout, stderr io.Writer) int {
 
 // showPlans shows the plan of a configuration, or those of the units of a stack.
 func showPlans(from source, stdout, stderr io.Writer) int {
-	if from.out != "" || from.asJSON {
+	if from.out != "" || from.asJSON || from.document != "" {
 		list, stack, err := open(from)
 		if err != nil {
 			return failure(stderr, err)
@@ -80,7 +85,7 @@ func planOne(from source, stdout, stderr io.Writer, changing *sync.Map) int {
 	if from.options.Destroy {
 		if nothing, err := nothingToRemove(from); err != nil {
 			return failure(stderr, err)
-		} else if nothing && from.out == "" && !from.asJSON {
+		} else if nothing && from.out == "" && !from.asJSON && from.document == "" {
 			return printTo(stdout, "Nothing to remove.\n")
 		}
 		// It is made before the removal of the units that this one depends on.
@@ -92,7 +97,7 @@ func planOne(from source, stdout, stderr io.Writer, changing *sync.Map) int {
 	var missing *errNotApplied
 	if err := from.fill(); errors.As(err, &missing) && from.unchosen {
 		return from.leaveUnchosen(stdout)
-	} else if errors.As(err, &missing) && from.out == "" && !from.asJSON {
+	} else if errors.As(err, &missing) && from.out == "" && !from.asJSON && from.document == "" {
 		changing.Store(from.unit.Name, true)
 		from.tellChanges()
 		return printTo(stdout, paint(stdout, yellow, "Not planned:")+" "+missing.Error()+".\n")
@@ -248,6 +253,12 @@ func makePlan(planned planner, recall bool, from source, store *state.Store, std
 	}
 	if err == nil && from.asJSON {
 		err = describePlan(changes, stdout)
+	}
+	if err == nil && from.document != "" {
+		var text []byte
+		if text, err = changes.Describe(); err == nil {
+			err = os.WriteFile(from.document, append(text, '\n'), 0o600)
+		}
 	}
 	if err != nil {
 		_ = changes.Close()

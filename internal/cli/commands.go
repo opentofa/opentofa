@@ -7,26 +7,27 @@ import "slices"
 
 // The options that several commands have.
 var (
-	varFileOption     = option{"var-file", "FILE", "give the variables the values of this file, NAME = VALUE lines or JSON; can be repeated"}
-	varOption         = option{"var", "NAME=VALUE", "give a value to a variable; can be repeated"}
-	unitOption        = option{"unit", "NAME", "of the units of a stack, work on this one only"}
-	sshOption         = option{"ssh-config", "FILE", "the configuration file that ssh uses"}
-	parallelismOption = option{"parallelism", "N", "do at most N operations at the same time"}
-	hostOption        = option{"host", "NAME", "work on this host only, or on all those of this block; can be repeated"}
-	labelOption       = option{"label", "NAME=VALUE", "work on the hosts that have this label only; can be repeated"}
-	targetFileOption  = option{"target-file", "FILE", "the same as -target for each line of this file, but for those that start with #"}
-	excludeOption     = option{"exclude", "ADDRESS", "do not look at this resource, action or module, nor at what depends on it; can be repeated"}
-	excludeFileOption = option{"exclude-file", "FILE", "the same as -exclude for each line of this file, but for those that start with #"}
-	targetOption      = option{"target", "ADDRESS", "only look at this resource, action or module, and at what it depends on; can be repeated"}
-	replaceOption     = option{"replace", "ADDRESS", "make this resource, or this instance, again although nothing changed in it; can be repeated"}
-	waveOption        = option{"wave", "N", "change N machines, then the next ones if no more of them failed than allowed"}
-	failuresOption    = option{"max-failures", "LIMIT", "start the next wave when no more machines of one failed than this number, such as 2, or this share of them, such as 20%"}
-	refreshOption     = option{"refresh", isFalse, "do not read what is managed, and take the state for it: it is faster, and what changed outside of tofa is not seen. Each change still checks what it finds on its machine"}
-	refreshOnlyOption = option{"refresh-only", "", "only record in the state what is there, whatever is declared"}
-	platformsOption   = option{"platform", "OS_ARCH", "get the providers for this platform, such as linux_arm64, instead of this one; can be repeated"}
-	unsignedOption    = option{"allow-unsigned", "NAME", "accept this provider without a signature; can be repeated"}
-	approveOption     = option{"auto-approve", "", "make the changes without asking"}
-	detailedOption    = option{"detailed-exitcode", "", "exit with 2 when there are changes to make, 0 when there are none and 1 for any error"}
+	varFileOption       = option{"var-file", "FILE", "give the variables the values of this file, NAME = VALUE lines or JSON; can be repeated"}
+	varOption           = option{"var", "NAME=VALUE", "give a value to a variable; can be repeated"}
+	unitOption          = option{"unit", "NAME", "of the units of a stack, work on this one only"}
+	sshOption           = option{"ssh-config", "FILE", "the configuration file that ssh uses"}
+	parallelismOption   = option{"parallelism", "N", "do at most N operations at the same time"}
+	hostOption          = option{"host", "NAME", "work on this host only, or on all those of this block; can be repeated"}
+	labelOption         = option{"label", "NAME=VALUE", "work on the hosts that have this label only; can be repeated"}
+	targetFileOption    = option{"target-file", "FILE", "the same as -target for each line of this file, but for those that start with #"}
+	excludeOption       = option{"exclude", "ADDRESS", "do not look at this resource, action or module, nor at what depends on it; can be repeated"}
+	excludeFileOption   = option{"exclude-file", "FILE", "the same as -exclude for each line of this file, but for those that start with #"}
+	targetOption        = option{"target", "ADDRESS", "only look at this resource, action or module, and at what it depends on; can be repeated"}
+	replaceOption       = option{"replace", "ADDRESS", "make this resource, or this instance, again although nothing changed in it; can be repeated"}
+	waveOption          = option{"wave", "N", "change N machines, then the next ones if no more of them failed than allowed"}
+	failuresOption      = option{"max-failures", "LIMIT", "start the next wave when no more machines of one failed than this number, such as 2, or this share of them, such as 20%"}
+	refreshOption       = option{"refresh", isFalse, "do not read what is managed, and take the state for it: it is faster, and what changed outside of tofa is not seen. Each change still checks what it finds on its machine"}
+	testDirectoryOption = option{"test-directory", "DIR", "the directory of the tests, instead of tests"}
+	refreshOnlyOption   = option{"refresh-only", "", "only record in the state what is there, whatever is declared"}
+	platformsOption     = option{"platform", "OS_ARCH", "get the providers for this platform, such as linux_arm64, instead of this one; can be repeated"}
+	unsignedOption      = option{"allow-unsigned", "NAME", "accept this provider without a signature; can be repeated"}
+	approveOption       = option{"auto-approve", "", "make the changes without asking"}
+	detailedOption      = option{"detailed-exitcode", "", "exit with 2 when there are changes to make, 0 when there are none and 1 for any error"}
 )
 
 // noValues are the options of the values, for the commands that use none.
@@ -98,13 +99,13 @@ func commands() []*command {
 			run: initialize,
 		},
 		{
-			name: "validate", main: true, arguments: "[options] [PATH]",
+			documents: true, name: "validate", main: true, arguments: "[options] [PATH]",
 			summary: "check a configuration, without reaching any machine",
 			description: []string{
 				"PATH is the directory of the configuration, or of a stack, the working one by default.",
 				"It checks the syntax, the blocks, the references and the values, and shows the file and the line of each error. The variables do not need a value.",
 			},
-			options: []option{varOption, varFileOption, {"json", "", "write the errors as JSON"}},
+			options: []option{varOption, varFileOption, {"json", "", "write the errors as JSON"}, {"no-tests", "", "do not check the files of the tests"}, testDirectoryOption},
 			refused: []option{{"unit", "NAME", "it checks all the units of a stack"}},
 			details: []string{
 				"The providers must be installed, but they are not configured. A configuration whose variables have no value is checked with values that are not known.",
@@ -116,7 +117,7 @@ func commands() []*command {
 			run:     withoutInput(validate),
 		},
 		{
-			name: "plan", main: true, arguments: "[options]",
+			documents: true, name: "plan", main: true, arguments: "[options]",
 			summary: "show the changes to make, without making them",
 			description: []string{
 				aboutUnits,
@@ -435,7 +436,7 @@ func commands() []*command {
 		},
 
 		{
-			name: "output", arguments: "[options] [NAME]",
+			documents: true, name: "output", arguments: "[options] [NAME]",
 			summary: "show the outputs of the last apply, or one of them",
 			description: []string{
 				"NAME is an output, whose value is then written as in the configuration, even if it is sensitive.",
@@ -565,12 +566,12 @@ func commands() []*command {
 			run:     runAction,
 		},
 		{
-			name: "show", arguments: "[options] [PLAN]",
+			documents: true, name: "show", arguments: "[options] [PLAN]",
 			summary: "show the state or a saved plan, without reaching any machine",
 			description: []string{
 				"PLAN is the file that plan -out wrote. Without it, the state is shown.",
 			},
-			options: []option{{"json", "", "write it as JSON, without the sensitive values"}, unitOption, sensitiveOption},
+			options: []option{{"json", "", "write it as JSON, without the sensitive values"}, unitOption, sensitiveOption, {"state", "", "show the state, as without any other option"}, {"plan", "FILE", "show this saved plan"}, {"config", "", "with -json, write what the files of the configuration declare"}, {"module", "DIR", "with -json, write what the files of this directory declare"}},
 			idle:    noValues,
 			details: []string{
 				"The JSON of the state has the resources by address, with the attributes as they were last applied. The contents are left out.",
@@ -621,8 +622,9 @@ func commands() []*command {
 			options: []option{
 				{"machine", "HOST=[USER@]ADDRESS[:PORT]", "put this disposable machine, reached over SSH, in the place of a host; can be repeated"},
 				sshOption,
+				varOption, varFileOption, {"filter", "FILE", "only run the tests of this file, such as tests/web.hcl; can be repeated"}, {"verbose", "", "show what each test evaluates: the resources, the actions and the outputs with their values, and the plan of a test that is applied"}, testDirectoryOption,
 			},
-			refused: []option{{"unit", "NAME", "run it in the directory of the source of the unit, with -chdir"}, {"var", "NAME=VALUE", "the files of the tests give the values"}, {"var-file", "FILE", "the files of the tests give the values"}},
+			refused: []option{{"unit", "NAME", "run it in the directory of the source of the unit, with -chdir"}},
 			details: []string{
 				"A test gives values to the variables and tells the conditions that the configuration must then meet. It exits with 1 when one fails.",
 				"No address of the files is used with -machine, and a host without a machine is an error. The state is a temporary one. What was made is removed after a failure or an interruption too; a second interruption stops at once and leaves it. What was there before the test and that it changes does not come back.",

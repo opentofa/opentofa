@@ -85,6 +85,9 @@ func (c *command) synopsis() string {
 // allOptions are the options of a command, with those that every one has.
 func (c *command) allOptions() []option {
 	list := slices.Concat(c.options, c.idle, commonOptions())
+	if c.documents {
+		list = append(list, option{"json-into", "FILE", "write this JSON in a file, beside what is shown"})
+	}
 	if c.lines {
 		list = append(list,
 			option{"json", "", "write what the command tells as JSON, one object on each line"},

@@ -164,39 +164,46 @@ func (c *Config) setInputs(inputs map[string]string) hcl.Diagnostics {
 	for _, name := range slices.Sorted(maps.Keys(all)) {
 		variable, ok := c.Variables[name]
 		if !ok {
-			diags = append(diags, &hcl.Diagnostic{
-				Severity: hcl.DiagError,
-				Summary:  "Unknown variable",
-				Detail:   "A value is given to var." + name + ", which is not declared.",
-			})
+			diags = append(diags, undeclared(name))
 			continue
 		}
-		if variable.Type == cty.String || variable.Type == cty.DynamicPseudoType {
-			variable.Input = cty.StringVal(all[name])
-			continue
-		}
-		source := "value of var." + name
-		text := []byte(all[name])
-		c.Files[source] = &hcl.File{Bytes: text}
-		expr, inputDiags := hclsyntax.ParseExpression(text, source, hcl.InitialPos)
+		value, inputDiags := variable.read(all[name], c.Files)
 		if !inputDiags.HasErrors() {
-			var value cty.Value
-			if value, inputDiags = expr.Value(nil); !inputDiags.HasErrors() {
-				variable.Input, inputDiags = variable.convert(value, expr)
-			}
-		}
-		if inputDiags.HasErrors() && variable.Sensitive {
-			// The other messages show the text.
-			delete(c.Files, source)
-			inputDiags = hcl.Diagnostics{{
-				Severity: hcl.DiagError,
-				Summary:  "Invalid value",
-				Detail:   "The value given to " + variable.Address() + " does not have the type of the variable. It is sensitive and is not shown.",
-			}}
+			variable.Input = value
 		}
 		diags = append(diags, inputDiags...)
 	}
 	return diags
+}
+
+func undeclared(name string) *hcl.Diagnostic {
+	return &hcl.Diagnostic{Severity: hcl.DiagError, Summary: "Unknown variable", Detail: "A value is given to var." + name + ", which is not declared."}
+}
+
+// read returns the value of a text that is given to a variable. The files get the text, which
+// the diagnostics show, unless it is sensitive.
+func (v *Variable) read(text string, files map[string]*hcl.File) (value cty.Value, diags hcl.Diagnostics) {
+	if v.Type == cty.String || v.Type == cty.DynamicPseudoType {
+		return cty.StringVal(text), nil
+	}
+	source := "value of " + v.Address()
+	files[source] = &hcl.File{Bytes: []byte(text)}
+	expr, diags := hclsyntax.ParseExpression([]byte(text), source, hcl.InitialPos)
+	if !diags.HasErrors() {
+		if value, diags = expr.Value(nil); !diags.HasErrors() {
+			value, diags = v.convert(value, expr)
+		}
+	}
+	if diags.HasErrors() && v.Sensitive {
+		// The other messages show the text.
+		delete(files, source)
+		diags = hcl.Diagnostics{{
+			Severity: hcl.DiagError,
+			Summary:  "Invalid value",
+			Detail:   "The value given to " + v.Address() + " does not have the type of the variable. It is sensitive and is not shown.",
+		}}
+	}
+	return value, diags
 }
 
 // setValues gives the variables their values.

@@ -35,7 +35,9 @@ type command struct {
 	// related are the names of the commands that the manual page also refers to.
 	related []string
 	// lines tells that the command can write what it tells as lines of JSON.
-	lines       bool
+	lines bool
+	// documents tells that -json writes one document, which -json-into writes in a file.
+	documents   bool
 	subcommands []*command
 	// run is nil for a command that only has subcommands. Its exit code is then alone, as
 	// with tofu, whose groups do not all have the same.

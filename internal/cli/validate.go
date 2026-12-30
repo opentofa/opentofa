@@ -7,6 +7,8 @@ import (
 	"context"
 	"errors"
 	"io"
+	"maps"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -23,6 +25,9 @@ import (
 func validate(args []string, stdout, stderr io.Writer) int {
 	flags := newFlags("validate")
 	asJSON := flags.Bool("json", false)
+	tests := &testFiles{}
+	flags.add([]string{"no-tests"}, func(text string) error { return setBool(&tests.none, text) }, true)
+	addTestDirectory(flags, &tests.directory)
 	var from source
 	addSource(flags, &from)
 	if code, ok := parseArguments(flags, args, 0, 1, "", stderr); !ok {
@@ -31,12 +36,33 @@ func validate(args []string, stdout, stderr io.Writer) int {
 	if flags.NArg() == 1 {
 		from.dir = flags.Arg(0)
 	}
-	if *asJSON {
-		return validateAsJSON(from, stdout, stderr)
-	}
-	return validateAll(from, stdout, stderr, func(_ source, configuration *config.Config, diags hcl.Diagnostics) int {
-		return report(stderr, configuration, diags)
+	from.tests = tests
+	return writeDocument(*asJSON, stdout, stderr, func(asJSON bool, stdout io.Writer) int {
+		if asJSON {
+			return validateAsJSON(from, stdout, stderr)
+		}
+		return validateAll(from, stdout, stderr, func(_ source, configuration *config.Config, diags hcl.Diagnostics) int {
+			return report(stderr, configuration, diags)
+		})
 	})
+}
+
+// testFiles tells which files of tests are checked with a configuration.
+type testFiles struct {
+	none      bool
+	directory string
+}
+
+// exist tells whether there are tests to check. Without the directory, there are none unless
+// it was named.
+func (f *testFiles) exist(dir string) bool {
+	return f.directory != config.TestDirectory || isDirectory(filepath.Join(dir, f.directory))
+}
+
+// addTestDirectory adds the option that names the directory of the tests.
+func addTestDirectory(flags *flagSet, directory *string) {
+	*directory = config.TestDirectory
+	flags.StringVar(directory, "test-directory")
 }
 
 // validateAll checks a configuration, or the units of a stack until one is wrong. It
@@ -78,7 +104,18 @@ func check(from source) (*config.Config, hcl.Diagnostics) {
 	if !diags.HasErrors() {
 		diags = append(diags, plan.Check(configuration)...)
 	}
-	return configuration, diags
+	if from.tests == nil || from.tests.none || !from.tests.exist(from.dir) {
+		return configuration, diags
+	}
+	tests, testDiags := config.LoadTestsIn(from.dir, from.tests.directory)
+	files := maps.Clone(configuration.Files)
+	if files == nil {
+		files = map[string]*hcl.File{}
+	}
+	maps.Copy(files, tests.Files)
+	shown := *configuration
+	shown.Files = files
+	return &shown, append(diags, testDiags...)
 }
 
 // mistakesOf returns an error as diagnostics, with the files that they point to.

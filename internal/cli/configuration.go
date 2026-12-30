@@ -62,6 +62,8 @@ type source struct {
 	trial *trial
 	// keep gets the plan as it is kept in a file, nil when nobody wants it.
 	keep func(saved *plan.Saved)
+	// tests are the files of tests that validate checks too, nil for none.
+	tests *testFiles
 	// changing is set to true when a plan has changes to make, unless it is nil.
 	changing *atomic.Bool
 	// halted is set to true when too many machines of a wave failed, unless it is nil: no
@@ -78,6 +80,8 @@ type source struct {
 	several, unchosen bool
 	// asJSON tells to show the plan as JSON, and nothing else on the output.
 	asJSON bool
+	// document is the file that gets this JSON, empty for none.
+	document string
 }
 
 func (s source) load(engine config.Engine) (*config.Config, hcl.Diagnostics) {

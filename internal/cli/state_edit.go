@@ -121,20 +121,27 @@ func showManaged(args []string, stdout, stderr io.Writer) int {
 	if !slices.Contains(recorded.Addresses(), address) {
 		return failure(stderr, notManaged(recorded, address))
 	}
-	if !*asJSON {
-		text, err := plan.ShowManaged(recorded, address, viewOf(stdout).sensitive)
+	reveals := viewOf(stderr).sensitive
+	return writeDocument(*asJSON, stdout, stderr, func(asJSON bool, stdout io.Writer) int {
+		if !asJSON {
+			text, err := plan.ShowManaged(recorded, address, reveals)
+			if err != nil {
+				return failure(stderr, err)
+			}
+			return printTo(stdout, text)
+		}
+		shown, err := recorded.Clone()
+		if err == nil {
+			err = hide(shown, reveals)
+		}
 		if err != nil {
 			return failure(stderr, err)
 		}
-		return printTo(stdout, text)
-	}
-	if err := hide(recorded, viewOf(stdout).sensitive); err != nil {
-		return failure(stderr, err)
-	}
-	if one := recorded.Resources[address]; one != nil {
-		return printJSON(stdout, stderr, one)
-	}
-	return printJSON(stdout, stderr, recorded.Objects[address])
+		if one := shown.Resources[address]; one != nil {
+			return printJSON(stdout, stderr, one)
+		}
+		return printJSON(stdout, stderr, shown.Objects[address])
+	})
 }
 
 // notManaged tells that a state does not have an address, and which ones it could be.

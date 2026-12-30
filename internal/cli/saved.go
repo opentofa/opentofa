@@ -195,35 +195,63 @@ func applyPlan(from source, planned *plan.Saved, key string, stdout, stderr io.W
 // show shows the plan of a file or the state, without reaching anything.
 func show(args []string, stdout, stderr io.Writer) int {
 	flags := newFlags("show")
-	asJSON := flags.Bool("json", false)
+	asJSON, ofState, ofConfiguration := flags.Bool("json", false), flags.Bool("state", false), flags.Bool("config", false)
+	planned, module := flags.String("plan"), flags.String("module")
 	from := newSource(".")
 	flags.StringVar(&from.unitName, "unit")
 	if code, ok := parseArguments(flags, args, 0, 1, "", stderr); !ok {
 		return code
 	}
 	path := flags.Arg(0)
+	asked := flags.NArg()
+	for _, name := range []string{"state", "config", "plan", "module"} {
+		if flags.isGiven(name) {
+			asked++
+		}
+	}
 	switch {
-	case flags.NArg() == 0:
-		return showCurrent(from, *asJSON, stdout, stderr)
-	case isDirectory(path):
+	case asked > 1:
+		return usageError(stderr, "show takes one of -state, -plan, -config, -module and a saved plan")
+	case *ofConfiguration || *module != "":
+		if !*asJSON {
+			return usageError(stderr, "-config and -module write what the files declare for a program: add -json")
+		}
+		if from.unitName != "" {
+			return usageError(stderr, "to show the configuration of a unit, name the directory of its source with -module")
+		}
+		if *module != "" {
+			from.dir = *module
+		}
+		return describeConfiguration(from.dir, stdout, stderr)
+	case path != "" && isDirectory(path):
 		return usageError(stderr, givenDirectory(flags, path))
+	case path == "":
+		path = *planned
+	}
+	_ = *ofState // It is what is shown without any of them.
+	if path == "" {
+		return writeDocument(*asJSON, stdout, stderr, func(asJSON bool, stdout io.Writer) int {
+			return showCurrent(from, asJSON, viewOf(stderr).sensitive, stdout, stderr)
+		})
 	}
 	if from.unitName != "" {
 		return usageError(stderr, "a saved plan is shown as a whole: show takes no -unit with it")
 	}
-	if viewOf(stdout).sensitive {
+	if viewOf(stderr).sensitive {
 		return usageError(stderr, "a saved plan is kept as a text without its sensitive values: only tofa plan -show-sensitive shows them")
 	}
 	saved, stack, _, err := readPlan(path)
 	if err != nil {
 		return failure(stderr, err)
 	}
-	if stack != nil {
-		return showSavedStack(stack, *asJSON, stdout, stderr)
-	}
-	if *asJSON {
-		return printTo(stdout, string(saved.JSON)+"\n")
-	}
-	// Anyone can write a plan in clear: its text does not drive the terminal.
-	return printTo(stdout, paintPlan(stdout, harmless(saved.Text)))
+	return writeDocument(*asJSON, stdout, stderr, func(asJSON bool, stdout io.Writer) int {
+		switch {
+		case stack != nil:
+			return showSavedStack(stack, asJSON, stdout, stderr)
+		case asJSON:
+			return printTo(stdout, string(saved.JSON)+"\n")
+		}
+		// Anyone can write a plan in clear: its text does not drive the terminal.
+		return printTo(stdout, paintPlan(stdout, harmless(saved.Text)))
+	})
 }

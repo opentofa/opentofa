@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -63,6 +64,15 @@ func planStack(from source, stack *config.Stack, stdout, stderr io.Writer) int {
 	if from.asJSON {
 		if code := describeStack(saved, stdout, stderr); code != ExitOK {
 			return code
+		}
+	}
+	if from.document != "" {
+		text, err := saved.Describe()
+		if err == nil {
+			err = os.WriteFile(from.document, append(text, '\n'), 0o600)
+		}
+		if err != nil {
+			return failure(stderr, err)
 		}
 	}
 	return planned
