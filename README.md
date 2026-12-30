@@ -3155,6 +3155,12 @@ The content that was found is not kept, only its sum: it was never applied. The 
 [copied](#copying-the-state) first. The outputs stay those of the last `apply`, unlike those of
 `tofu refresh`. A `plan` reads what is there each time, so it does not need it.
 
+With `-refresh=false`, `plan`, `apply` and `destroy` read nothing of what is managed and take the state for it. It
+is faster, and it does not see what changed outside of `tofa`: the end of the plan says it. The machines are still
+reached, and what the state does not have is still read. Before each change on a machine, `apply` checks what it
+finds there, and refuses to replace what the state does not have: plan again without the option. The objects of
+the providers have no such check.
+
 ### Graph
 
 `tofa graph` writes what depends on what, in the DOT language, which
