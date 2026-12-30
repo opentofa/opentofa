@@ -303,10 +303,13 @@ The parent directory must exist. A directory that is no longer declared is
 removed when tofa made it and it is empty: with something in it, `apply`
 stops with an error and keeps it.
 
-A `file`, a `directory` or a `symlink` whose path goes through a directory that
-someone else than root can change, such as the home of an account, stays in that
-directory: a symbolic link that leads out of it is an error, so that its owner
-cannot have root write elsewhere. Above such a directory, the links are followed.
+A `file`, a `directory`, a `symlink`, a [`download` or an `archive`](#downloads-and-archives)
+whose path goes through a directory that someone else than root can change, such as the
+home of an account, stays in that directory: a symbolic link that leads out of it is an
+error, so that its owner cannot have root write elsewhere. Above such a directory, the
+links are followed. So it is for the `source` of an `archive` and for the home of the user
+of an [`authorized_key`](#ssh-keys). A [`mount`](#mounts) refuses any link in such a
+directory.
 
 ### Downloads and archives
 
