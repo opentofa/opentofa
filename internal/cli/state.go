@@ -8,27 +8,44 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/opentofa/opentofa/internal/plan"
 	"github.com/opentofa/opentofa/internal/state"
 )
 
-// showState writes the state as JSON, without what must not be shown.
-func showState(from source, stdout, stderr io.Writer) int {
-	saved, err := storeOf(from)
+// showCurrent writes the state for a program, or for a person.
+func showCurrent(from source, asJSON bool, stdout, stderr io.Writer) int {
+	recorded, err := readFor(from)
 	if err != nil {
 		return failure(stderr, err)
 	}
-	recorded, err := saved.Read()
-	if err != nil {
+	if asJSON {
+		if err := hide(recorded); err != nil {
+			return failure(stderr, err)
+		}
+		return printJSON(stdout, stderr, recorded)
+	}
+	if recorded.Serial == 0 {
+		return printTo(stdout, "There is no state yet: nothing was applied.\n")
+	}
+	for _, address := range recorded.Addresses() {
+		text, err := plan.ShowManaged(recorded, address)
+		if err != nil {
+			return failure(stderr, err)
+		}
+		if code := printTo(stdout, text+"\n"); code != ExitOK {
+			return code
+		}
+	}
+	if len(recorded.Outputs) == 0 {
+		return ExitOK
+	}
+	if code := printTo(stdout, paint(stdout, bold, "Outputs:\n")); code != ExitOK {
+		return code
+	}
+	if err := plan.ShowOutputs(stdout, recorded.Outputs); err != nil {
 		return failure(stderr, err)
 	}
-	if err := hide(recorded); err != nil {
-		return failure(stderr, err)
-	}
-	text, err := json.MarshalIndent(recorded, "", "  ")
-	if err != nil {
-		return failure(stderr, err)
-	}
-	return printTo(stdout, string(text)+"\n")
+	return ExitOK
 }
 
 // hide removes from a state what must not be shown.

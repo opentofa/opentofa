@@ -258,7 +258,7 @@ func TestSavedPlanMistakes(t *testing.T) {
 	planFile := filepath.Join(t.TempDir(), "plan")
 	run(t, ExitOK, "", "-chdir="+dir, "plan", "-out", planFile)
 	run(t, ExitUsage, "", "-chdir="+dir, "apply", "-var", "a=b", planFile)
-	run(t, ExitUsage, "", "show")
+	run(t, ExitUsage, "", "show", "a", "b")
 
 	main := filepath.Join(dir, "main.hcl")
 	before, err := os.ReadFile(main)

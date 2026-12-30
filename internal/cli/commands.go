@@ -324,9 +324,9 @@ func commands() []*command {
 		},
 		{
 			name: "show", arguments: "[options] [PLAN]",
-			summary: "show a saved plan, or the state as JSON, without reaching any machine",
+			summary: "show the state or a saved plan, without reaching any machine",
 			description: []string{
-				"PLAN is the file that plan -out wrote. Without it, -json shows the state. The key of the state is needed to read them.",
+				"PLAN is the file that plan -out wrote. Without it, the state is shown.",
 			},
 			options: []option{{"json", "", "write it as JSON, without the sensitive values"}, unitOption},
 			details: []string{

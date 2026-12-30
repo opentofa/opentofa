@@ -125,10 +125,8 @@ func show(args []string, stdout, stderr io.Writer) int {
 	}
 	path := flags.Arg(0)
 	switch {
-	case flags.NArg() == 0 && !*asJSON:
-		return usageError(stderr, "show needs the file of a saved plan, or -json to show the state")
 	case flags.NArg() == 0:
-		return showState(from, stdout, stderr)
+		return showCurrent(from, *asJSON, stdout, stderr)
 	case isDirectory(path):
 		return usageError(stderr, givenDirectory(flags, path))
 	}
