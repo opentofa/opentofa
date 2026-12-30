@@ -68,6 +68,12 @@ type changeDescription struct {
 	Erases string `json:"erases,omitempty"`
 	// Unanswered tells that the apply has to look whether it is done.
 	Unanswered bool `json:"unanswered,omitempty"`
+	// Restarts tells that the machine restarts to run the system that was made on it, and
+	// AfterSystem is the address of the one that the change waits for. MayOverwrite tells that
+	// what this system brings is overwritten: the plan cannot know it.
+	Restarts     bool   `json:"restarts,omitempty"`
+	AfterSystem  string `json:"after_system,omitempty"`
+	MayOverwrite bool   `json:"may_overwrite,omitempty"`
 	// TriggeredBy holds the changes that trigger an action, or a replacement.
 	TriggeredBy []string           `json:"triggered_by,omitempty"`
 	Before      *objectDescription `json:"before"`
@@ -135,7 +141,7 @@ func (p *Plan) describe(madeAt time.Time) ([]byte, error) {
 	shown.Choice, shown.LeftOut = p.options.Choice, p.LeftOut()
 	shown.Waves, shown.Gone = p.describeWaves(), p.findGone()
 	for _, change := range p.Changes {
-		one := changeDescription{Address: change.Address, Host: change.Host, Action: change.Action, Former: change.Former, Drifted: change.Drifted, Spared: change.rules.Spared && (change.Action == Replace || change.Action == Forget), Purged: change.purges(), Erases: change.Actual.Loses(), Unanswered: change.unanswered != nil, TriggeredBy: slices.Concat(change.causes, change.removals, change.replacedBy), ReplaceReason: change.asked}
+		one := changeDescription{Address: change.Address, Host: change.Host, Action: change.Action, Former: change.Former, Drifted: change.Drifted, Spared: change.rules.Spared && (change.Action == Replace || change.Action == Forget), Purged: change.purges(), Erases: change.Actual.Loses(), Unanswered: change.unanswered != nil, Restarts: change.restarts, AfterSystem: change.afterSystem(), MayOverwrite: change.after != nil && change.after.installs && change.object == nil && change.operation == nil, TriggeredBy: slices.Concat(change.causes, change.removals, change.replacedBy), ReplaceReason: change.asked}
 		var err error
 		if one.Before, one.After, err = change.describe(); err != nil {
 			return nil, err

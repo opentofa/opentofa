@@ -199,7 +199,7 @@ func (p *Plan) lostBefore(i int, stopped []bool, behind []int, errs []error) str
 // follows tells whether a change that comes later in the plan depends on
 // another one. A removal comes before those of its dependencies.
 func (c *Change) follows(other *Change) bool {
-	return slices.Contains(c.dependsOn, other.Address) || slices.Contains(other.dependsOn, c.Address) || c.followsNew(other)
+	return slices.Contains(c.dependsOn, other.Address) || slices.Contains(other.dependsOn, c.Address) || c.followsNew(other) || c.waitsFor(other)
 }
 
 // changesMachine tells whether a change may change what is on a machine. An object of
@@ -259,6 +259,9 @@ func (p *Plan) apply(change *Change, expected bool, done func(*Change)) error {
 		change.at.needed = p.neededBy(p.configuration, change.at.host, change.kind, change.Desired.Attributes)
 		p.mutex.Unlock()
 	}
+	if kind, ok := change.kind.(resource.Successor); ok && change.restarts {
+		return p.succeed(change, kind, expected, done)
+	}
 	found, err := change.run(p.machines, expected)
 	if err != nil {
 		return err
@@ -303,7 +306,10 @@ func (p *Plan) save(change *Change, found *resource.Object) (bool, error) {
 	resource.Matches = change.at.matches.Expressions()
 	resource.Sensitive, resource.Adopted, resource.DependsOn = change.sensitive, change.adopted(), change.dependsOn
 	if change.Recorded != nil {
-		resource.Versions = change.Recorded.Versions
+		resource.Versions, resource.FormerKeys = change.Recorded.Versions, change.Recorded.FormerKeys
+	}
+	if change.restarts {
+		resource.FormerKeys = strings.Fields(change.at.host.Keys)
 	}
 	resource.Record(digest, time.Now())
 	if !p.setPending(change) && change.Former == "" && change.Recorded != nil && same(change.Recorded, resource) {
@@ -451,5 +457,5 @@ func same(a, b *state.Resource) bool {
 	return a.Type == b.Type && a.Host == b.Host && a.Connection == b.Connection &&
 		a.Address == b.Address && a.User == b.User && a.Port == b.Port && slices.Equal(a.HostKey, b.HostKey) && a.Privileged == b.Privileged &&
 		a.Sensitive == b.Sensitive && a.Adopted == b.Adopted && a.Spared == b.Spared && a.Tainted == b.Tainted && maps.Equal(a.Attributes, b.Attributes) && maps.Equal(a.Brought, b.Brought) && maps.Equal(a.Options, b.Options) && maps.EqualFunc(a.Matches, b.Matches, slices.Equal) && slices.Equal(a.DependsOn, b.DependsOn) &&
-		slices.Equal(a.Versions, b.Versions)
+		slices.Equal(a.FormerKeys, b.FormerKeys) && slices.Equal(a.Versions, b.Versions)
 }

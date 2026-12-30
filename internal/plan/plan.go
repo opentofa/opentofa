@@ -151,6 +151,10 @@ type Change struct {
 	deferred *deferred
 	// onlyRecords tells that the state gets what was found, and nothing else changes.
 	onlyRecords bool
+	// restarts tells that the machine restarts to run the system that this change is about, and
+	// after is the system that this change waits for, nil for none.
+	restarts bool
+	after    *awaited
 }
 
 // Plan is a list of changes, in the order they are applied.
@@ -172,6 +176,10 @@ type Plan struct {
 	machines *machines
 	// files are the paths of the managed files, by machine.
 	files map[string]map[string]bool
+	// awaited holds the systems that machines do not run yet, by endpoint, and early what is
+	// managed before.
+	awaited map[string]*awaited
+	early   map[string]bool
 	// outputs are the declared outputs, nil when the plan leaves them.
 	outputs map[string]*state.Output
 	// later holds the names of the outputs that are known after the changes.
@@ -294,9 +302,16 @@ func compute(configuration *config.Config, store *state.Store, reached *machines
 	if diags.HasErrors() {
 		return nil, diags
 	}
+	systems, systemDiags := plan.awaitSystems(configuration, declared, claimed)
+	if diags = append(diags, systemDiags...); diags.HasErrors() {
+		return nil, diags
+	}
 	compared := make([]*Change, len(declared))
 	errs := make([]error, len(declared))
 	each(len(declared), func(i int) {
+		if compared[i] = systems[declared[i].address()]; compared[i] != nil {
+			return
+		}
 		if t := declared[i]; t.reachable && t.key != "" && t.declared.Privileged.IsKnown() && t.declared.CreateOnly.IsKnown() {
 			compared[i], errs[i] = plan.compare(configuration, t, claimed)
 		} else {
@@ -363,6 +378,9 @@ func compute(configuration *config.Config, store *state.Store, reached *machines
 		diags = append(diags, failure("Cannot plan the health checks", err, nil))
 		return nil, diags
 	}
+	if diags = append(diags, plan.holdBack()...); diags.HasErrors() {
+		return nil, diags
+	}
 	for _, change := range plan.unexplained() {
 		diags = append(diags, failure("Cannot read "+change.Address, change.unanswered, configuration.Resources[change.Address].Range.Ptr()))
 	}
@@ -426,7 +444,7 @@ func (p *Plan) compare(configuration *config.Config, t target, claimed map[strin
 	if err != nil {
 		return nil, err
 	}
-	at.matches = t.matches
+	at.matches, at.early = t.matches, p.early[t.declared.Address()]
 	change := &Change{
 		Address:   t.declared.Address(),
 		Host:      t.declared.HostName,
@@ -455,7 +473,9 @@ func (p *Plan) compare(configuration *config.Config, t target, claimed map[strin
 	if t.object != nil {
 		at.needed = p.neededBy(configuration, t.host, t.kind, t.object.Attributes)
 	}
-	change.at = at
+	if change.at, change.after = at, at.awaits(); change.after != nil {
+		change.deferred = &deferred{target: t}
+	}
 	if r := change.Recorded; r != nil && r.Attributes[t.kind.Key()] == key && lastHost(configuration, r).Endpoint() == t.host.Endpoint() {
 		change.brought, change.keptFrom = r.Brought, r
 	}
@@ -489,11 +509,12 @@ func (p *Plan) compare(configuration *config.Config, t target, claimed map[strin
 	if change.before, err = p.lastPlace(configuration, change.Recorded); err != nil {
 		return nil, err
 	}
+	change.before.early = at.early
 	last := change.before.host.Endpoint()
 	if oldKey := change.Recorded.Attributes[t.kind.Key()]; oldKey != key || last != t.host.Endpoint() {
 		change.Action = Replace
 		// The old object stays when another resource now manages it.
-		if change.rules.Spared || claimed[claim(last, t.declared.Type, oldKey)] || !removable(t.kind, change.Recorded) {
+		if change.rules.Spared || claimed[claim(last, t.declared.Type, oldKey)] || !removable(t.kind, change.Recorded) || change.before.awaits() != nil {
 			return change, nil
 		}
 		if t.matches != nil {
@@ -503,6 +524,10 @@ func (p *Plan) compare(configuration *config.Config, t target, claimed map[strin
 			return nil, err
 		}
 		return change, p.drift(change, change.Previous, nil, change.before.matches)
+	}
+	if change.after != nil {
+		change.Action = Create
+		return change, nil
 	}
 	if change.unanswered != nil {
 		change.Action = None
@@ -665,6 +690,10 @@ func (p *Plan) removals(configuration *config.Config, claimed, renamed map[strin
 func (p *Plan) compareRemoved(configuration *config.Config, change *Change, claimed map[string]bool) (err error) {
 	if change.at, err = p.lastPlace(configuration, change.Recorded); err != nil || change.rules.Spared {
 		return err
+	}
+	if change.at.awaits() != nil {
+		change.absent = true
+		return nil
 	}
 	key := change.Recorded.Attributes[change.kind.Key()]
 	if claimed[claim(change.at.host.Endpoint(), change.Recorded.Type, key)] || !removable(change.kind, change.Recorded) {

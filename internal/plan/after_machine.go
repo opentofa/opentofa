@@ -72,11 +72,15 @@ func (p *Plan) decide(asked []string, declared, actions []target) (map[string]bo
 			}
 		}
 	}
-	diags := p.reachAll(p.configuration, compared)
+	systems := slices.DeleteFunc(systemsAmong(declared), func(t target) bool { return p.engine.leaves(t.address()) })
+	diags := p.reachAll(p.configuration, slices.Concat(compared, systems))
 	if diags.HasErrors() {
 		return nil, diags
 	}
 	claimed := claims(declared)
+	if _, diags = p.awaitSystems(p.configuration, systems, claimed); diags.HasErrors() {
+		return nil, diags
+	}
 	changing, errs := make([]bool, len(compared)), make([]error, len(compared))
 	each(len(compared), func(i int) {
 		change, err := p.compare(p.configuration, compared[i], claimed)

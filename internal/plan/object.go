@@ -75,11 +75,17 @@ func (o *object) value(schema *provider.Schema) cty.Value {
 
 // Compare makes the engine read the objects of a state and plan their changes,
 // instead of only checking what is declared.
-func (e *Engine) Compare(saved *state.State) { e.saved = saved }
+func (e *Engine) Compare(saved *state.State) {
+	e.saved = saved
+	e.trust.remember(saved)
+}
 
 // Recall makes the engine give the objects as a state has them, without
 // planning any change.
-func (e *Engine) Recall(saved *state.State) { e.saved, e.recall = saved, true }
+func (e *Engine) Recall(saved *state.State) {
+	e.Compare(saved)
+	e.recall = true
+}
 
 // Judges tells whether the conditions count: not for what is only removed or run.
 func (e *Engine) Judges() bool { return !e.recall }

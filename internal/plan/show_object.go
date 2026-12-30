@@ -47,6 +47,7 @@ func (c *Change) showObject(text *strings.Builder) {
 		where = " on " + host
 	}
 	fmt.Fprintf(text, "%s%s: %s\n", c.Address, where, o.action)
+	c.showSystem(text)
 	if o.recorded != nil {
 		if o.found.Value.IsNull() {
 			text.WriteString("  drift: deleted outside of tofa\n")

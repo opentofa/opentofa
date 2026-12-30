@@ -347,12 +347,13 @@ func around(configuration *config.Config, store *state.Store, connect Connect, w
 	if what.shape != nil {
 		configuration = what.shape(configuration)
 	}
-	if engine == nil || !engine.aside.tolerant && len(engine.aside.away) == 0 && engine.choice == nil {
-		return compute(configuration, reached)
-	}
 	recorded, err := savedState(configuration, store)
 	if err != nil {
 		return nil, hcl.Diagnostics{failure("Cannot read the state", err, nil)}
+	}
+	reached.trust.learn(configuration, recorded)
+	if engine == nil || !engine.aside.tolerant && len(engine.aside.away) == 0 && engine.choice == nil {
+		return compute(configuration, reached)
 	}
 	for {
 		if configuration, diags = engine.survey(configuration, recorded, reached, what); diags.HasErrors() {

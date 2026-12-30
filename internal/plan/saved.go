@@ -281,6 +281,8 @@ func (c *Change) sum() (string, error) {
 		ReplacedBy                                       []string `json:",omitempty"`
 		Asked                                            string   `json:",omitempty"`
 		HostKey, BeforeKey                               string   `json:",omitempty"`
+		Restarts, Installs                               bool     `json:",omitempty"`
+		AfterSystem                                      string   `json:",omitempty"`
 	}{
 		Host: c.Host, Endpoint: c.at.host.Endpoint(), Before: c.before.host.Endpoint(), Former: c.Former, Action: c.Action,
 		Actual: c.rest(c.Actual), Previous: c.before.matches.Erase(c.Previous), Desired: c.rest(c.Desired),
@@ -291,6 +293,7 @@ func (c *Change) sum() (string, error) {
 		Causes:     c.causes, Removals: c.removals, OnDelete: c.onDelete, DependsOn: c.dependsOn,
 		Spared: c.rules.Spared, ReplacedBy: c.replacedBy, Asked: c.asked,
 		HostKey: c.at.host.Keys, BeforeKey: c.before.host.Keys,
+		Restarts: c.restarts, Installs: c.after != nil && c.after.installs, AfterSystem: c.afterSystem(),
 	}
 	if c.operation != nil {
 		covered.Triggers = c.operation.Triggers

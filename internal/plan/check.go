@@ -96,6 +96,7 @@ func targets(configuration *config.Config) ([]target, hcl.Diagnostics) {
 	}
 	if !diags.HasErrors() {
 		diags = append(diags, checkNeeds(list)...)
+		diags = append(diags, checkSystems(configuration, list)...)
 	}
 	return list, diags
 }

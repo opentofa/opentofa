@@ -88,6 +88,7 @@ func Discover(configuration *config.Config, store *state.Store, connect Connect,
 	}
 
 	machines := newMachines(connect)
+	machines.trust.learn(configuration, recorded)
 	defer func() {
 		if err := machines.close(); err != nil && !diags.HasErrors() {
 			diags = append(diags, failure("Cannot leave the machine", err, declared.Range.Ptr()))

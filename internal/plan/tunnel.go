@@ -59,11 +59,12 @@ func (e *Engine) Tunnel(tunnel *config.Tunnel, through *config.Host, target stri
 	if host.Local {
 		return target, true, nil
 	}
+	e.trust.meet(through.Name, host)
 	place := tunnelPlace{host: host, target: target}
 	opened, ok := e.tunnels.opened[place]
 	if !ok {
 		var err error
-		if opened, err = e.tunnels.open(host, target, nil); err != nil {
+		if opened, err = e.tunnels.open(host, target, e.trust.expected); err != nil {
 			return "", false, err
 		}
 		e.tunnels.opened[place] = opened

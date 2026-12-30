@@ -82,6 +82,8 @@ func (p *Plan) postpone(configuration *config.Config, t target) (*Change, error)
 			return nil, err
 		}
 	}
+	change.at.early = p.early[t.declared.Address()]
+	change.after = change.at.awaits()
 	if change.Recorded != nil {
 		change.Action = Update
 		change.before, err = p.lastPlace(configuration, change.Recorded)
@@ -92,7 +94,10 @@ func (p *Plan) postpone(configuration *config.Config, t target) (*Change, error)
 // settle compares a resource that was deferred, now that its values are known.
 // It refuses what the plan did not announce.
 func (p *Plan) settle(change *Change, expected bool) error {
-	current, err := p.evaluate()
+	current, err := p.configuration, error(nil)
+	if p.engine != nil {
+		current, err = p.evaluate()
+	}
 	if err != nil {
 		return err
 	}
@@ -114,6 +119,9 @@ func (p *Plan) settle(change *Change, expected bool) error {
 	if now.unanswered != nil {
 		return now.unanswered
 	}
+	if err := change.welcome(now, t.key); err != nil {
+		return err
+	}
 	if loses := now.Actual.Loses(); loses != "" && loses != change.Actual.Loses() {
 		return fmt.Errorf("it would erase %s, which the plan did not show: plan again", now.erased())
 	}
@@ -129,7 +137,7 @@ func (p *Plan) settle(change *Change, expected bool) error {
 		if !expected && !change.rest(now.Actual).Equal(change.rest(change.Actual)) {
 			return changed(t.key)
 		}
-	case now.Recorded == nil && now.Action == Update:
+	case now.Recorded == nil && now.Action == Update && !change.mayOverwrite():
 		return fmt.Errorf("%s already exists, which the plan could not tell: plan again", t.key)
 	}
 	// The other changes read the rest while they are made.

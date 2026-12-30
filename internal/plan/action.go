@@ -299,6 +299,7 @@ func RunAction(address string) func(*config.Config, *state.Store, Connect) (*Pla
 			return nil, append(diags, failure("Cannot read the state", err, nil))
 		}
 		plan := &Plan{state: recorded, store: store, machines: newMachines(connect).limit(engineOf(configuration)), configuration: configuration, engine: engineOf(configuration), alone: true}
+		plan.machines.trust.learn(configuration, recorded)
 		if err := plan.addActions(actions[i : i+1]); err != nil {
 			_ = plan.machines.close()
 			return nil, append(diags, failure("Unreachable host", err, actions[i].declared.Range.Ptr()))

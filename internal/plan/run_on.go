@@ -95,6 +95,7 @@ func (e *Engine) placementOf(source *config.Source) (placement, bool) {
 	if !known || !on.Privileged.IsKnown() || e.senders.send == nil {
 		return placement{}, false
 	}
+	e.trust.meet(on.Host.Name, host)
 	privileged := on.Privileged.True()
 	if host.Local && (!privileged || os.Geteuid() == 0) {
 		return placement{}, true
@@ -163,7 +164,7 @@ func (e *Engine) start(sent *sentProvider) (*provider.Provider, hcl.Diagnostics)
 	e.mutex.Unlock()
 	defer e.starting.Done()
 
-	program, err := e.senders.send(e.context, sent.host, sent.privileged, func(platform string) (string, error) { return e.programFor(sent, platform) })
+	program, err := e.senders.send(e.context, e.trust.expected(sent.host), sent.privileged, func(platform string) (string, error) { return e.programFor(sent, platform) })
 	var running *provider.Provider
 	if err == nil {
 		running, err = provider.StartOn(e.context, program, here)

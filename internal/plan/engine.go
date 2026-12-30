@@ -60,6 +60,7 @@ type Engine struct {
 	onMachines map[string]bool
 	generation int
 	aside      asides
+	trust      trust
 	// choice tells which hosts count, nil for all, and nothingChosen that none does.
 	choice        *Choice
 	nothingChosen bool

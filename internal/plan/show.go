@@ -70,7 +70,7 @@ func (p *Plan) countChanges() string {
 	if len(parts) == 0 {
 		return "Plan: only the outputs change.\n"
 	}
-	return "Plan: " + strings.Join(parts, ", ") + p.summaryOfErased() + ".\n"
+	return "Plan: " + strings.Join(parts, ", ") + p.summaryOfErased() + p.summaryOfRestarts() + ".\n"
 }
 
 func (c *Change) show(text *strings.Builder) {
@@ -88,6 +88,7 @@ func (c *Change) show(text *strings.Builder) {
 	} else if c.unanswered != nil {
 		fmt.Fprintf(text, "  %s\n  the apply looks again, and only does it if it is not done\n", printable(c.unanswered.Error()))
 	}
+	c.showSystem(text)
 	if c.Actual.Loses() != "" {
 		fmt.Fprintf(text, "  ERASES %s\n", c.erased())
 	}
@@ -195,6 +196,7 @@ func (c *Change) show(text *strings.Builder) {
 		if c.absent && resource.Purges(c.at.typeName, c.Recorded.Options) {
 			text.WriteString("  no longer installed: nothing is purged, and its configuration files may still be there\n")
 		}
+		c.showLeftKey(text)
 		c.showForgotten(text)
 	}
 	text.WriteString("\n")

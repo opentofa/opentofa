@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/zclconf/go-cty/cty"
@@ -53,16 +54,18 @@ type machines struct {
 	open  map[string]*connection
 	// aside knows the machines that cannot be reached, nil when they are errors.
 	aside *asides
+	// trust knows the keys of the systems that tofa made.
+	trust *trust
 }
 
 func newMachines(connect Connect) *machines {
-	return &machines{connect: connect, slots: make(chan struct{}, maxParallel), waiting: make(chan struct{}, maxWaiting), patience: 30 * time.Second, open: map[string]*connection{}}
+	return &machines{connect: connect, slots: make(chan struct{}, maxParallel), waiting: make(chan struct{}, maxWaiting), patience: 30 * time.Second, open: map[string]*connection{}, trust: &trust{machines: map[string]*succession{}}}
 }
 
 // limit applies the limit of the group of an engine, which may be nil.
 func (m *machines) limit(engine *Engine) *machines {
 	if engine != nil {
-		m.aside = &engine.aside
+		m.aside, m.trust = &engine.aside, &engine.trust
 		m.slots, m.waiting, m.limited = engine.group.requests, engine.group.waiting, engine.group.limited
 	}
 	return m
@@ -78,6 +81,10 @@ type connection struct {
 	lost  bool
 	// keys are the ones that the machine was expected to have.
 	keys string
+	// awaits is the system that the machine is to run before anything else is done there, and
+	// installed tells that this command made it.
+	awaits    atomic.Pointer[awaited]
+	installed atomic.Bool
 	// slots has room for the requests of all the machines, nil without a limit.
 	slots   chan struct{}
 	once    sync.Once
@@ -136,7 +143,7 @@ func (m *machines) get(host transport.Host) (*connection, error) {
 
 	c.once.Do(func() {
 		defer m.take()()
-		if c.machine, c.err = m.connect(host); c.err != nil {
+		if c.machine, c.err = m.dial(host); c.err != nil {
 			m.aside.note(host, c.err)
 			c.err = fmt.Errorf("cannot reach %s: %w", host.Address, c.err)
 		}
@@ -225,11 +232,17 @@ type place struct {
 	known  map[string]string
 	// needed is what the state has of the object that this one needs.
 	needed map[string]string
+	// early tells that the object is managed before the machine runs its system.
+	early bool
 }
 
 // read returns an object, with those of the ones it brought that are still
 // there.
 func (p place) read(key string, brought map[string]string) (*resource.Object, error) {
+	if p.awaits() != nil {
+		// The system that will run has nothing of it yet.
+		return nil, nil
+	}
 	object, err := p.do(agent.Request{Operation: agent.Read, Key: key, Brought: slices.Sorted(maps.Keys(brought)), Erased: p.matches.OfContent(), Object: p.wanted, Known: p.allKnown()})
 	if object != nil {
 		object.Content = p.own(object.Content)
@@ -275,6 +288,9 @@ func (p place) prune(names []string, options map[string]string) (left map[string
 }
 
 func (p place) do(request agent.Request) (*resource.Object, error) {
+	if system := p.awaits(); system != nil {
+		return nil, fmt.Errorf("the machine does not run %s yet: nothing is done on the system that installs it", system.address)
+	}
 	request.Type = p.typeName
 	request.Privileged = p.privileged
 	object, err := p.machine.Do(request)

@@ -156,7 +156,7 @@ func (m *machines) until(deadline time.Time, at place, request agent.Request) er
 func (m *machines) again(at place, request agent.Request) error {
 	host := at.host
 	host.Fresh = true
-	machine, err := m.connect(host)
+	machine, err := m.dial(host)
 	if err != nil {
 		return err
 	}
