@@ -322,5 +322,15 @@ func commands() []*command {
 			related: []string{"validate"},
 			run:     withoutInput(test),
 		},
+
+		{
+			name: "version", arguments: "[options]",
+			summary: "show the version of tofa, and of the providers of a configuration",
+			description: []string{
+				"The versions of the providers are those of its lock file. tofa -version only shows the version of tofa.",
+			},
+			options: []option{{"json", "", "write them as JSON"}},
+			run:     withoutInput(showVersion),
+		},
 	}
 }

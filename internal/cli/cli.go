@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"io"
 	"os"
-
-	"github.com/opentofa/opentofa/internal/version"
+	"slices"
+	"strings"
 )
 
 // Exit codes of the command.
@@ -22,7 +22,6 @@ const (
 // global is what comes before the name of the command, then the command.
 type global struct {
 	directory string
-	version   bool
 	// command is nil when nothing names one. The arguments follow its name.
 	command   *command
 	arguments []string
@@ -35,19 +34,37 @@ type global struct {
 func parseGlobal(args []string, stderr io.Writer) *global {
 	g := &global{}
 	flags := newFlags("tofa")
-	flags.BoolVar(&g.version, "version")
+	// It is the command of this name, as with tofu: versionFirst has replaced it.
+	flags.Bool("version", false)
 	flags.StringVar(&g.directory, "chdir")
-	g.code, g.ok = parse(flags, args, stderr, branches(commands(), func(one *command, args []string) { g.command, g.arguments = one, args })...)
+	g.code, g.ok = parse(flags, versionFirst(args), stderr, branches(commands(), func(one *command, args []string) { g.command, g.arguments = one, args })...)
 	switch {
 	case !g.ok:
-	case g.version && g.command != nil:
-		g.code, g.ok = usageError(stderr, fmt.Sprintf("unexpected argument %q", g.command.word())), false
 	case flags.NArg() > 0:
 		g.code, g.ok = usageError(stderr, fmt.Sprintf("unexpected argument %q", flags.Arg(0))), false
-	case g.command == nil && !g.version:
+	case g.command == nil:
 		g.code, g.ok = usageError(stderr, "a command or an option is required"), false
 	}
 	return g
+}
+
+// versionFirst returns the arguments with the name of the command version in place of the
+// global option: its own options can follow both.
+func versionFirst(args []string) []string {
+	for i := 0; i < len(args); i++ {
+		switch name := strings.TrimPrefix(strings.TrimPrefix(args[i], "-"), "-"); {
+		case !strings.HasPrefix(args[i], "-") || name == "":
+			return args
+		case name == "version" || name == "v":
+			replaced := slices.Clone(args)
+			replaced[i] = "version"
+			return replaced
+		case name == "chdir":
+			// Its value is the next one.
+			i++
+		}
+	}
+	return args
 }
 
 // execute does what a command line asks and returns the exit code.
@@ -58,8 +75,6 @@ func (g *global) execute(stdin io.Reader, stdout, stderr io.Writer) int {
 	case !g.ok:
 		_ = printTo(stderr, "\n"+overview())
 		return ExitUsage
-	case g.version:
-		return printTo(stdout, "tofa "+version.Version+"\n")
 	}
 	startedIn = g.directory
 	if g.directory != "" {

@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -50,7 +51,7 @@ func TestCommand(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if want := "tofa " + version.Version + "\n"; string(out) != want {
+		if want := "tofa " + version.Version + "\non " + runtime.GOOS + "_" + runtime.GOARCH + "\n"; string(out) != want {
 			t.Errorf("stdout: got %q, want %q", out, want)
 		}
 	})

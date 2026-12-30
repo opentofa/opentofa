@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/opentofa/opentofa/internal/provider/registry"
 	"github.com/opentofa/opentofa/internal/version"
 )
 
@@ -22,7 +23,7 @@ func TestRun(t *testing.T) {
 		stdout string
 		stderr string
 	}{
-		{"version", []string{"-version"}, ExitOK, "tofa " + version.Version + "\n", ""},
+		{"version", []string{"-version"}, ExitOK, "tofa " + version.Version + "\non " + registry.ThisPlatform.String() + "\n", ""},
 		{"help", []string{"-help"}, ExitOK, overview(), ""},
 		{"no argument", nil, ExitUsage, "", "an option is required"},
 		{"unknown option", []string{"-unknown"}, ExitUsage, "", "-unknown"},
