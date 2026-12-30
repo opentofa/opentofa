@@ -49,7 +49,7 @@ func (t *Test) Load(engine Engine, machines map[string]Machine) (*Config, hcl.Di
 	return tested, tested.withoutSecrets(diags)
 }
 
-// moveTo replaces all that tells how to reach a host with a machine.
+// moveTo replaces all that tells how to reach a host with a machine. Its labels stay.
 func (h *Host) moveTo(machines map[string]Machine) hcl.Diagnostics {
 	to, ok := machines[h.Name]
 	if !ok {
@@ -67,7 +67,10 @@ func (h *Host) moveTo(machines map[string]Machine) hcl.Diagnostics {
 	if to.Port != 0 {
 		values["port"] = cty.NumberIntVal(int64(to.Port))
 	}
-	h.Attributes = hcl.Attributes{}
+	labels := h.Attributes[labelsName]
+	if h.Attributes = (hcl.Attributes{}); labels != nil {
+		h.Attributes[labelsName] = labels
+	}
 	for name, value := range values {
 		h.Attributes[name] = &hcl.Attribute{Name: name, Expr: hcl.StaticExpr(value, h.Range), Range: h.Range, NameRange: h.Range}
 	}

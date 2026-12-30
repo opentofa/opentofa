@@ -158,6 +158,7 @@ var hostSchema = &hcl.BodySchema{
 		{Name: "user"},
 		{Name: "port"},
 		{Name: hostKeyName},
+		{Name: labelsName},
 	},
 }
 
