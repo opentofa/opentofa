@@ -47,6 +47,35 @@ type Unit struct {
 	Dependencies []string
 
 	inputs hcl.Expression
+	// reads holds the names of the outputs that it uses, by the name of their unit. The
+	// empty name stands for all of them.
+	reads map[string]map[string]bool
+}
+
+// Reads returns the names of the outputs of another unit that the unit uses, or tells
+// that all of them count.
+func (u *Unit) Reads(other string) (names []string, all bool) {
+	return slices.Sorted(maps.Keys(u.reads[other])), u.reads[other][""]
+}
+
+func (u *Unit) read(other, output string) {
+	if u.reads == nil {
+		u.reads = map[string]map[string]bool{}
+	}
+	if u.reads[other] == nil {
+		u.reads[other] = map[string]bool{}
+	}
+	u.reads[other][output] = true
+}
+
+// outputOf returns the name of the output that a reference to unit.NAME uses, empty when
+// it may use any of them.
+func outputOf(reference hcl.Traversal) string {
+	if len(reference) < 3 {
+		return ""
+	}
+	attribute, _ := reference[2].(hcl.TraverseAttr)
+	return attribute.Name
 }
 
 // Address returns the address of the unit.
@@ -137,6 +166,7 @@ func (s *Stack) decodeUnit(block *hcl.Block) hcl.Diagnostics {
 		for _, reference := range inputs.Expr.Variables() {
 			if name, ok := memberOf(reference, "unit"); ok {
 				depends[name] = true
+				unit.read(name, outputOf(reference))
 			} else if _, ok := memberOf(reference, "local"); !ok {
 				diags = append(diags, unknownReference(reference, "The inputs of a unit use local.NAME, and unit.NAME.OUTPUT for the outputs of another unit."))
 			}
@@ -305,6 +335,7 @@ func (s *Stack) addRead(unit *Unit) hcl.Diagnostics {
 				continue
 			}
 			depends[name] = true
+			unit.read(name, "")
 		}
 	}
 	unit.Dependencies = slices.Sorted(maps.Keys(depends))
