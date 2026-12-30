@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"filippo.io/age"
@@ -151,5 +152,43 @@ func TestClearStateIsEncrypted(t *testing.T) {
 	}
 	if content, err := again.Content(digest); err != nil || string(content) != "old" {
 		t.Errorf("got %q (%v)", content, err)
+	}
+}
+
+// TestKeyOfSeveralStates has several states of a command need a key at the same time:
+// they share the only one that is made.
+func TestKeyOfSeveralStates(t *testing.T) {
+	key := filepath.Join(t.TempDir(), "key.txt")
+	stores := make([]*Store, 8)
+	for i := range stores {
+		stores[i] = NewStore(t.TempDir(), key)
+	}
+	errs := make([]error, len(stores))
+	var group sync.WaitGroup
+	for i, store := range stores {
+		group.Go(func() {
+			unlock, err := store.Lock()
+			if err != nil {
+				errs[i] = err
+				return
+			}
+			errs[i] = errors.Join(store.Write(&State{Format: format}), unlock())
+		})
+	}
+	group.Wait()
+	if err := errors.Join(errs...); err != nil {
+		t.Fatal(err)
+	}
+	created := 0
+	for _, store := range stores {
+		if _, err := store.Read(); err != nil {
+			t.Error(err)
+		}
+		if store.KeyCreated {
+			created++
+		}
+	}
+	if created != 1 {
+		t.Errorf("got %d keys, want one", created)
 	}
 }
