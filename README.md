@@ -2108,6 +2108,7 @@ outputs, an example and what to know before using it.
 
 | Module | What it does |
 | --- | --- |
+| [debian](examples/modules/debian/README.md) | installs Debian on a machine that is started on the live system |
 | [nginx](examples/modules/nginx/README.md) | serves a page with nginx |
 | [ssh](examples/modules/ssh/README.md) | changes the settings of the SSH server, and puts the former ones back when they cut the access |
 | [sysctl](examples/modules/sysctl/README.md) | sets parameters of the kernel |
