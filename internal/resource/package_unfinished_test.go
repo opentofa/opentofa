@@ -187,3 +187,46 @@ func TestFailedInstallation(t *testing.T) {
 		t.Errorf("got %+v (%v), want a package that is not installed", got, err)
 	}
 }
+
+// TestCompleteFile only replaces what is the beginning of the file of the package.
+func TestCompleteFile(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		// Each one is a content, or a link when it starts with an arrow. None is there when it is empty.
+		have, packaged, want string
+	}{
+		{"cut short", "set", "setting = 1", "setting = 1"},
+		{"changed", "setting = 2", "setting = 1", "setting = 2"},
+		{"nothing next to it", "set", "", "set"},
+		{"a link", "->/elsewhere", "", "->/elsewhere"},
+		{"a link, and another one next to it", "->/elsewhere", "->/new", "->/elsewhere"},
+		{"a file, and a link next to it", "set", "->/new", "set"},
+		{"nothing", "", "setting = 1", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			root := t.TempDir()
+			path := filepath.Join(root, "a.conf")
+			for at, text := range map[string]string{path: tt.have, path + ".rpmnew": tt.packaged} {
+				if target, isLink := strings.CutPrefix(text, "->"); isLink {
+					if err := os.Symlink(target, at); err != nil {
+						t.Fatal(err)
+					}
+				} else if text != "" {
+					write(t, at, text)
+				}
+			}
+			if err := completeFile(root, "/a.conf", ".rpmnew"); err != nil {
+				t.Fatal(err)
+			}
+			got := ""
+			if target, err := os.Readlink(path); err == nil {
+				got = "->" + target
+			} else if text, err := os.ReadFile(path); err == nil {
+				got = string(text)
+			}
+			if got != tt.want {
+				t.Errorf("got %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

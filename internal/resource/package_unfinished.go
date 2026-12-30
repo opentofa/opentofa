@@ -231,6 +231,10 @@ func completeFile(root, path, suffix string) error {
 	defer func() { _ = directory.Close() }()
 	var texts [2][]byte
 	for i, one := range []string{name, name + suffix} {
+		// Only the content of a file can be cut short: a package may also have links there.
+		if info, err := directory.Lstat(one); err != nil || !info.Mode().IsRegular() {
+			return ignoreMissing(err)
+		}
 		file, err := openRegular(directory, one, filepath.Join(root, path))
 		if err != nil || file == nil {
 			return err
