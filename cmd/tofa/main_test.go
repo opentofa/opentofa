@@ -113,8 +113,8 @@ func TestCommand(t *testing.T) {
 		if !errors.As(err, &exit) {
 			t.Fatalf("got %v, want an exit error", err)
 		}
-		if exit.ExitCode() != 2 {
-			t.Errorf("exit code: got %d, want 2", exit.ExitCode())
+		if exit.ExitCode() != 1 {
+			t.Errorf("exit code: got %d, want 1", exit.ExitCode())
 		}
 	})
 }

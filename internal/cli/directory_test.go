@@ -26,7 +26,7 @@ func TestDirectoryAsAnArgument(t *testing.T) {
 			continue
 		}
 		line := append(strings.Fields(one.name), arguments[one.name]...)
-		_, stderr := run(t, ExitUsage, "", append(line, dir)...)
+		_, stderr := run(t, ExitError, "", append(line, dir)...)
 		wantContains(t, stderr, " takes no directory. To work on live/web: tofa -chdir=live/web "+strings.Join(line, " ")+"\n")
 	}
 	for _, tt := range []struct {
@@ -43,7 +43,7 @@ func TestDirectoryAsAnArgument(t *testing.T) {
 		{[]string{"state", "rm", dir}, "tofa -chdir=live/web state rm\n"},
 		{[]string{"apply", "-var", "a=hunter2", "-var=b=hunter2", "--var=c=hunter2", dir}, "apply -var a=... -var=b=... -var=c=...\n"},
 	} {
-		_, stderr := run(t, ExitUsage, "", tt.args...)
+		_, stderr := run(t, ExitError, "", tt.args...)
 		wantContains(t, stderr, tt.want)
 		if strings.Contains(stderr, "hunter2") {
 			t.Errorf("%v: got the value of a variable in %q", tt.args, stderr)

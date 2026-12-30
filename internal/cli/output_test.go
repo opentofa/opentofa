@@ -66,10 +66,10 @@ func TestOutputByName(t *testing.T) {
 		{ExitError, "none", "no output \"none\""},
 		{ExitError, "-raw ports", "output.ports: it has several values"},
 		{ExitError, "-raw nothing", "output.nothing: it is null"},
-		{ExitUsage, "-raw", "give its name"},
-		{ExitUsage, "-raw -json url", "either -raw or -json"},
-		{ExitUsage, "url more", "unexpected argument \"more\""},
-		{ExitUsage, "-name=url", "not defined: -name"},
+		{ExitError, "-raw", "give its name"},
+		{ExitError, "-raw -json url", "either -raw or -json"},
+		{ExitError, "url more", "unexpected argument \"more\""},
+		{ExitError, "-name=url", "not defined: -name"},
 	} {
 		stdout, stderr := run(t, tt.code, "", append([]string{"output"}, strings.Fields(tt.line)...)...)
 		wantContains(t, stderr, tt.want)
@@ -92,9 +92,9 @@ func TestOutputOrDirectory(t *testing.T) {
 	if got, _ := run(t, ExitOK, "", "output", "url"); got != "\"http://a\"\n" {
 		t.Errorf("got %q, want the output", got)
 	}
-	_, stderr := run(t, ExitUsage, "", "output", "web")
+	_, stderr := run(t, ExitError, "", "output", "web")
 	wantContains(t, stderr, "To work on web: tofa -chdir=web output\n")
-	_, stderr = run(t, ExitUsage, "", "output", "-json", "./url")
+	_, stderr = run(t, ExitError, "", "output", "-json", "./url")
 	wantContains(t, stderr, "To work on ./url: tofa -chdir=url output -json\n")
 }
 

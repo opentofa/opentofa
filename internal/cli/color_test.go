@@ -116,8 +116,8 @@ func TestMistakesInColor(t *testing.T) {
 	wantContains(t, stderr, red+"Error"+reset+": ")
 	_, stderr = runInColor(t, ExitError, "", "-chdir="+filepath.Join(t.TempDir(), "absent"), "show")
 	wantContains(t, stderr, red+"tofa:"+reset+" ")
-	_, stderr = runInColor(t, ExitUsage, "", "unknown")
-	wantContains(t, stderr, red+"tofa:"+reset+" unexpected argument")
+	_, stderr = runInColor(t, ExitError, "", "unknown")
+	wantContains(t, stderr, red+"tofa:"+reset+" there is no command")
 }
 
 func TestResultsInColor(t *testing.T) {

@@ -113,7 +113,7 @@ func TestMachinesAreNamed(t *testing.T) {
 	_, stderr := run(t, ExitError, "", "-chdir="+m.dir, "test", "-machine", "other=node1")
 	wantContains(t, words(stderr), "-machine 'web=ADDRESS'")
 	for _, arguments := range [][]string{{"-ssh-config", "/lab"}, {"-machine", "node1"}, {"-machine", "web="}, {"-machine", "web=node1", "-machine", "web=node2"}} {
-		run(t, ExitUsage, "", append([]string{"-chdir=" + m.dir}, append([]string{"test"}, arguments...)...)...)
+		run(t, ExitError, "", append([]string{"-chdir=" + m.dir}, append([]string{"test"}, arguments...)...)...)
 	}
 	// A wrong test never reaches the machine.
 	m = tryModule(t, aFile, "run \"a\" {\n  apply = true\n  assert { condition = file.a.content == \"b\" }\n}\n")

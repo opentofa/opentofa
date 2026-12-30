@@ -124,8 +124,8 @@ func TestPushAndUnlock(t *testing.T) {
 	stdout, _ = run(t, ExitOK, "", "-chdir="+other, "plan")
 	wantContains(t, stdout, "No changes")
 	run(t, ExitError, "", "-chdir="+dir, "push")
-	run(t, ExitUsage, "", "force-unlock", "-force")
-	run(t, ExitUsage, "", "force-unlock", "-force", "a", dir, "b")
+	run(t, ExitError, "", "force-unlock", "-force")
+	run(t, ExitError, "", "force-unlock", "-force", "a", dir, "b")
 }
 
 func TestLocalStateHasNothingToPushOrUnlock(t *testing.T) {

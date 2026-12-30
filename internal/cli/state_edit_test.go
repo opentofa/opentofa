@@ -91,7 +91,7 @@ func TestStateShow(t *testing.T) {
 	wantContains(t, stderr, `choose one: file.many["a"], file.many["b"]`)
 	_, stderr = run(t, ExitError, "", "-chdir="+dir, "state", "show", "file.none")
 	wantContains(t, stderr, "nothing in the state is file.none")
-	run(t, ExitUsage, "", "state", "show")
+	run(t, ExitError, "", "state", "show")
 }
 
 func TestStateMove(t *testing.T) {
@@ -136,8 +136,8 @@ func TestStateMove(t *testing.T) {
 
 	_, stderr = run(t, ExitError, "", "-chdir="+dir, "state", "mv", "file.many", "file.secret")
 	wantContains(t, stderr, "file.secret is already in the state")
-	run(t, ExitUsage, "", "state", "mv", "file.many")
-	run(t, ExitUsage, "", "state", "mv", "a", "b", "c", "d")
+	run(t, ExitError, "", "state", "mv", "file.many")
+	run(t, ExitError, "", "state", "mv", "a", "b", "c", "d")
 }
 
 func TestStateRemove(t *testing.T) {
@@ -156,7 +156,7 @@ func TestStateRemove(t *testing.T) {
 		t.Errorf("got %q, want the rest", stdout)
 	}
 	wantText(t, files+"/a", "hello\n")
-	run(t, ExitUsage, "", "state", "rm")
+	run(t, ExitError, "", "state", "rm")
 }
 
 func TestStatePullAndPush(t *testing.T) {
@@ -191,8 +191,8 @@ func TestStatePullAndPush(t *testing.T) {
 	_, stderr = run(t, ExitError, "", "-chdir="+empty, "state", "pull")
 	wantContains(t, stderr, "there is no state yet")
 	run(t, ExitOK, pulled, "-chdir="+empty, "state", "push", "-")
-	run(t, ExitUsage, "", "state", "push")
-	run(t, ExitUsage, "", "-chdir="+dir, "state", "pull", "-var", "a=b")
+	run(t, ExitError, "", "state", "push")
+	run(t, ExitError, "", "-chdir="+dir, "state", "pull", "-var", "a=b")
 }
 
 func TestStateReplaceProvider(t *testing.T) {
@@ -210,9 +210,9 @@ func TestStateReplaceProvider(t *testing.T) {
 
 	_, stderr := run(t, ExitError, "", "-chdir="+dir, "state", "replace-provider", "test", "other")
 	wantContains(t, stderr, "no object of the provider test")
-	_, stderr = run(t, ExitUsage, "", "-chdir="+dir, "state", "replace-provider", "hashicorp/random", "org/random")
+	_, stderr = run(t, ExitError, "", "-chdir="+dir, "state", "replace-provider", "hashicorp/random", "org/random")
 	wantContains(t, stderr, "change it in the providers block")
-	run(t, ExitUsage, "", "state", "replace-provider", "test")
+	run(t, ExitError, "", "state", "replace-provider", "test")
 }
 
 // TestStateSubcommandsElsewhere uses a state in a bucket, one in clear and the one of a
@@ -264,7 +264,7 @@ func TestShowOfTheState(t *testing.T) {
 	stdout, _ := run(t, ExitOK, "", "-chdir="+configure(t, "locals {}\n"), "show")
 	wantContains(t, stdout, "There is no state yet")
 	run(t, ExitOK, "", "plan", "-out", "a.plan")
-	run(t, ExitUsage, "", "show", "-unit", "web", "a.plan")
+	run(t, ExitError, "", "show", "-unit", "web", "a.plan")
 }
 
 func TestStateRemoveOfAHost(t *testing.T) {

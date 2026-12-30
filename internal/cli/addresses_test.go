@@ -37,7 +37,7 @@ func TestReplaceOption(t *testing.T) {
 
 	file := filepath.Join(files, "plan")
 	run(t, ExitOK, "", "-chdir="+dir, "plan", "-out", file, "-replace", "test_thing.a")
-	_, stderr := run(t, ExitUsage, "", "-chdir="+dir, "apply", "-replace", one, file)
+	_, stderr := run(t, ExitError, "", "-chdir="+dir, "apply", "-replace", one, file)
 	wantContains(t, stderr, "a saved plan already tells what it replaces")
 	stdout, _ = run(t, ExitOK, "", "-chdir="+dir, "apply", file)
 	wantContains(t, stdout, "test_thing.a: replace done\nChanges applied: 1.")
@@ -50,11 +50,11 @@ func TestReplaceOptionIsRefused(t *testing.T) {
 		want string
 		args []string
 	}{
-		{ExitUsage, "is a module", []string{"plan", "-replace", "module.m"}},
-		{ExitUsage, "is not the address", []string{"apply", "-replace", "file"}},
-		{ExitUsage, "-replace does not go with -destroy", []string{"plan", "-destroy", "-replace", "test_thing.a"}},
-		{ExitUsage, "-replace does not go with it", []string{"apply", "-refresh-only", "-replace", "test_thing.a"}},
-		{ExitUsage, "flag provided but not defined", []string{"destroy", "-replace", "test_thing.a"}},
+		{ExitError, "is a module", []string{"plan", "-replace", "module.m"}},
+		{ExitError, "is not the address", []string{"apply", "-replace", "file"}},
+		{ExitError, "-replace does not go with -destroy", []string{"plan", "-destroy", "-replace", "test_thing.a"}},
+		{ExitError, "-replace does not go with it", []string{"apply", "-refresh-only", "-replace", "test_thing.a"}},
+		{ExitError, "flag provided but not defined", []string{"destroy", "-replace", "test_thing.a"}},
 		{ExitError, "there is no test_thing.b", []string{"apply", "-auto-approve", "-replace", "test_thing.b"}},
 	} {
 		_, stderr := run(t, tt.code, "", append([]string{"-chdir=" + dir}, tt.args...)...)
@@ -102,7 +102,7 @@ func TestTargetOption(t *testing.T) {
 	// A saved plan keeps them, with what is replaced.
 	file := filepath.Join(files, "plan")
 	run(t, ExitOK, "", "-chdir="+dir, "plan", "-out", file, "-target", "file.many", "-replace", one)
-	_, stderr := run(t, ExitUsage, "", "-chdir="+dir, "apply", "-target", one, file)
+	_, stderr := run(t, ExitError, "", "-chdir="+dir, "apply", "-target", one, file)
 	wantAll(t, stderr, "a saved plan already tells what it is about")
 	stdout, _ = run(t, ExitOK, "", "show", "-json", file)
 	wantAll(t, stdout, `"targets"`, `"left_out"`, `"replace"`)
@@ -121,7 +121,7 @@ func TestTargetOption(t *testing.T) {
 	run(t, ExitOK, "", "-chdir="+dir, "destroy", "-auto-approve", "-target", "file.many", "-target", "file.secret")
 	wantFile(t, filepath.Join(files, "a"), false)
 
-	run(t, ExitUsage, "", "-chdir="+dir, "plan", "-target", "many")
+	run(t, ExitError, "", "-chdir="+dir, "plan", "-target", "many")
 	_, stderr = run(t, ExitError, "", "-chdir="+dir, "plan", "-target", "file.none")
 	wantAll(t, words(stderr), "nothing in the configuration nor in the state fits -target=file.none")
 }

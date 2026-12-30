@@ -19,7 +19,7 @@ var (
 	platformsOption   = option{"platform", "OS_ARCH", "get the providers for this platform, such as linux_arm64, instead of this one; can be repeated"}
 	unsignedOption    = option{"allow-unsigned", "NAME", "accept this provider without a signature; can be repeated"}
 	approveOption     = option{"auto-approve", "", "make the changes without asking"}
-	detailedOption    = option{"detailed-exitcode", "", "exit with 2 when there are changes to make, 0 when there are none and 1 for any error, even one in the command line"}
+	detailedOption    = option{"detailed-exitcode", "", "exit with 2 when there are changes to make, 0 when there are none and 1 for any error"}
 )
 
 // aboutStack tells what the commands do on a stack.
@@ -354,6 +354,7 @@ func commands() []*command {
 		},
 		{
 			name:    "metadata",
+			alone:   127,
 			summary: "show what tofa knows, for other programs",
 			description: []string{
 				"Each subcommand writes JSON.",
@@ -551,6 +552,7 @@ func commands() []*command {
 				"The state of a configuration tells what is managed. show writes all of it, and these subcommands look at a part of it or edit it: nothing on the machines changes.",
 			},
 			related:     []string{"show", "output"},
+			alone:       127,
 			subcommands: stateCommands(),
 		},
 		{
@@ -618,6 +620,7 @@ func commands() []*command {
 		},
 		{
 			name:    "workspace",
+			alone:   ExitError,
 			summary: "keep several states of one configuration",
 			description: []string{
 				"Each workspace of a configuration has its own state. The default one is where the state is without workspaces. A stack has none: its units have a state each.",

@@ -35,7 +35,7 @@ func TestTest(t *testing.T) {
 	wantContains(t, stderr, "file.a.path is \"/a\"")
 	wantContains(t, stderr, "main.hcl line 7")
 
-	_, stderr = run(t, ExitUsage, "", "-chdir="+dir, "test", "-var", "mode=0600")
+	_, stderr = run(t, ExitError, "", "-chdir="+dir, "test", "-var", "mode=0600")
 	wantContains(t, stderr, "no -var")
 	run(t, ExitError, "", "-chdir="+t.TempDir(), "test")
 	if _, err := os.Stat(filepath.Join(dir, ".tofa")); !os.IsNotExist(err) {

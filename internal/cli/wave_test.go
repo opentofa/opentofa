@@ -14,13 +14,13 @@ import (
 func TestWaveOptions(t *testing.T) {
 	dir, path := managed(t)
 	for _, command := range []string{"plan", "apply", "destroy"} {
-		_, stderr := run(t, ExitUsage, "", "-chdir="+dir, command, "-max-failures", "1")
+		_, stderr := run(t, ExitError, "", "-chdir="+dir, command, "-max-failures", "1")
 		wantContains(t, stderr, "it needs -wave")
-		_, stderr = run(t, ExitUsage, "", "-chdir="+dir, command, "-wave", "1", "-max-failures", "101%")
+		_, stderr = run(t, ExitError, "", "-chdir="+dir, command, "-wave", "1", "-max-failures", "101%")
 		wantContains(t, stderr, "from 0% to 100%")
-		run(t, ExitUsage, "", "-chdir="+dir, command, "-wave", "-1")
+		run(t, ExitError, "", "-chdir="+dir, command, "-wave", "-1")
 	}
-	run(t, ExitUsage, "", "-chdir="+dir, "run", "action.command.a", "-wave", "1", "-max-failures", "1")
+	run(t, ExitError, "", "-chdir="+dir, "run", "action.command.a", "-wave", "1", "-max-failures", "1")
 
 	stdout, _ := run(t, ExitOK, "", "-chdir="+dir, "plan", "-wave", "1", "-max-failures", "50%")
 	wantContains(t, stdout, "Waves: me.\n  the next ones are not started when more than 50% of the machines of a wave fail\n")
@@ -45,7 +45,7 @@ func TestWaveOptions(t *testing.T) {
 	run(t, ExitOK, "", "-chdir="+dir, "plan", "-wave", "1", "-out", planFile)
 	stdout, _ = run(t, ExitOK, "", "show", planFile)
 	wantContains(t, stdout, "Waves: me.")
-	_, stderr := run(t, ExitUsage, "", "-chdir="+dir, "apply", "-wave", "2", planFile)
+	_, stderr := run(t, ExitError, "", "-chdir="+dir, "apply", "-wave", "2", planFile)
 	wantContains(t, stderr, "already has its waves")
 	stdout, _ = run(t, ExitOK, "", "-chdir="+dir, "apply", planFile)
 	wantContains(t, stdout, "Waves: me.")
@@ -68,7 +68,7 @@ func TestWavesOfAStack(t *testing.T) {
 	for _, arguments := range [][]string{{"-auto-approve", "-wave", "1"}, {planFile}} {
 		if arguments[0] == planFile {
 			run(t, ExitOK, "", "-chdir="+live, "plan", "-wave", "1", "-out", planFile)
-			_, stderr := run(t, ExitUsage, "", "-chdir="+live, "apply", "-wave", "2", planFile)
+			_, stderr := run(t, ExitError, "", "-chdir="+live, "apply", "-wave", "2", planFile)
 			wantContains(t, stderr, "already has its waves")
 		}
 		stdout, stderr := run(t, ExitError, "", append([]string{"-chdir=" + live, "apply"}, arguments...)...)

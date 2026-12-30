@@ -52,7 +52,7 @@ func TestRefresh(t *testing.T) {
 	// A saved plan does the same.
 	drift("again\n")
 	run(t, ExitOK, "", "-chdir="+dir, "plan", "-refresh-only", "-out", planFile)
-	run(t, ExitUsage, "", "-chdir="+dir, "apply", "-refresh-only", planFile)
+	run(t, ExitError, "", "-chdir="+dir, "apply", "-refresh-only", planFile)
 	stdout, _ = run(t, ExitOK, "", "-chdir="+dir, "apply", planFile)
 	wantContains(t, stdout, "Changes applied: 2.")
 	wantText(t, filepath.Join(files, "a"), "again\n")
@@ -67,5 +67,5 @@ func TestRefreshOfAStack(t *testing.T) {
 	wantContains(t, stdout, "== unit.web\nfile.a on me: refresh")
 	stdout, _ = run(t, ExitOK, "", "-chdir="+stack, "refresh", "-unit", "web")
 	wantContains(t, stdout, "No changes")
-	run(t, ExitUsage, "", "-chdir="+stack, "refresh", "-auto-approve")
+	run(t, ExitError, "", "-chdir="+stack, "refresh", "-auto-approve")
 }

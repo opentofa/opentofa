@@ -61,6 +61,6 @@ func TestAutoApproveOnlyAnswersTheQuestion(t *testing.T) {
 	wantText(t, path, "found")
 
 	// What asks nothing has no such option.
-	run(t, ExitUsage, "", "-chdir="+dir, "plan", "-auto-approve")
-	run(t, ExitUsage, "", "-chdir="+dir, "import", "random_uuid.a", "id", "-auto-approve")
+	run(t, ExitError, "", "-chdir="+dir, "plan", "-auto-approve")
+	run(t, ExitError, "", "-chdir="+dir, "import", "random_uuid.a", "id", "-auto-approve")
 }

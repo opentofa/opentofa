@@ -34,5 +34,5 @@ func TestVersion(t *testing.T) {
 
 	overwrite(t, filepath.Join(dir, registry.LockFile), "provider {\n")
 	run(t, ExitError, "", "-chdir="+dir, "version")
-	run(t, ExitUsage, "", "version", dir, "other")
+	run(t, ExitError, "", "version", dir, "other")
 }

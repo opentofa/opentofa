@@ -69,8 +69,8 @@ func TestProviders(t *testing.T) {
 			t.Errorf("%s: got %.300s", one, stdout)
 		}
 	}
-	run(t, ExitUsage, "", "-chdir="+dir, "providers", "-var", "a=b")
-	run(t, ExitUsage, "", "-chdir="+dir, "providers", "schema", "-var", "a=b")
+	run(t, ExitError, "", "-chdir="+dir, "providers", "-var", "a=b")
+	run(t, ExitError, "", "-chdir="+dir, "providers", "schema", "-var", "a=b")
 }
 
 func TestProvidersLock(t *testing.T) {
@@ -90,8 +90,8 @@ func TestProvidersLock(t *testing.T) {
 	}
 	_, stderr := run(t, ExitError, "", "-chdir", dir, "providers", "lock", "org/other")
 	wantContains(t, stderr, "the configuration does not use org/other")
-	run(t, ExitUsage, "", "-chdir", dir, "providers", "lock", "not an address")
-	run(t, ExitUsage, "", "-chdir", dir, "providers", "lock", "-platform", "linux")
+	run(t, ExitError, "", "-chdir", dir, "providers", "lock", "not an address")
+	run(t, ExitError, "", "-chdir", dir, "providers", "lock", "-platform", "linux")
 	stdout, _ = run(t, ExitOK, "", "-chdir", configure(t, "locals {}\n"), "providers", "lock")
 	wantContains(t, stdout, "no published provider")
 }
@@ -111,7 +111,7 @@ func TestProvidersMirror(t *testing.T) {
 	if asked := server.Asked(); len(asked) > 0 {
 		t.Errorf("got %q, want no request", asked)
 	}
-	run(t, ExitUsage, "", "providers", "mirror")
+	run(t, ExitError, "", "providers", "mirror")
 }
 
 // The signature of a release of GitHub is checked for these commands too.

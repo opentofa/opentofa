@@ -167,7 +167,7 @@ func TestInitForAMachine(t *testing.T) {
 
 func TestPlatformsOfInit(t *testing.T) {
 	p := publishOnMachine(t)
-	_, stderr := run(t, ExitUsage, "", "-chdir="+p.dir, "init", "-platform", "../linux")
+	_, stderr := run(t, ExitError, "", "-chdir="+p.dir, "init", "-platform", "../linux")
 	wantContains(t, stderr, `"../linux" is not a platform such as linux_arm64`)
 	rewrite(t, p.dir, `providers { test = { source = "`+p.host+`/org/test" } }`)
 	stdout, _ := run(t, ExitOK, "", "-chdir="+p.dir, "init", "-platform", "linux_"+otherProcessor())

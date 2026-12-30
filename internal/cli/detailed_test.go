@@ -74,10 +74,10 @@ func TestDetailedExitCodeOfAMistake(t *testing.T) {
 	} {
 		run(t, ExitError, "", args...)
 	}
-	run(t, ExitUsage, "", "-chdir="+dir, "plan", "-unknown")
+	run(t, ExitError, "", "-chdir="+dir, "plan", "-unknown")
 	t.Setenv("TOFA_LOG", "unknown")
 	detailed(t, ExitError, dir)
-	run(t, ExitUsage, "", "-chdir="+dir, "plan")
+	run(t, ExitError, "", "-chdir="+dir, "plan")
 }
 
 func TestDetailedExitCodeOfAStack(t *testing.T) {

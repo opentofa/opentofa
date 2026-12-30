@@ -33,7 +33,7 @@ func TestMetadataFunctions(t *testing.T) {
 	if can := got.Functions["can"]; string(can.ReturnType) != `"bool"` || string(can.Parameters[0].Type) != `"dynamic"` {
 		t.Errorf("can: got %+v", can)
 	}
-	run(t, ExitUsage, "", "metadata", "functions", "extra")
-	_, stderr := run(t, ExitUsage, "", "metadata")
-	wantContains(t, stderr, "metadata needs one of its subcommands: functions")
+	run(t, ExitError, "", "metadata", "functions", "extra")
+	stdout, _ = run(t, 127, "", "metadata")
+	wantContains(t, stdout, "functions")
 }

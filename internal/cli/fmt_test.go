@@ -129,7 +129,7 @@ func TestFmtStandardInput(t *testing.T) {
 
 func TestFmtUsage(t *testing.T) {
 	for _, args := range [][]string{{"-", "main.hcl"}, {"-recursive", "-"}, {"-var", "a=b"}} {
-		run(t, ExitUsage, "", append([]string{"fmt"}, args...)...)
+		run(t, ExitError, "", append([]string{"fmt"}, args...)...)
 	}
 	stdout, _ := run(t, ExitOK, "", "fmt", "-help")
 	if stdout != helpOf("fmt") {

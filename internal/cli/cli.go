@@ -16,9 +16,7 @@ import (
 const (
 	ExitOK    = 0
 	ExitError = 1
-	ExitUsage = 2
-	// ExitChanges is only the one of plan -detailed-exitcode, with which a mistake in
-	// the command line gives ExitError instead of ExitUsage.
+	// ExitChanges is only the one of plan -detailed-exitcode.
 	ExitChanges = 2
 )
 
@@ -44,9 +42,10 @@ func parseGlobal(args []string, stderr io.Writer) *global {
 	switch {
 	case !g.ok:
 	case flags.NArg() > 0:
-		g.code, g.ok = usageError(stderr, fmt.Sprintf("unexpected argument %q", flags.Arg(0))), false
+		g.ok = false
+		_, _ = fmt.Fprintf(stderr, "%s there is no command named %q.%s\nFor all the commands: tofa -help\n", paint(stderr, red, "tofa:"), harmless(flags.Arg(0)), didYouMean(flags.Arg(0), commands()))
 	case g.command == nil:
-		g.code, g.ok = usageError(stderr, "a command or an option is required"), false
+		g.code, g.ok = nothingAsked, false
 	}
 	return g
 }
@@ -73,11 +72,18 @@ func versionFirst(args []string) []string {
 // execute does what a command line asks and returns the exit code.
 func (g *global) execute(stdin io.Reader, stdout, stderr io.Writer) int {
 	switch {
+	case g.code == helpAsked && g.command != nil:
+		return printTo(stdout, g.command.help())
 	case g.code == helpAsked:
 		return printTo(stdout, overview())
+	case g.code == nothingAsked:
+		_ = printTo(stdout, overview())
+		return ExitError
+	case g.code == misused:
+		_ = printTo(stderr, "\nFor all the commands: tofa -help\n")
+		return ExitError
 	case !g.ok:
-		_ = printTo(stderr, "\n"+overview())
-		return ExitUsage
+		return ExitError
 	}
 	startedIn = g.directory
 	if g.directory != "" {
@@ -102,4 +108,44 @@ func printTo(w io.Writer, text string) int {
 func usageError(stderr io.Writer, message string) int {
 	_, _ = fmt.Fprintf(stderr, "%s %s\n", paint(stderr, red, "tofa:"), message)
 	return misused
+}
+
+// didYouMean proposes the command of a list whose name is the closest to a word, and is
+// empty when none is.
+func didYouMean(word string, list []*command) string {
+	closest, distance := "", len(word)/3+2
+	for _, one := range list {
+		if found := changesBetween(word, one.word()); found < distance {
+			closest, distance = one.word(), found
+		}
+	}
+	if closest == "" {
+		return ""
+	}
+	return fmt.Sprintf(" Did you mean %q?", closest)
+}
+
+// changesBetween counts the letters to add, remove, replace or swap to go from a word to
+// another one.
+func changesBetween(a, b string) int {
+	var before, last []int
+	next := make([]int, len(b)+1)
+	for j := range next {
+		next[j] = j
+	}
+	for i := range len(a) {
+		before, last, next = last, next, make([]int, len(b)+1)
+		next[0] = i + 1
+		for j := range len(b) {
+			replaced := last[j]
+			if a[i] != b[j] {
+				replaced++
+			}
+			next[j+1] = min(replaced, last[j+1]+1, next[j]+1)
+			if i > 0 && j > 0 && a[i] == b[j-1] && a[i-1] == b[j] {
+				next[j+1] = min(next[j+1], before[j-1]+1)
+			}
+		}
+	}
+	return next[len(b)]
 }

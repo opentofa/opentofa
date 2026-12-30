@@ -155,10 +155,10 @@ func TestImportNeedsTheLock(t *testing.T) {
 
 func TestImportUsage(t *testing.T) {
 	for _, args := range [][]string{{}, {"test_thing.a"}, {"test_thing.a", ""}, {"-unit", "web", "test_thing.a"}} {
-		_, stderr := run(t, ExitUsage, "", append([]string{"import"}, args...)...)
+		_, stderr := run(t, ExitError, "", append([]string{"import"}, args...)...)
 		wantContains(t, stderr, "import needs the address of a resource")
 	}
-	run(t, ExitUsage, "", "import", "test_thing.a", "a", "b", "c")
+	run(t, ExitError, "", "import", "test_thing.a", "a", "b", "c")
 	for _, args := range [][]string{{"-help"}, {"test_thing.a", "-h"}} {
 		stdout, _ := run(t, ExitOK, "", append([]string{"import"}, args...)...)
 		wantContains(t, stdout, "Usage: tofa")

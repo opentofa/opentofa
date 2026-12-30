@@ -145,7 +145,7 @@ func TestStackHasNoWorkspace(t *testing.T) {
 func TestWorkspaceNeedsAName(t *testing.T) {
 	dir := configure(t, "")
 	for _, args := range [][]string{{"new"}, {"new", "../eu", dir}, {"select"}, {"delete"}, {"new", "eu", dir, "more"}, {"show", dir, "more"}} {
-		run(t, ExitUsage, "", append([]string{"workspace"}, args...)...)
+		run(t, ExitError, "", append([]string{"workspace"}, args...)...)
 	}
 }
 
@@ -170,7 +170,7 @@ func TestSelectOrCreate(t *testing.T) {
 	}
 	stdout, _ = run(t, ExitOK, "", "-chdir="+second, "workspace", "select", "-or-create", "default")
 	wantContains(t, stdout, "The workspace default is selected.")
-	run(t, ExitUsage, "", "-chdir="+second, "workspace", "select", "-or-create", "../eu")
+	run(t, ExitError, "", "-chdir="+second, "workspace", "select", "-or-create", "../eu")
 
 	// Without an answer of the bucket, it may exist.
 	server.Always(statetest.Denied)

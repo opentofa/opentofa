@@ -65,11 +65,11 @@ func TestValidate(t *testing.T) {
 		{"unknown type", []string{"validate", unknownType}, ExitError, "", `no resource type "fil"`},
 		{"variable", []string{"validate", "-var", "address=a=b", variable}, ExitOK, "The configuration is valid.\n", ""},
 		{"undeclared variable", []string{"validate", "-var", "host=a", variable}, ExitError, "", "var.host, which is not declared"},
-		{"variable without value", []string{"validate", "-var", "address", variable}, ExitUsage, "", "NAME=VALUE"},
+		{"variable without value", []string{"validate", "-var", "address", variable}, ExitError, "", "NAME=VALUE"},
 		{"no configuration", []string{"validate", t.TempDir()}, ExitError, "", "No configuration file"},
 		{"help", []string{"validate", "-help"}, ExitOK, helpOf("validate"), ""},
-		{"unknown option", []string{"validate", "-unknown"}, ExitUsage, "", "-unknown"},
-		{"two directories", []string{"validate", "a", "b"}, ExitUsage, "", `unexpected argument "b"`},
+		{"unknown option", []string{"validate", "-unknown"}, ExitError, "", "-unknown"},
+		{"two directories", []string{"validate", "a", "b"}, ExitError, "", `unexpected argument "b"`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

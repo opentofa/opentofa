@@ -25,9 +25,15 @@ func TestRun(t *testing.T) {
 	}{
 		{"version", []string{"-version"}, ExitOK, "tofa " + version.Version + "\non " + registry.ThisPlatform.String() + "\n", ""},
 		{"help", []string{"-help"}, ExitOK, overview(), ""},
-		{"no argument", nil, ExitUsage, "", "an option is required"},
-		{"unknown option", []string{"-unknown"}, ExitUsage, "", "-unknown"},
-		{"unexpected argument", []string{"extra"}, ExitUsage, "", `unexpected argument "extra"`},
+		{"no argument", nil, ExitError, overview(), ""},
+		{"unknown option", []string{"-unknown"}, ExitError, "", "-unknown"},
+		{"unexpected argument", []string{"extra"}, ExitError, "", `there is no command named "extra".`},
+		{"mistyped", []string{"plna"}, ExitError, "", `Did you mean "plan"?`},
+		{"no subcommand", []string{"state"}, 127, helpOf("state"), ""},
+		{"no workspace subcommand", []string{"workspace"}, ExitError, helpOf("workspace"), ""},
+		{"mistyped subcommand", []string{"state", "lsit"}, 127, "", `Did you mean "list"?`},
+		{"help of a subcommand", []string{"-help", "state", "list"}, ExitOK, helpOf("state list"), ""},
+		{"help before the subcommand", []string{"state", "-help", "list"}, ExitOK, helpOf("state list"), ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -93,7 +93,7 @@ func TestCommandsAreDescribed(t *testing.T) {
 }
 
 func TestMisuseTellsTheUsageOfTheCommand(t *testing.T) {
-	stdout, stderr := run(t, ExitUsage, "", "plan", "-unknown")
+	stdout, stderr := run(t, ExitError, "", "plan", "-unknown")
 	if want := "tofa: flag provided but not defined: -unknown\n\nUsage: tofa [global options] plan [options]\nFor more help: tofa plan -help\n"; stdout != "" || stderr != want {
 		t.Errorf("got %q and %q, want %q", stdout, stderr, want)
 	}
@@ -116,7 +116,7 @@ func TestSubcommands(t *testing.T) {
 	}
 	list := []*command{
 		{name: "one", run: action("one"), subcommands: []*command{{name: "one list", run: action("list")}}},
-		{name: "group", subcommands: []*command{{name: "group add", run: action("add")}}},
+		{name: "group", alone: 7, subcommands: []*command{{name: "group add", run: action("add")}}},
 	}
 	for line, want := range map[string]string{
 		"one": "one:", "one dir": "one:dir", "one list": "list:", "one list a b": "list:a,b", "one ./list": "one:./list", "group add x": "add:x",
@@ -128,7 +128,7 @@ func TestSubcommands(t *testing.T) {
 	}
 	var stderr strings.Builder
 	found, left := findIn(list, []string{"group", "other"})
-	if code := found.do(left, strings.NewReader(""), io.Discard, &stderr); code != ExitUsage || !strings.Contains(stderr.String(), "group needs one of its subcommands: add") {
+	if code := found.do(left, strings.NewReader(""), io.Discard, &stderr); code != 7 || !strings.Contains(stderr.String(), `group has no subcommand named "other"`) {
 		t.Errorf("got %d and %q", code, stderr.String())
 	}
 	if found, _ := findIn(list, []string{"other"}); found != nil {

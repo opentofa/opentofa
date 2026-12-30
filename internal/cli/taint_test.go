@@ -49,6 +49,6 @@ func TestTaintIsRefused(t *testing.T) {
 	}
 	stdout, _ := run(t, ExitOK, "", "-chdir="+dir, "plan")
 	wantContains(t, stdout, "No changes")
-	run(t, ExitUsage, "", "taint")
-	run(t, ExitUsage, "", "untaint")
+	run(t, ExitError, "", "taint")
+	run(t, ExitError, "", "untaint")
 }

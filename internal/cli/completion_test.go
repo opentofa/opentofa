@@ -243,7 +243,7 @@ func TestCompletionNeedsNothing(t *testing.T) {
 	}
 	wantAbsent(t, key)
 	for _, args := range [][]string{nil, {"sh"}, {"bash", "zsh"}} {
-		_, stderr := run(t, ExitUsage, "", append([]string{"completion"}, args...)...)
+		_, stderr := run(t, ExitError, "", append([]string{"completion"}, args...)...)
 		wantContains(t, stderr, "bash, zsh, fish")
 	}
 }

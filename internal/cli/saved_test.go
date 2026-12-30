@@ -230,7 +230,7 @@ resource "test_thing" "a" { name = "a" }
 	t.Setenv("TOFA_CACHE_DIR", t.TempDir())
 	_, stderr := run(t, ExitError, "", "-chdir="+dir, "apply", planFile)
 	wantContains(t, strings.Join(strings.Fields(stderr), " "), "run tofa init")
-	run(t, ExitUsage, "", "-chdir="+dir, "init", "-upgrade", "-plan="+planFile)
+	run(t, ExitError, "", "-chdir="+dir, "init", "-upgrade", "-plan="+planFile)
 	stdout, _ := run(t, ExitOK, "", "-chdir="+dir, "init", "-plan="+planFile)
 	wantContains(t, stdout, "/org/test 1.0.0: installed, signed by ")
 	if _, err := os.Stat(filepath.Join(dir, ".tofa.lock.hcl")); err == nil {
@@ -257,8 +257,8 @@ func TestSavedPlanMistakes(t *testing.T) {
 	dir, _ := managed(t)
 	planFile := filepath.Join(t.TempDir(), "plan")
 	run(t, ExitOK, "", "-chdir="+dir, "plan", "-out", planFile)
-	run(t, ExitUsage, "", "-chdir="+dir, "apply", "-var", "a=b", planFile)
-	run(t, ExitUsage, "", "show", "a", "b")
+	run(t, ExitError, "", "-chdir="+dir, "apply", "-var", "a=b", planFile)
+	run(t, ExitError, "", "show", "a", "b")
 
 	main := filepath.Join(dir, "main.hcl")
 	before, err := os.ReadFile(main)

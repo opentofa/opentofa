@@ -99,12 +99,12 @@ func TestDiscoverErrors(t *testing.T) {
 	_, stderr = run(t, ExitError, "", "-chdir="+dir, "discover", "web", "-package", "tool")
 	wantContains(t, stderr, "host.web is not a host")
 	for _, args := range [][]string{{}, {"-package", "tool"}, {""}} {
-		_, stderr = run(t, ExitUsage, "", append([]string{"discover"}, args...)...)
+		_, stderr = run(t, ExitError, "", append([]string{"discover"}, args...)...)
 		wantContains(t, stderr, "discover needs a host")
 	}
-	_, stderr = run(t, ExitUsage, "", "-chdir="+dir, "discover", "me")
+	_, stderr = run(t, ExitError, "", "-chdir="+dir, "discover", "me")
 	wantContains(t, stderr, "discover needs the packages")
-	run(t, ExitUsage, "", "-chdir="+dir, "discover", "me", "-package", "")
+	run(t, ExitError, "", "-chdir="+dir, "discover", "me", "-package", "")
 	stdout, _ := run(t, ExitOK, "", "discover", "-help")
 	wantContains(t, stdout, "Usage: tofa")
 	fakeSSH(t, `echo "$@" >&2; exit 255`)

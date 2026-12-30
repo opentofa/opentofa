@@ -82,5 +82,5 @@ func TestGraphErrors(t *testing.T) {
 	}
 	_, stderr = run(t, ExitError, "", "-chdir="+dir, "graph", "-unit", "web")
 	wantContains(t, stderr, "is not a stack")
-	run(t, ExitUsage, "", "-chdir="+dir, "graph", "-unknown")
+	run(t, ExitError, "", "-chdir="+dir, "graph", "-unknown")
 }

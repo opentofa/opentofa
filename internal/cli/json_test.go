@@ -56,8 +56,8 @@ resource "file" "a" {
 	}
 	wantNo(t, stdout, "hunter2")
 
-	run(t, ExitUsage, "", "-chdir="+dir, "docs", "-json", "-write")
-	run(t, ExitUsage, "", "-chdir="+dir, "docs", "-json", "-check")
+	run(t, ExitError, "", "-chdir="+dir, "docs", "-json", "-write")
+	run(t, ExitError, "", "-chdir="+dir, "docs", "-json", "-check")
 	rewrite(t, dir, "variable {}\n")
 	stdout, stderr = run(t, ExitError, "", "-chdir="+dir, "docs", "-json")
 	if stdout != "" {

@@ -201,9 +201,9 @@ func TestSavedPlanOfAStackIsTrusted(t *testing.T) {
 	t.Chdir(prod)
 	stdout, _ := run(t, ExitOK, "", "init", "-plan="+file)
 	wantContains(t, stdout, "It has no plan to install anything for.")
-	run(t, ExitUsage, "", "init", "-upgrade", "-plan="+file)
-	run(t, ExitUsage, "", "apply", "-unit", "network", file)
-	run(t, ExitUsage, "", "apply", "-var", "a=b", file)
+	run(t, ExitError, "", "init", "-upgrade", "-plan="+file)
+	run(t, ExitError, "", "apply", "-unit", "network", file)
+	run(t, ExitError, "", "apply", "-var", "a=b", file)
 	changeStack(t, prod, "encrypted = false", "encrypted = true")
 	for _, args := range [][]string{{"apply", file}, {"init", "-plan=" + file}} {
 		_, stderr := run(t, ExitError, "", args...)

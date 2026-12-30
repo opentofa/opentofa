@@ -48,10 +48,10 @@ func TestChoiceOptions(t *testing.T) {
 		want string
 		args []string
 	}{
-		{ExitUsage, "a label is given as NAME=VALUE", []string{"plan", "-label", "role"}},
-		{ExitUsage, "a label is given as NAME=VALUE", []string{"apply", "-label", "=web"}},
-		{ExitUsage, "a host is given by its name", []string{"destroy", "-host", ""}},
-		{ExitUsage, "flag provided but not defined", []string{"run", "action.command.x", "-host", "one"}},
+		{ExitError, "a label is given as NAME=VALUE", []string{"plan", "-label", "role"}},
+		{ExitError, "a label is given as NAME=VALUE", []string{"apply", "-label", "=web"}},
+		{ExitError, "a host is given by its name", []string{"destroy", "-host", ""}},
+		{ExitError, "flag provided but not defined", []string{"run", "action.command.x", "-host", "one"}},
 		{ExitError, "no host fits -host=three", []string{"plan", "-host", "three"}},
 		{ExitError, "no host fits -label role=x", []string{"apply", "-auto-approve", "-label", "role=x"}},
 		{ExitError, "no host fits -host=one -label role=db together", []string{"destroy", "-host", "one", "-label", "role=db"}},
@@ -71,7 +71,7 @@ func TestChoiceOptions(t *testing.T) {
 
 	file := filepath.Join(t.TempDir(), "plan")
 	run(t, ExitOK, "", "-chdir="+dir, "plan", "-out", file, "-label", "site=paris", "-label", "role=db")
-	_, stderr := run(t, ExitUsage, "", "-chdir="+dir, "apply", "-host", "one", file)
+	_, stderr := run(t, ExitError, "", "-chdir="+dir, "apply", "-host", "one", file)
 	wantContains(t, stderr, "a saved plan already has its hosts")
 	if err := os.Remove(filepath.Join(files, "one")); err != nil {
 		t.Fatal(err)

@@ -143,7 +143,7 @@ func TestUnsignedModules(t *testing.T) {
 	wantContains(t, stderr, "the configuration does not use github.com/org/other, which -allow-unsigned names")
 	_, stderr = run(t, ExitError, "", "-chdir="+dir, "init", "-allow-unsigned", "github.com/org")
 	wantContains(t, stderr, "does not use github.com/org,")
-	_, stderr = run(t, ExitUsage, "", "-chdir="+dir, "init", "-allow-unsigned", "https://github.com/org/modules")
+	_, stderr = run(t, ExitError, "", "-chdir="+dir, "init", "-allow-unsigned", "https://github.com/org/modules")
 	wantContains(t, stderr, "nor the name of a repository of modules")
 }
 
@@ -303,8 +303,8 @@ func TestGet(t *testing.T) {
 	wantContains(t, stderr, "does not use github.com/org/other")
 	_, stderr = run(t, ExitError, "", "-chdir="+dir, "get", "-allow-unsigned", "hashicorp/random")
 	wantContains(t, stderr, "does not use hashicorp/random")
-	run(t, ExitUsage, "", "-chdir="+dir, "get", "-var", "a=b")
-	run(t, ExitUsage, "", "get", lock)
+	run(t, ExitError, "", "-chdir="+dir, "get", "-var", "a=b")
+	run(t, ExitError, "", "get", lock)
 	stdout, _ = run(t, ExitOK, "", "-chdir="+configure(t, "locals {}\n"), "get")
 	wantContains(t, stdout, "no remote module to install")
 }

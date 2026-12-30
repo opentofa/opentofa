@@ -6,7 +6,9 @@ package cli
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/urfave/cli/v3"
@@ -32,8 +34,10 @@ type command struct {
 	// related are the names of the commands that the manual page also refers to.
 	related     []string
 	subcommands []*command
-	// run is nil for a command that only has subcommands.
-	run action
+	// run is nil for a command that only has subcommands. Its exit code is then alone, as
+	// with tofu, whose groups do not all have the same.
+	run   action
+	alone int
 }
 
 // action does a command, given what follows its name, and returns the exit code,
@@ -46,12 +50,13 @@ const (
 	helpAsked = -1 - iota
 	// misused asks for its usage, after the error.
 	misused
-	// changesFound asks for ExitChanges, which only Run writes: nothing else can take it
-	// for ExitUsage.
+	// changesFound asks for ExitChanges.
 	changesFound
 	// incomplete is an error that comes from the machines that cannot be reached: what
 	// does not depend on them was done.
 	incomplete
+	// nothingAsked is a command line without any command.
+	nothingAsked
 )
 
 // option is an option of a command. Its value is empty when it takes none.
@@ -92,25 +97,31 @@ func (c *command) do(args []string, stdin io.Reader, stdout, stderr io.Writer) i
 	}
 	switch code := run(args, stdin, stdout, stderr); code {
 	case helpAsked:
+		for _, one := range c.subcommands {
+			if slices.Contains(args, one.word()) {
+				return printTo(stdout, one.help())
+			}
+		}
 		return printTo(stdout, c.help())
 	case misused:
 		_ = printTo(stderr, "\nUsage: "+c.synopsis()+"\nFor more help: tofa "+c.name+" -help\n")
-		return ExitUsage
+		return ExitError
 	default:
 		return code
 	}
 }
 
-func (c *command) needSubcommand(args []string, _ io.Reader, _, stderr io.Writer) int {
+func (c *command) needSubcommand(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	flags := newFlags(c.name)
 	if code, ok := parse(flags, args, stderr); !ok {
 		return code
 	}
-	var names []string
-	for _, one := range c.subcommands {
-		names = append(names, one.word())
+	if flags.NArg() > 0 {
+		_, _ = fmt.Fprintf(stderr, "%s %s has no subcommand named %q.%s\nFor all of them: tofa %s -help\n", paint(stderr, red, "tofa:"), c.name, harmless(flags.Arg(0)), didYouMean(flags.Arg(0), c.subcommands), c.name)
+	} else {
+		_ = printTo(stdout, c.help())
 	}
-	return usageError(stderr, c.name+" needs one of its subcommands: "+strings.Join(names, ", "))
+	return c.alone
 }
 
 // whenParsed is called with the options of each command that is run, nil for

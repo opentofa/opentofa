@@ -275,7 +275,7 @@ func TestActorIsOneLine(t *testing.T) {
 func TestHistoryOptions(t *testing.T) {
 	dir, _ := managed(t)
 	for _, args := range [][]string{{"-last", "0"}, {"-last", "x"}, {"-var", "a=b"}, {dir, "b"}} {
-		run(t, ExitUsage, "", append([]string{"history"}, args...)...)
+		run(t, ExitError, "", append([]string{"history"}, args...)...)
 	}
 	run(t, ExitOK, "", "-chdir="+dir, "apply", "-auto-approve")
 	run(t, ExitOK, "", "-chdir="+dir, "destroy", "-auto-approve")

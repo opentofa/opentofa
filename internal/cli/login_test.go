@@ -29,7 +29,7 @@ func TestLoginAndLogout(t *testing.T) {
 	wantContains(t, stderr, "this is not a token")
 
 	for _, args := range [][]string{{"login"}, {"login", "registry.example.org", "hunter2"}, {"login", "https://hunter2"}, {"logout"}} {
-		_, stderr := run(t, ExitUsage, "", args...)
+		_, stderr := run(t, ExitError, "", args...)
 		wantNo(t, stderr, "hunter2")
 	}
 }

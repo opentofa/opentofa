@@ -14,11 +14,11 @@ func TestParallelismValues(t *testing.T) {
 	dir, path := managed(t)
 	for _, value := range []string{"0", "-1", "two", "1.5", ""} {
 		for _, command := range []string{"plan", "apply", "destroy"} {
-			_, stderr := run(t, ExitUsage, "", "-chdir="+dir, command, "-parallelism", value)
+			_, stderr := run(t, ExitError, "", "-chdir="+dir, command, "-parallelism", value)
 			wantContains(t, stderr, "the number of operations at the same time is 1 or more")
 		}
 	}
-	run(t, ExitUsage, "", "validate", "-parallelism", "1", dir)
+	run(t, ExitError, "", "validate", "-parallelism", "1", dir)
 
 	stdout, _ := run(t, ExitOK, "", "-chdir="+dir, "apply", "-auto-approve", "-parallelism", "1", "-wave", "1")
 	wantContains(t, stdout, "file.motd: create done")

@@ -125,7 +125,7 @@ func TestPlanReportsErrors(t *testing.T) {
 	remote := configure(t, "host \"web\" { address = \"a\" }\nresource \"file\" \"a\" {\n  host = host.web\n  path = \"/a\"\n  content = \"\"\n}\n")
 	_, stderr = run(t, ExitError, "", "-chdir="+remote, "plan")
 	wantContains(t, stderr, "cannot reach a: no route")
-	_, stderr = run(t, ExitUsage, "", "plan", "-auto-approve")
+	_, stderr = run(t, ExitError, "", "plan", "-auto-approve")
 	wantContains(t, stderr, "-auto-approve")
 }
 
@@ -149,7 +149,7 @@ func TestSSHConfig(t *testing.T) {
 		_, stderr := run(t, ExitError, "", "-chdir="+remote, command, "-ssh-config", "lab.conf")
 		wantContains(t, stderr, "-F lab.conf")
 	}
-	run(t, ExitUsage, "", "validate", "-ssh-config", "lab.conf", remote)
+	run(t, ExitError, "", "validate", "-ssh-config", "lab.conf", remote)
 }
 
 func TestDestroy(t *testing.T) {
@@ -181,8 +181,8 @@ func TestRunAndWaves(t *testing.T) {
 	if _, err := os.Stat(path); err != nil {
 		t.Error(err)
 	}
-	run(t, ExitUsage, "", "run")
-	run(t, ExitUsage, "", "-chdir="+dir, "apply", "-wave", "-1")
+	run(t, ExitError, "", "run")
+	run(t, ExitError, "", "-chdir="+dir, "apply", "-wave", "-1")
 }
 
 // TestNothingIsMadeOfAMissingDirectory names a configuration, or a saved plan, that is not
@@ -202,13 +202,13 @@ func TestApplyDestroy(t *testing.T) {
 	stdout, _ := run(t, ExitError, "no\n", "-chdir="+dir, "apply", "-destroy")
 	wantContains(t, stdout, "file.motd on me: delete")
 	wantFile(t, path, true)
-	_, stderr := run(t, ExitUsage, "", "-chdir="+dir, "apply", "-destroy", "-refresh-only")
+	_, stderr := run(t, ExitError, "", "-chdir="+dir, "apply", "-destroy", "-refresh-only")
 	wantContains(t, stderr, "apply takes either -destroy or -refresh-only")
 
 	file := filepath.Join(t.TempDir(), "plan")
 	run(t, ExitOK, "", "-chdir="+dir, "plan", "-out", file)
 	// It would not remove anything.
-	_, stderr = run(t, ExitUsage, "", "-chdir="+dir, "apply", "-destroy", file)
+	_, stderr = run(t, ExitError, "", "-chdir="+dir, "apply", "-destroy", file)
 	wantContains(t, stderr, "a saved plan already tells what is done: apply takes no -destroy with it")
 	wantFile(t, path, true)
 

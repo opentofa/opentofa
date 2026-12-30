@@ -187,9 +187,9 @@ func TestStackOptions(t *testing.T) {
 	wantContains(t, stderr, "is not a stack")
 	_, stderr = run(t, ExitError, "", "-chdir="+prod, "plan", "-var", "a=b")
 	wantContains(t, stderr, "takes no -var")
-	run(t, ExitUsage, "", "validate", "-unit", "web", prod)
-	run(t, ExitUsage, "", "-chdir="+prod, "test", "-unit", "web")
-	run(t, ExitUsage, "", "-chdir="+prod, "docs", "-unit", "web")
+	run(t, ExitError, "", "validate", "-unit", "web", prod)
+	run(t, ExitError, "", "-chdir="+prod, "test", "-unit", "web")
+	run(t, ExitError, "", "-chdir="+prod, "docs", "-unit", "web")
 	stdout, _ := run(t, ExitOK, "", "-chdir="+prod, "init")
 	wantContains(t, stdout, "Same configuration as a former unit.")
 }

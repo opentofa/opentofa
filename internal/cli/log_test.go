@@ -34,7 +34,7 @@ func TestLogOfACommand(t *testing.T) {
 		t.Errorf("got a value in %q", stderr)
 	}
 	t.Setenv("TOFA_LOG", "all")
-	stdout, stderr = run(t, ExitUsage, "", arguments...)
+	stdout, stderr = run(t, ExitError, "", arguments...)
 	if want := "tofa: TOFA_LOG is \"all\": the levels are trace, debug, info, warn, error and off\n"; stdout != "" || stderr != want {
 		t.Errorf("got %q and %q, want %q", stdout, stderr, want)
 	}

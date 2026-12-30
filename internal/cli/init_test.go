@@ -133,9 +133,9 @@ func TestInitOptions(t *testing.T) {
 	stdout, _ := run(t, ExitOK, "", "-chdir="+dir, "init", "-allow-unsigned", name)
 	wantContains(t, stdout, "NOT SIGNED")
 
-	_, stderr = run(t, ExitUsage, "", "-chdir="+dir, "init", "-allow-unsigned", "test")
+	_, stderr = run(t, ExitError, "", "-chdir="+dir, "init", "-allow-unsigned", "test")
 	wantContains(t, stderr, `"test" is not the address of a published provider`)
-	_, stderr = run(t, ExitUsage, "", "-chdir="+dir, "init", "-var", "a=b")
+	_, stderr = run(t, ExitError, "", "-chdir="+dir, "init", "-var", "a=b")
 	wantContains(t, stderr, "init has no -var")
 	_, stderr = run(t, ExitError, "", "-chdir="+configure(t, `providers { test = {} }`), "init")
 	wantContains(t, stderr, "A provider needs a source.")

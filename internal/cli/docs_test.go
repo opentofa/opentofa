@@ -131,7 +131,7 @@ func TestDocsErrors(t *testing.T) {
 	wantContains(t, stderr, "main.hcl line 3")
 	_, stderr = run(t, ExitError, "", "-chdir="+t.TempDir(), "docs")
 	wantContains(t, stderr, "No configuration file")
-	_, stderr = run(t, ExitUsage, "", "docs", "-var", "a=b")
+	_, stderr = run(t, ExitError, "", "docs", "-var", "a=b")
 	wantContains(t, stderr, "no -var")
 }
 
@@ -259,5 +259,5 @@ func TestDocsInReadme(t *testing.T) {
 	if left, err := filepath.Glob(filepath.Join(dir, ".tofa-*")); err != nil || len(left) > 0 {
 		t.Errorf("got the temporary files %v, %v", left, err)
 	}
-	run(t, ExitUsage, "", "-chdir="+dir, "docs", "-write", "-check")
+	run(t, ExitError, "", "-chdir="+dir, "docs", "-write", "-check")
 }
