@@ -87,6 +87,9 @@ type Resource struct {
 	Port    int    `json:"port,omitempty"`
 	// HostKey holds the fingerprints of the keys that the host may have.
 	HostKey []string `json:"host_key,omitempty"`
+	// FormerKeys holds, for the system of a machine, those that the host was declared with when
+	// another system made it: they are no longer the ones of the machine.
+	FormerKeys []string `json:"former_keys,omitempty"`
 	// Privileged tells that the resource is managed as root.
 	Privileged bool `json:"privileged,omitempty"`
 	// Sensitive tells that the content must not be shown.
