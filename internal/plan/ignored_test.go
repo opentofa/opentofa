@@ -136,7 +136,7 @@ func TestIgnoredSecretOfAnObject(t *testing.T) {
 	o.wantNotShown(plan, "4242", "4343")
 	described, err := plan.describe(time.Time{})
 	o.check(err)
-	if strings.Contains(string(described), "4343") || strings.Contains(string(described), `"drifted":true`) {
+	if text := o.withoutFolder(string(described)); strings.Contains(text, "4343") || strings.Contains(text, `"drifted":true`) {
 		t.Errorf("got the secret or a drift in %s", described)
 	}
 	// It is hidden each time that the configuration is evaluated.

@@ -17,9 +17,15 @@ import (
 
 func ignoring(list string) string { return "lifecycle { ignore_changes = " + list + " }" }
 
+// withoutFolder removes from a text the temporary folder of the test, whose name
+// is random and may contain anything.
+func (l *lab) withoutFolder(text string) string {
+	return strings.ReplaceAll(text, filepath.Dir(l.files)+string(filepath.Separator), "")
+}
+
 func (l *lab) wantNotShown(plan *Plan, hidden ...string) {
 	l.Helper()
-	text := l.shown(plan)
+	text := l.withoutFolder(l.shown(plan))
 	for _, one := range hidden {
 		if strings.Contains(text, one) {
 			l.Errorf("got:\n%s\nwant no %q in it", text, one)
