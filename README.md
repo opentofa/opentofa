@@ -2823,7 +2823,8 @@ resource "file" "motd" {
 
 `plan` compares the configuration, the state and the machine, and changes
 nothing. `apply` shows the same plan and asks before making the changes.
-With `-auto-approve`, `apply`, `destroy`, `run` and `state replace-provider` do not ask.
+With `-auto-approve`, `apply`, `destroy`, `run` and `state replace-provider` do not ask. With `-input=false`, a
+question is an error, for a program that cannot answer.
 It only answers the question: all that is refused otherwise still is.
 
 - A resource that is no longer declared is deleted from the machine.
@@ -3602,11 +3603,21 @@ state is kept, encrypted as in the bucket, in `.tofa/unsent/`, and the bucket st
 `tofa push` sends it once the bucket answers, unless another command changed the
 state in the meantime. The other commands refuse to work before that.
 
+`-lock-timeout=DURATION` waits for the lock that another command holds, `30s` or `5m`, instead of failing at
+once. `-lock=false` takes no lock: use it only when nobody else can change the state, as one of two commands
+that do it together loses what it did. A state in a bucket is still never replaced when it is no longer the one
+that was read. The commands that change the state have both; `plan` and `console` lock nothing.
+
 **Moving a state.** Add, change or remove the `state` block, then run `tofa init
--migrate-state`: it moves the state from where the last command had it. It never
+-migrate-state`: once confirmed, it moves the state from where the last command had it. `-force-copy` does it
+without asking. It never
 replaces another state, and deletes the former one only once the new one has
 been read back. Until then, the other commands refuse to run. They only know the
 former place on a computer that already used it: run it there.
+
+`tofa init` alone refuses to go on while the state has to be moved. `tofa init -reconfigure` starts with the
+state that is in the new place, and leaves the former one where it is: nothing manages any more what only that
+one has. `-backend=false` installs the providers without looking at the state.
 
 ### Secrets
 
