@@ -3100,6 +3100,55 @@ machine, something that a next one manages or looks at.
 
 The whole file is applied: `apply` takes no `-unit` with it.
 
+### Saved plan in a CI
+
+A CI can make a plan, have it reviewed, then apply this one and no other. The state is
+[in a bucket](#state-in-a-bucket), and each job checks the repository out and starts from the same
+directory of it.
+
+```bash
+# Before each job: the key of the state, from a secret of the CI, in a file out of the repository.
+secrets=$(mktemp -d)
+(umask 077 && printf '%s\n' "$STATE_KEY" >"$secrets/key.txt")
+unset STATE_KEY
+export TOFA_KEY_FILE=$secrets/key.txt
+
+# The job that plans. Keep web.plan, and show the two others to who reviews.
+tofa -chdir=live/web init
+tofa -chdir=live/web plan -out=web.plan
+tofa -chdir=live/web show web.plan >web.txt
+tofa -chdir=live/web show -json web.plan >web.json
+
+# The job that applies, once somebody has agreed.
+made=$(tofa -chdir=live/web show -json web.plan | jq -r .made_at)
+[ $(($(date +%s) - $(date -d "$made" +%s))) -lt 86400 ] || { echo "this plan is too old"; exit 1; }
+tofa -chdir=live/web init -plan=web.plan
+TOFA_ACTOR="deploy $JOB_URL" tofa -chdir=live/web apply web.plan
+```
+
+- **What is reviewed is what is done.** The changes come from the file of the plan, and not from
+  the repository, which may have changed since. `apply` makes the plan again and refuses it, with
+  the exit code 1 and nothing changed, when the state, a machine or an object is no longer the same.
+  Nothing else is needed against two merges at the same time: the second plan is refused, and is
+  to be made again. A plan is applied once.
+- **A plan has no end of its own**: it is right as long as nothing changed. `made_at` tells its
+  age, for a CI that wants a limit as above.
+- **Secret**: the key of the state, the credentials of the bucket and of the providers, and the SSH
+  key or [certificate](#certificates-and-jump-hosts). Give them to these jobs only. Without the
+  key, `web.plan` is encrypted and shows nothing. With [`encrypted = false`](#state-in-clear), it
+  holds the secrets in clear: do not keep it as an artifact.
+- **Not secret, but not public either**: `web.txt` and `web.json`. The sensitive values are hidden,
+  but the addresses, the paths and the contents of the files are there.
+- **To plan is to run the repository**, its providers and what it reads, with all these secrets: do
+  not plan the change of somebody whom you would not let apply it.
+- Without a file where `TOFA_KEY_FILE` tells, a state that exists cannot be read, and a first
+  `plan -out` or `apply` creates a new key there, which would be lost with the job. Create the
+  key once with `age-keygen -pq`, or take the one that the first `apply` made on your computer.
+- With `-detailed-exitcode`, `plan` tells whether there is [something to
+  review](#changes-in-the-exit-code).
+- Each `apply` is in the [history](#history-of-the-changes), with the name that `TOFA_ACTOR` gives,
+  and the commit and the date of the plan.
+
 ### State
 
 By default, the state is kept in `.tofa/`, next to the configuration, and is locked
