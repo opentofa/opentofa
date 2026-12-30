@@ -12,7 +12,7 @@ GORELEASER = $(GO) tool -modfile=tools/goreleaser/go.mod goreleaser
 # Where the command embeds the agents from.
 AGENTS := internal/transport/agents
 
-.PHONY: help prepare agents build man generate test format format-check lint snapshot lab-up lab-down lab-status lab-plan lab-apply lab-remove lab-destroy
+.PHONY: help prepare agents build man completions generate test format format-check lint snapshot lab-up lab-down lab-status lab-plan lab-apply lab-remove lab-destroy
 .DEFAULT_GOAL := help
 
 help: ## Show the targets.
@@ -34,6 +34,12 @@ build: agents ## Build the command into bin/tofa.
 
 man: ## Write the manual pages into man/.
 	$(GO) run ./internal/cli/man man
+
+completions: ## Write the completion scripts of the shells into completions/.
+	@mkdir -p completions
+	$(GO) run ./cmd/tofa completion bash >completions/tofa.bash
+	$(GO) run ./cmd/tofa completion zsh >completions/_tofa
+	$(GO) run ./cmd/tofa completion fish >completions/tofa.fish
 
 generate: ## Generate the code of the protocol of the providers.
 	$(BUF) generate
