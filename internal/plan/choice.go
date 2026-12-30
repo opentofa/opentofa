@@ -415,17 +415,17 @@ func (e *Engine) refuseLeft(configuration *config.Config, recorded *state.State,
 			}
 		}
 	}
-	refuse := func(one *config.Resource, needed, reason string) {
+	refuse := func(address string, one *config.Resource, needed, reason string) {
 		advice := ""
 		if host := left[needed]; host != "" {
 			advice = ". Choose host." + host + " too, with -host"
 		}
-		diags = append(diags, failure("Left out and needed", fmt.Errorf("%s needs %s, which is left out by %s and %s%s", one.Address(), needed, e.choice, reason, advice), one.Range.Ptr()))
+		diags = append(diags, failure("Left out and needed", fmt.Errorf("%s needs %s, which is left out by %s and %s%s", address, needed, e.choice, reason, advice), one.Range.Ptr()))
 	}
 	for _, address := range configuration.Order {
 		one := configuration.Resources[address]
 		if needed, reason := needs(one); needed != "" && !isLeft(address) && !e.aside.has(address) {
-			refuse(one, needed, reason)
+			refuse(address, one, needed, reason)
 		}
 	}
 	for _, t := range actions {
@@ -436,7 +436,7 @@ func (e *Engine) refuseLeft(configuration *config.Config, recorded *state.State,
 		values := *t.declared
 		values.Dependencies = slices.DeleteFunc(slices.Clone(values.Dependencies), func(one string) bool { return slices.Contains(t.action.Triggers, one) })
 		if needed, reason := needs(&values); needed != "" {
-			refuse(t.declared, needed, reason)
+			refuse(t.address(), t.declared, needed, reason)
 		}
 	}
 	e.aside.mutex.Lock()
