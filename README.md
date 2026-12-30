@@ -30,6 +30,7 @@ tofa apply -auto-approve             # make them without asking
 tofa plan -out=FILE                  # save the plan
 tofa plan -json                      # show the changes to another program
 tofa plan -destroy                   # show what destroy removes
+tofa plan -detailed-exitcode         # exit with 2 when there are changes to make
 tofa show FILE                       # show a saved plan
 tofa show                            # show the state, for a person
 tofa apply FILE                      # make its changes, without asking
@@ -190,7 +191,8 @@ other paths of the command line start from it. Only `validate` and `fmt` take pa
 [manual page](#manual-pages) a little more.
 
 Every command exits with 0 when it succeeds, 1 when it fails and 2 when the
-command line is wrong.
+command line is wrong. [`plan -detailed-exitcode`](#changes-in-the-exit-code) gives
+another meaning to 2.
 
 ### Format of the files
 
@@ -2237,6 +2239,35 @@ It only answers the question: all that is refused otherwise still is.
   option, are handled at the same time.
 - `apply` refuses to touch a resource that changed since the plan was shown,
   and checks each one after its change.
+
+### Changes in the exit code
+
+With `-detailed-exitcode`, the exit code of `plan` tells a CI whether there is something
+to do, as the one of `tofu plan` does:
+
+| Code | Meaning |
+| --- | --- |
+| 0 | nothing to change |
+| 1 | an error, **also when the command line is wrong** |
+| 2 | there are changes to make |
+
+```bash
+tofa plan -detailed-exitcode -out=web.plan && code=0 || code=$?
+case $code in
+  0) echo "nothing to do" ;;
+  2) tofa show web.plan ;;
+  *) exit 1 ;;
+esac
+```
+
+- Without this option, 2 still means that the command line is wrong. With it, wherever it is
+  on the command line, such a mistake exits with 1: 2 is never an error.
+- All that `apply` would do counts: a change of an output alone, an object to adopt, and a
+  state that is only [written in another form](#state-in-clear). With `-refresh-only`, it is
+  what would be recorded, and with `-destroy`, what would be removed.
+- For a [stack](#stacks), it is 2 when a unit has changes, or cannot be planned before
+  another one is applied, and 1 when a unit fails, whatever the others have.
+- What is shown is the same, with `-json` and `-out` too.
 
 ### Recording what is there
 
