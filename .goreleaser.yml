@@ -1,18 +1,19 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Chris <goabonga@pm.me>
 
-# Builds one archive per platform holding the tofa command, and their
-# SHA-256 sums. The release workflow signs the sums and uploads everything;
-# nothing is published from here.
+# Builds one archive per platform holding the tofa command and its manual
+# pages, and their SHA-256 sums. The release workflow signs the sums and
+# uploads everything; nothing is published from here.
 
 version: 2
 
 project_name: opentofa
 
-# The command embeds the agents.
+# The command embeds the agents, and the archives have the manual pages.
 before:
   hooks:
     - make agents
+    - make man
 
 builds:
   - main: ./cmd/tofa
@@ -38,6 +39,7 @@ archives:
     files:
       - LICENSE
       - README.md
+      - man/*.1
 
 checksum:
   name_template: "{{ .ProjectName }}_{{ .Version }}_SHA256SUMS"
