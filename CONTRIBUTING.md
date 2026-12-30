@@ -111,6 +111,11 @@ repository secrets. The branch ruleset of `.github/rulesets/main.json`
 `dependencies`, `github-actions`, `go`) are created with
 `scripts/apply-labels.sh`.
 
+GitHub blocks the `pull_request_target` event in public repositories unless a
+policy allows it. The `resign` and `dependabot-rewrite` workflows need it to
+reach the signing key: the policy of `.github/policies/pull-request-target.json`
+allows it for them only, and is applied with `scripts/apply-policies.sh`.
+
 ## Reporting bugs and asking for features
 
 Please open a GitHub issue. For security-sensitive reports, follow
