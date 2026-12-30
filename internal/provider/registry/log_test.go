@@ -39,7 +39,7 @@ func TestLogOfADownload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := NewClient(server.Client().Transport).get(t.Context(), from, io.Discard, 100, time.Minute); err != nil {
+	if _, err := NewClient(server.Client().Transport, nil).get(t.Context(), from, io.Discard, 100, time.Minute); err != nil {
 		t.Fatal(err)
 	}
 	stop()

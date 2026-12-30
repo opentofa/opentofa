@@ -47,6 +47,8 @@ type Installer struct {
 	Unsigned []Address
 	// Transport reaches the registries, the usual one when it is nil.
 	Transport http.RoundTripper
+	// Tokens are those of the registries that need one.
+	Tokens Tokens
 	// Say tells what is done, on one line.
 	Say func(text string)
 
@@ -56,7 +58,7 @@ type Installer struct {
 // Install puts the providers in the cache, each one checked. It returns their
 // versions, given those that were locked before.
 func (i *Installer) Install(ctx context.Context, requirements []Requirement, before Locks) (Locks, error) {
-	i.client = NewClient(i.Transport)
+	i.client = NewClient(i.Transport, i.Tokens)
 	needed := map[Address][]Requirement{}
 	for _, one := range requirements {
 		needed[one.Address] = append(needed[one.Address], one)

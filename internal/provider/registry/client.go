@@ -73,6 +73,8 @@ type Release struct {
 
 	// base is where the document was: the addresses may start from it.
 	base *url.URL
+	// host is the one of the registry that has it.
+	host string
 }
 
 // Keys returns the keys of the publisher, in their text form.
@@ -94,14 +96,14 @@ type Client struct {
 }
 
 // NewClient returns a client that uses a transport, or the usual one when it is
-// nil.
-func NewClient(transport http.RoundTripper) *Client {
+// nil. The tokens are for the registries that need one.
+func NewClient(transport http.RoundTripper, tokens Tokens) *Client {
 	if transport == nil {
 		usual := http.DefaultTransport.(*http.Transport).Clone()
 		usual.ResponseHeaderTimeout = idleTimeout
 		transport = usual
 	}
-	return &Client{http: &http.Client{Transport: onlyHTTPS{transport}}, idle: idleTimeout, services: map[string]*url.URL{}}
+	return &Client{http: &http.Client{Transport: onlyHTTPS{authorized{transport, tokens}}}, idle: idleTimeout, services: map[string]*url.URL{}}
 }
 
 // onlyHTTPS refuses any other protocol. The redirections go through it too.
@@ -116,6 +118,7 @@ func (o onlyHTTPS) RoundTrip(request *http.Request) (*http.Response, error) {
 
 // Versions returns the versions of a provider.
 func (c *Client) Versions(ctx context.Context, address Address) ([]Version, error) {
+	ctx = onBehalfOf(ctx, address.Host)
 	service, err := c.service(ctx, address.Host)
 	if err != nil {
 		return nil, err
@@ -132,11 +135,12 @@ func (c *Client) Versions(ctx context.Context, address Address) ([]Version, erro
 
 // Release returns where the files of a version are.
 func (c *Client) Release(ctx context.Context, address Address, version string, platform Platform) (*Release, error) {
+	ctx = onBehalfOf(ctx, address.Host)
 	service, err := c.service(ctx, address.Host)
 	if err != nil {
 		return nil, err
 	}
-	release := &Release{}
+	release := &Release{host: address.Host}
 	release.base, err = c.document(ctx, service.JoinPath(address.Namespace, address.Type, version, "download", platform.OS, platform.Arch), release)
 	if errors.Is(err, errNotFound) {
 		return nil, fmt.Errorf("the registry %s does not have the version %s for %s", address.Host, version, platform)
@@ -189,7 +193,7 @@ func (c *Client) File(ctx context.Context, release *Release, reference string) (
 		return nil, err
 	}
 	var text bytes.Buffer
-	_, err = c.get(ctx, from, &text, maxDocument, documentTimeout)
+	_, err = c.get(onBehalfOf(ctx, release.host), from, &text, maxDocument, documentTimeout)
 	return text.Bytes(), err
 }
 
@@ -199,7 +203,7 @@ func (c *Client) Archive(ctx context.Context, release *Release, to io.Writer) er
 	if err != nil {
 		return err
 	}
-	_, err = c.get(ctx, from, to, maxArchive, archiveTimeout)
+	_, err = c.get(onBehalfOf(ctx, release.host), from, to, maxArchive, archiveTimeout)
 	return err
 }
 
@@ -240,6 +244,8 @@ func (c *Client) get(ctx context.Context, from *url.URL, to io.Writer, most int6
 	switch {
 	case response.StatusCode == http.StatusNotFound:
 		return nil, errNotFound
+	case response.StatusCode == http.StatusUnauthorized && response.Request.URL.Host == ctx.Value(registryKey{}):
+		return nil, fmt.Errorf("the registry wants a token, or another one than what it got: run tofa login %s", response.Request.URL.Host)
 	case response.StatusCode != http.StatusOK:
 		return nil, fmt.Errorf("the server answered %d %s", response.StatusCode, http.StatusText(response.StatusCode))
 	}

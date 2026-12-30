@@ -44,7 +44,7 @@ func TestClientRefuses(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			server := httptest.NewTLSServer(answers[tt.name])
 			defer server.Close()
-			client := NewClient(server.Client().Transport)
+			client := NewClient(server.Client().Transport, nil)
 			client.idle = 200 * time.Millisecond
 			_, err := client.Versions(t.Context(), Address{Host: server.Listener.Addr().String(), Namespace: "org", Type: "test"})
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
@@ -58,7 +58,7 @@ func TestClientRefuses(t *testing.T) {
 func TestClientChecksCertificates(t *testing.T) {
 	server := httptest.NewTLSServer(http.NotFoundHandler())
 	defer server.Close()
-	_, err := NewClient(nil).Versions(t.Context(), Address{Host: server.Listener.Addr().String(), Namespace: "org", Type: "test"})
+	_, err := NewClient(nil, nil).Versions(t.Context(), Address{Host: server.Listener.Addr().String(), Namespace: "org", Type: "test"})
 	if err == nil || !strings.Contains(err.Error(), "certificate") {
 		t.Errorf("got %v, want an error about the certificate", err)
 	}
@@ -67,7 +67,7 @@ func TestClientChecksCertificates(t *testing.T) {
 func TestLimitOfAnAnswer(t *testing.T) {
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(make([]byte, 2<<20)) }))
 	defer server.Close()
-	client := NewClient(server.Client().Transport)
+	client := NewClient(server.Client().Transport, nil)
 	request, err := http.NewRequest(http.MethodGet, server.URL, nil)
 	if err != nil {
 		t.Fatal(err)
