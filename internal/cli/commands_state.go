@@ -17,7 +17,8 @@ func stateCommands() []*command {
 				{"tofa state list module.web", "List what a module has."},
 				{"tofa state list host.web1", "List what is on a host."},
 			},
-			run: withoutInput(listState),
+			related: []string{"state show"},
+			run:     withoutInput(listState),
 		},
 		{
 			name: "state rm", arguments: "[options] ADDRESS",
@@ -34,6 +35,15 @@ func stateCommands() []*command {
 			},
 			related: []string{"destroy", "import"},
 			run:     withoutInput(removeState),
+		},
+		{
+			name: "state show", arguments: "[options] ADDRESS",
+			summary: "show the attributes of a resource, as they were last applied",
+			description: []string{
+				"The sensitive values are hidden.",
+			},
+			options: []option{{"json", "", "write them as JSON, as they are in tofa show -json"}, unitOption},
+			run:     withoutInput(showManaged),
 		},
 	}
 }

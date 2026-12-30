@@ -8,7 +8,9 @@ import (
 	"io"
 	"maps"
 	"slices"
+	"strings"
 
+	"github.com/opentofa/opentofa/internal/plan"
 	"github.com/opentofa/opentofa/internal/state"
 )
 
@@ -81,6 +83,45 @@ func listState(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	return ExitOK
+}
+
+// showManaged shows what the state has at one address.
+func showManaged(args []string, stdout, stderr io.Writer) int {
+	flags := newFlags("state show")
+	asJSON := flags.Bool("json", false)
+	address, from, code, ok := parseNamed(flags, args, "state show needs the address of what to show: tofa state list has them", stderr)
+	if !ok {
+		return code
+	}
+	recorded, err := readFor(from)
+	if err != nil {
+		return failure(stderr, err)
+	}
+	if !slices.Contains(recorded.Addresses(), address) {
+		return failure(stderr, notManaged(recorded, address))
+	}
+	if !*asJSON {
+		text, err := plan.ShowManaged(recorded, address)
+		if err != nil {
+			return failure(stderr, err)
+		}
+		return printTo(stdout, text)
+	}
+	if err := hide(recorded); err != nil {
+		return failure(stderr, err)
+	}
+	if one := recorded.Resources[address]; one != nil {
+		return printJSON(stdout, stderr, one)
+	}
+	return printJSON(stdout, stderr, recorded.Objects[address])
+}
+
+// notManaged tells that a state does not have an address, and which ones it could be.
+func notManaged(recorded *state.State, address string) error {
+	if list := recorded.Named(address); len(list) > 0 {
+		return fmt.Errorf("%s names several things, choose one: %s", address, strings.Join(list, ", "))
+	}
+	return fmt.Errorf("nothing in the state is %s", address)
 }
 
 // removeState removes resources from the state without reaching any machine.
