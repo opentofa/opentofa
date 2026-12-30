@@ -2211,6 +2211,8 @@ from the state.
 
 `plan` compares the configuration, the state and the machine, and changes
 nothing. `apply` shows the same plan and asks before making the changes.
+With `-auto-approve`, `apply`, `destroy`, `run` and `state replace-provider` do not ask.
+It only answers the question: all that is refused otherwise still is.
 
 - A resource that is no longer declared is deleted from the machine.
   `destroy` does it for all of them.
