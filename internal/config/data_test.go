@@ -8,7 +8,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/hashicorp/hcl/v2"
+	"github.com/zclconf/go-cty/cty"
+
 	"github.com/opentofa/opentofa/internal/config"
+	"github.com/opentofa/opentofa/internal/plan"
 )
 
 func TestDataSource(t *testing.T) {
@@ -59,6 +63,96 @@ output "name" { value = data.test_thing.inside.name }
 	if c.Outputs["id"].Value.IsKnown() {
 		t.Error("nothing is read when the configuration is only checked")
 	}
+}
+
+func TestDataSourceAfterMachines(t *testing.T) {
+	c := &recorder{sources: map[string][]string{}}
+	file := func(name, more string) string {
+		return "resource \"file\" \"" + name + "\" {\n  host = host.me\n  path = \"/" + name + "\"\n  content = \"\"\n" + more + "}\n"
+	}
+	diags := loadWith(t, c, map[string]string{
+		"main.hcl": `
+providers { test = { source = "./terraform-provider-test" } }
+provider "test" { dir = file.dir.path }
+` + "host \"me\" { connection = \"local\" }\nhost \"other\" { address = file.a.path }\n" + file("dir", "") + file("a", "") + file("b", "  depends_on = [file.a]\n") + `
+locals {
+  first  = file.a.path
+  second = local.first
+  read   = data.test_thing.explicit.name
+}
+resource "test_thing" "a" {
+  name       = "a"
+  depends_on = [file.a]
+}
+action "command" "run" {
+  host         = host.me
+  command      = "true"
+  triggered_by = [file.a]
+}
+data "test_thing" "explicit" {
+  name       = "x"
+  depends_on = [file.b, test_thing.a]
+}
+data "test_thing" "reference" { name = file.b.path }
+data "test_thing" "local" { name = local.second }
+data "test_thing" "host" { name = host.other.address }
+data "test_thing" "action" {
+  name       = "x"
+  depends_on = [action.command.run]
+}
+data "test_thing" "object" { name = test_thing.a.name }
+data "test_thing" "data" { name = local.read }
+module "m" {
+  source = "./module"
+  host   = host.me
+  name   = local.first
+}
+data "test_thing" "module" { name = module.m.name }
+module "after" {
+  source     = "./module"
+  host       = host.me
+  name       = "x"
+  depends_on = [file.b]
+}
+`,
+		"module/m.hcl": `
+providers { test = { source = "../terraform-provider-test" } }
+variable "host" { type = host }
+variable "name" {}
+resource "file" "in" {
+  host    = var.host
+  path    = "/in"
+  content = ""
+}
+data "test_thing" "a" { name = var.name }
+output "name" { value = var.name }
+`,
+	})
+	if diags.HasErrors() {
+		t.Fatal(diags)
+	}
+	// The provider uses file.dir: its data sources do not wait for it.
+	want := map[string][]string{
+		"data.test_thing.explicit": {"file.b"}, "data.test_thing.reference": {"file.b"}, "data.test_thing.local": {"file.a"}, "data.test_thing.host": {"file.a"},
+		"data.test_thing.action": {"action.command.run", "file.a"}, "data.test_thing.object": nil, "data.test_thing.data": nil,
+		"module.m.data.test_thing.a": {"file.a"}, "data.test_thing.module": {"file.a", "module.m.file.in"}, "module.after.data.test_thing.a": {"file.b"},
+	}
+	for address, one := range want {
+		if got := c.sources[address]; !slices.Equal(got, one) {
+			t.Errorf("%s: got %q, want %q", address, got, one)
+		}
+	}
+}
+
+// recorder keeps what the data sources wait for.
+type recorder struct {
+	*plan.Engine
+	sources map[string][]string
+}
+
+func (r *recorder) Data(source *config.Resource) (cty.Value, hcl.Diagnostics) {
+	r.sources[source.Address()] = source.OnMachines
+	return r.Engine.Data(source)
 }
 
 func TestDataSourceErrors(t *testing.T) {

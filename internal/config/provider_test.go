@@ -35,6 +35,25 @@ provider "test" {
 // loads the directory.
 func load(t *testing.T, files map[string]string) (*config.Config, hcl.Diagnostics) {
 	t.Helper()
+	dir := write(t, files)
+	engine := plan.NewEngine(t.Context(), registry.NewInstalled(dir))
+	t.Cleanup(engine.Close)
+	return config.Load(dir, nil, engine)
+}
+
+// loadWith does it with an engine that watches what it is asked.
+func loadWith(t *testing.T, with *recorder, files map[string]string) hcl.Diagnostics {
+	t.Helper()
+	dir := write(t, files)
+	with.Engine = plan.NewEngine(t.Context(), registry.NewInstalled(dir))
+	t.Cleanup(with.Close)
+	_, diags := config.Load(dir, nil, with)
+	return diags
+}
+
+// write puts files, and the provider of the tests, in a new directory.
+func write(t *testing.T, files map[string]string) string {
+	t.Helper()
 	dir := t.TempDir()
 	providertest.Link(t, dir)
 	for path, text := range files {
@@ -46,9 +65,7 @@ func load(t *testing.T, files map[string]string) (*config.Config, hcl.Diagnostic
 			t.Fatal(err)
 		}
 	}
-	engine := plan.NewEngine(t.Context(), registry.NewInstalled(dir))
-	t.Cleanup(engine.Close)
-	return config.Load(dir, nil, engine)
+	return dir
 }
 
 func TestResourceOfAProvider(t *testing.T) {
