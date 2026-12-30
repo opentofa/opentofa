@@ -49,7 +49,7 @@ func TestInterruptionOfInit(t *testing.T) {
 	}
 	var output strings.Builder
 	command := exec.Command(build(t), "-chdir="+dir, "init")
-	command.Env = append(os.Environ(), "SSL_CERT_FILE="+certificate, registry.CacheVariable+"="+cache)
+	command.Env = append(os.Environ(), "SSL_CERT_FILE="+certificate, registry.CacheVariable+"="+cache, "TOFA_CREDENTIALS_FILE="+filepath.Join(cache, "credentials.json"))
 	command.Stdout, command.Stderr = &output, &output
 	if err := command.Start(); err != nil {
 		t.Fatal(err)
@@ -101,7 +101,7 @@ func TestInterruptionOfAModule(t *testing.T) {
 	}
 	var output strings.Builder
 	command := exec.Command(build(t), "-chdir="+dir, "init")
-	command.Env = append(os.Environ(), registry.CacheVariable+"="+cache)
+	command.Env = append(os.Environ(), registry.CacheVariable+"="+cache, "TOFA_CREDENTIALS_FILE="+filepath.Join(cache, "credentials.json"))
 	command.Stdout, command.Stderr = &output, &output
 	if err := command.Start(); err != nil {
 		t.Fatal(err)

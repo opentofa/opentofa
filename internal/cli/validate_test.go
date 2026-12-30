@@ -30,6 +30,9 @@ func TestMain(m *testing.M) {
 	if err := os.Setenv("TOFA_KEY_FILE", filepath.Join(dir, "key.txt")); err != nil {
 		panic(err)
 	}
+	if err := os.Setenv("TOFA_CREDENTIALS_FILE", filepath.Join(dir, "credentials.json")); err != nil {
+		panic(err)
+	}
 	code := m.Run()
 	_ = os.RemoveAll(dir)
 	os.Exit(code)
