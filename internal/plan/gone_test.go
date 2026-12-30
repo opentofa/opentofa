@@ -6,9 +6,12 @@ package plan
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/opentofa/opentofa/internal/provider/providertest"
 )
 
 // inventory declares a host for each name, with a file on each one. The key of a host is
@@ -174,4 +177,34 @@ func TestMaxRemovedOfOtherPlans(t *testing.T) {
 	f.refuses("max_removed allows 0", inventory(none, "a")...)
 	f.choice = only(`m["a"]`)
 	f.expect(nil, nil, inventory(none, "a")...)
+}
+
+// The machines come from what a provider reads: the size of its object is their number.
+func TestHostsOfADataSource(t *testing.T) {
+	o := newObjects(t)
+	for i := range 4 {
+		o.remotes[fmt.Sprintf("m%d", i)] = t.TempDir()
+	}
+	answer := func(size int) {
+		o.check(os.WriteFile(providertest.Path(o.dir, "fleet"), fmt.Appendf(nil, `{"name":"fleet","size":%d,"id":"id","secret":"","rule":[]}`, size), 0o600))
+	}
+	blocks := []string{data(`name = "fleet"`),
+		"host \"m\" {\n  for_each = toset([for i in range(data.test_thing.a.size) : \"m${i}\"])\n  address = each.key\n  lifecycle { max_removed = \"25%\" }\n}",
+		"resource \"file\" \"motd\" {\n  for_each = host.m\n  host = host.m[each.key]\n  path = \"/motd\"\n  content = \"hello\"\n}"}
+	answer(4)
+	o.apply(o.expect([]string{`file.motd["m0"]: create`, `file.motd["m1"]: create`, `file.motd["m2"]: create`, `file.motd["m3"]: create`}, blocks...))
+	answer(3)
+	o.expect([]string{`file.motd["m3"]: delete`}, blocks...)
+	refused := func(want string) {
+		t.Helper()
+		if _, diags := o.planned(New, false, blocks...); !diags.HasErrors() || !strings.Contains(diags.Error(), want) {
+			t.Errorf("got %v, want %q", diags, want)
+		}
+	}
+	for size, want := range []string{"ALL 4 hosts of host.m", "3 of the 4 hosts of host.m", "2 of the 4 hosts of host.m"} {
+		answer(size)
+		refused(want)
+	}
+	o.check(os.Remove(providertest.Path(o.dir, "fleet")))
+	refused("No object has this name.")
 }
