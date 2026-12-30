@@ -1,0 +1,42 @@
+# The command line of tofu 1.13.13, from what "tofu COMMAND -help" shows of each command.
+# COMMAND | least and most arguments, * for any number | options, with = when they take a value
+apply | 0 1 | -auto-approve -compact-warnings -concise -consolidate-errors -consolidate-warnings -deprecation= -destroy -exclude-file= -exclude= -input -json -json-into= -lint= -lock -lock-timeout= -no-color -parallelism= -refresh -refresh-only -replace= -show-sensitive -suppress-forget-errors -target-file= -target= -var-file= -var=
+console | 0 0 | -compact-warnings -concise -consolidate-errors -consolidate-warnings -deprecation= -input -json -json-into= -lock -lock-timeout= -no-color -show-sensitive -var-file= -var=
+destroy | 0 1 | -auto-approve -compact-warnings -concise -consolidate-errors -consolidate-warnings -deprecation= -destroy -exclude-file= -exclude= -input -json -json-into= -lock -lock-timeout= -no-color -parallelism= -refresh -refresh-only -replace= -show-sensitive -suppress-forget-errors -target-file= -target= -var-file= -var=
+fmt | 0 * | -check -compact-warnings -concise -consolidate-errors -consolidate-warnings -deprecation= -diff -list -no-color -recursive -write
+force-unlock | 1 1 | -compact-warnings -concise -consolidate-errors -consolidate-warnings -deprecation= -force -json -json-into= -no-color -var-file= -var=
+get | 0 0 | -compact-warnings -concise -consolidate-errors -consolidate-warnings -deprecation= -json -json-into= -no-color -test-directory= -update -var-file= -var=
+graph | 0 0 | -compact-warnings -concise -consolidate-errors -consolidate-warnings -deprecation= -draw-cycles -module-depth= -no-color -plan= -type= -var-file= -var=
+import | 2 2 | -compact-warnings -concise -config= -consolidate-errors -consolidate-warnings -deprecation= -ignore-remote-version -input -json -json-into= -lock -lock-timeout= -no-color -parallelism= -show-sensitive -var-file= -var=
+init | 0 0 | -backend -backend-config= -compact-warnings -concise -consolidate-errors -consolidate-warnings -deprecation= -force-copy -from-module= -get -ignore-remote-version -input -json -json-into= -lock -lock-timeout= -lockfile= -migrate-state -no-color -plugin-dir= -reconfigure -show-sensitive -test-directory= -upgrade -var-file= -var=
+login | 1 1 | -compact-warnings -concise -consolidate-errors -consolidate-warnings -deprecation= -input -json -json-into= -no-color -show-sensitive -var-file= -var=
+logout | 1 1 | -compact-warnings -concise -consolidate-errors -consolidate-warnings -deprecation= -json -json-into= -no-color
+metadata functions | 0 0 | -compact-warnings -concise -consolidate-errors -consolidate-warnings -deprecation= -json -no-color
+metadata | 0 0 | 
+output | 0 1 | -compact-warnings -concise -consolidate-errors -consolidate-warnings -deprecation= -json -json-into= -no-color -raw -show-sensitive -var-file= -var=
+plan | 0 0 | -compact-warnings -concise -consolidate-errors -consolidate-warnings -deprecation= -destroy -detailed-exitcode -exclude-file= -exclude= -generate-config-out= -input -json -json-into= -lint= -lock -lock-timeout= -no-color -out= -parallelism= -refresh -refresh-only -replace= -show-sensitive -target-file= -target= -var-file= -var=
+providers lock | 0 * | -compact-warnings -concise -consolidate-errors -consolidate-warnings -deprecation= -fs-mirror= -json -json-into= -net-mirror= -no-color -oci-mirror= -platform= -var-file= -var=
+providers mirror | 1 1 | -compact-warnings -concise -consolidate-errors -consolidate-warnings -deprecation= -json -json-into= -no-color -platform= -var-file= -var=
+providers schema | 0 0 | -compact-warnings -concise -consolidate-errors -consolidate-warnings -deprecation= -json -no-color -var-file= -var=
+providers | 0 0 | -compact-warnings -concise -consolidate-errors -consolidate-warnings -deprecation= -no-color -test-directory= -var-file= -var=
+refresh | 0 0 | -compact-warnings -concise -consolidate-errors -consolidate-warnings -deprecation= -destroy -exclude-file= -exclude= -input -json -json-into= -lint= -lock -lock-timeout= -no-color -parallelism= -refresh -refresh-only -replace= -show-sensitive -target-file= -target= -var-file= -var=
+show | 0 * | -compact-warnings -concise -config -consolidate-errors -consolidate-warnings -deprecation= -json -json-into= -module= -no-color -plan= -show-sensitive -state -var-file= -var=
+state list | 0 * | -compact-warnings -concise -consolidate-errors -consolidate-warnings -deprecation= -id= -json -json-into= -no-color -var-file= -var=
+state mv | 2 2 | -compact-warnings -concise -consolidate-errors -consolidate-warnings -deprecation= -dry-run -ignore-remote-version -json -json-into= -lock -lock-timeout= -no-color -var-file= -var=
+state pull | 0 0 | -compact-warnings -concise -consolidate-errors -consolidate-warnings -deprecation= -no-color -var-file= -var=
+state push | 1 1 | -compact-warnings -concise -consolidate-errors -consolidate-warnings -deprecation= -force -ignore-remote-version -json -json-into= -lock -lock-timeout= -no-color -var-file= -var=
+state replace-provider | 2 2 | -auto-approve -compact-warnings -concise -consolidate-errors -consolidate-warnings -deprecation= -ignore-remote-version -json -json-into= -lock -lock-timeout= -no-color -var-file= -var=
+state rm | 0 * | -compact-warnings -concise -consolidate-errors -consolidate-warnings -deprecation= -dry-run -ignore-remote-version -json -json-into= -lock -lock-timeout= -no-color -var-file= -var=
+state show | 1 1 | -compact-warnings -concise -consolidate-errors -consolidate-warnings -deprecation= -json -json-into= -no-color -show-sensitive -var-file= -var=
+state | 0 0 | 
+taint | 1 1 | -allow-missing -compact-warnings -concise -consolidate-errors -consolidate-warnings -deprecation= -ignore-remote-version -json -json-into= -lock -lock-timeout= -no-color -var-file= -var=
+test | 0 0 | -compact-warnings -concise -consolidate-errors -consolidate-warnings -deprecation= -filter= -json -json-into= -no-color -test-directory= -var-file= -var= -verbose
+untaint | 1 1 | -allow-missing -compact-warnings -concise -consolidate-errors -consolidate-warnings -deprecation= -ignore-remote-version -json -json-into= -lock -lock-timeout= -no-color -var-file= -var=
+validate | 0 1 | -compact-warnings -concise -consolidate-errors -consolidate-warnings -deprecation= -json -json-into= -lint= -no-color -no-tests -test-directory= -var-file= -var=
+version | 0 0 | -compact-warnings -concise -consolidate-errors -consolidate-warnings -deprecation= -json -no-color
+workspace delete | 1 1 | -compact-warnings -concise -consolidate-errors -consolidate-warnings -deprecation= -force -json -json-into= -lock -lock-timeout= -no-color -var-file= -var=
+workspace list | 0 0 | -compact-warnings -concise -consolidate-errors -consolidate-warnings -deprecation= -json -json-into= -no-color -var-file= -var=
+workspace new | 1 1 | -compact-warnings -concise -consolidate-errors -consolidate-warnings -deprecation= -json -json-into= -lock -lock-timeout= -no-color -var-file= -var=
+workspace select | 1 1 | -compact-warnings -concise -consolidate-errors -consolidate-warnings -deprecation= -json -json-into= -no-color -or-create -var-file= -var=
+workspace show | 0 0 | -compact-warnings -concise -consolidate-errors -consolidate-warnings -deprecation= -no-color -var-file= -var=
+workspace | 0 0 | -compact-warnings -concise -consolidate-errors -consolidate-warnings -deprecation= -no-color
