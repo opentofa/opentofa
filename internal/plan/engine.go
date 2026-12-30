@@ -71,6 +71,8 @@ type Engine struct {
 	// applying tells that changes are being made: an interruption then lets
 	// those under way end.
 	applying, interrupted atomic.Bool
+	// hold gets the signals instead of the engine, nil when there is none.
+	hold *Hold
 }
 
 // Installed finds the programs of the published providers.
@@ -91,6 +93,11 @@ func NewEngine(ctx context.Context, installed Installed) *Engine {
 	e := &Engine{context: ctx, cancel: cancel, installed: installed, running: map[string]*provider.Provider{}, signals: make(chan os.Signal, 1), pipes: make(chan os.Signal, 1), handled: make(chan struct{}),
 		configured: map[string]cty.Value{}, sources: map[string]*config.Source{}, objects: map[string]*object{}, made: map[string]provider.Object{}, data: map[string]*dataSource{}, onMachines: map[string]bool{}}
 	signal.Notify(e.pipes, syscall.SIGPIPE)
+	if e.hold = holding.Load(); e.hold != nil {
+		e.hold.add(e)
+		close(e.handled)
+		return e
+	}
 	countEngine(1)
 	notify(e.signals)
 	go func() {
@@ -120,10 +127,14 @@ func (e *Engine) Limit(operations int) { e.limit = operations }
 
 // Close stops the providers, then the tunnels that they use.
 func (e *Engine) Close() {
-	countEngine(-1)
 	signal.Stop(e.pipes)
-	signal.Stop(e.signals)
-	close(e.signals)
+	if e.hold != nil {
+		e.hold.remove(e)
+	} else {
+		countEngine(-1)
+		signal.Stop(e.signals)
+		close(e.signals)
+	}
 	<-e.handled
 	e.stop()
 	e.cancel()
