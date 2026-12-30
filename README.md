@@ -152,6 +152,9 @@ The commands work on the configuration of the working directory. `-chdir=DIR`, b
 name of the command, goes to another directory before anything else, as with `tofu`: the
 other paths of the command line start from it. Only `validate` and `fmt` take paths.
 
+`tofa COMMAND -help` tells the options of a command, and its
+[manual page](#manual-pages) a little more.
+
 Every command exits with 0 when it succeeds, 1 when it fails and 2 when the
 command line is wrong.
 
@@ -2263,6 +2266,22 @@ computer already has it. This also applies to a [provider on a
 machine](#providers-on-a-machine): `tofa` gives it this variable, and its logs come back
 through the SSH connection. They are written by the machine, which can put
 anything in them.
+
+## Manual pages
+
+`tofa` has a manual page, `tofa(1)`, with the variables of the environment and the
+files, and each command has its own, such as `tofa-plan(1)`. They are in the
+directory `man` of the [release archives](#release-archives), or `make man` writes
+them there:
+
+```bash
+man -l man/tofa-plan.1                 # read one where it is
+install -Dm644 -t ~/.local/share/man/man1 man/*.1   # install them for this user
+man tofa-plan
+```
+
+The help and the pages have the same source, `internal/cli/commands.go`, and the tests
+fail when an option of a command is not there.
 
 ## Development
 

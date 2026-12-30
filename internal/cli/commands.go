@@ -35,7 +35,15 @@ func commands() []*command {
 				{"plan", "FILE", "install the providers of this saved plan, instead"},
 			},
 			refused: []string{"var"},
-			run:     withoutInput(initialize),
+			details: []string{
+				"A provider is only installed when its publisher signed it, unless -allow-unsigned names it. The locked versions are kept until -upgrade is given. What is locked and in the cache needs no network.",
+				"With -migrate-state, the former state is only deleted once the new one has been read back, and no other state is ever replaced. The other commands refuse to run until the state is where the configuration keeps it. It also changes the form of the state, when encrypted = false is added or removed.",
+			},
+			examples: []example{
+				{"tofa init -upgrade", "Choose the newest versions that fit the configuration."},
+				{"tofa init -platform=linux_arm64", "Also install the providers that run on a machine of another platform."},
+			},
+			run: withoutInput(initialize),
 		},
 		{
 			name: "validate", main: true, arguments: "[options] [PATH]",
@@ -46,6 +54,13 @@ func commands() []*command {
 			},
 			options: []option{varOption, {"json", "", "write the errors as JSON"}},
 			refused: []string{"unit"},
+			details: []string{
+				"The providers must be installed, but they are not configured. A configuration whose variables have no value is checked with values that are not known.",
+			},
+			examples: []example{
+				{"tofa validate live/prod", "Check all the units of a stack."},
+			},
+			related: []string{"test", "fmt"},
 			run:     withoutInput(validate),
 		},
 		{
@@ -60,7 +75,16 @@ func commands() []*command {
 				{"out", "FILE", "save the plan in a file, encrypted as the state is, to apply it later"},
 				{"json", "", "write the plan as JSON, without the sensitive values"},
 			},
-			run: withoutInput(showPlan),
+			details: []string{
+				"A resource that changed outside of tofa is shown with its drift: what was last applied and what was found. A sensitive value is never shown.",
+				"A saved plan holds the configuration and the values of the variables. It is refused by apply once the state or a machine has changed.",
+			},
+			examples: []example{
+				{"tofa plan -var domain=example.org", "Give a value to the variable domain."},
+				{"tofa plan -out=web.plan", "Save the plan, for tofa show and tofa apply."},
+			},
+			related: []string{"apply", "show"},
+			run:     withoutInput(showPlan),
 		},
 		{
 			name: "apply", main: true, arguments: "[options] [PLAN]",
@@ -70,6 +94,14 @@ func commands() []*command {
 				"The changes of a machine are made one by one, and those of several machines at the same time. A failure stops the rest of its machine and what depends on it. What was done is kept in the state.",
 			},
 			options: []option{varOption, unitOption, sshOption, parallelismOption, waveOption, approveOption},
+			details: []string{
+				"Only yes confirms. The state is locked from the plan to the last change, and saved after each one. A resource that changed since the plan was shown is not touched.",
+			},
+			examples: []example{
+				{"tofa apply -wave=2", "Change two machines, then the next two once all went well."},
+				{"tofa apply web.plan", "Make the changes of a saved plan, without asking."},
+			},
+			related: []string{"plan", "destroy"},
 			run:     apply,
 		},
 		{
@@ -80,6 +112,13 @@ func commands() []*command {
 				"The configuration is only used to reach the machines and to configure the providers.",
 			},
 			options: []option{varOption, unitOption, sshOption, parallelismOption, waveOption, approveOption},
+			details: []string{
+				"What was on a machine before tofa managed it may stay: a package that was already installed is not removed. The resources with destroy = false are only forgotten.",
+			},
+			examples: []example{
+				{"tofa destroy -unit=web", "Remove one unit of a stack."},
+			},
+			related: []string{"state rm"},
 			run:     destroy,
 		},
 		{
@@ -94,7 +133,14 @@ func commands() []*command {
 				{"out", "DIR", "write a module in this new directory, and only show how to call it"},
 				varOption, unitOption, sshOption,
 			},
-			run: withoutInput(discover),
+			details: []string{
+				"What the packages have that is not their default, such as their changed configuration files and their services, is written as resources. Read the result before you keep it: a secret may be left in it.",
+			},
+			examples: []example{
+				{"tofa discover web1 -package=nginx -out=modules/nginx", "Write a module that declares nginx as it is on web1."},
+			},
+			related: []string{"import"},
+			run:     withoutInput(discover),
 		},
 		{
 			name: "docs", arguments: "[options]",
@@ -108,7 +154,13 @@ func commands() []*command {
 				{"json", "", "write what the files declare, as JSON"},
 			},
 			refused: []string{"unit", "var"},
-			run:     withoutInput(showDocs),
+			details: []string{
+				"README.md needs two lines, between which the documentation is written: <!-- BEGIN_TOFA_DOCS --> and <!-- END_TOFA_DOCS -->. With -write, a README.md that is missing is created with them.",
+			},
+			examples: []example{
+				{"tofa -chdir=modules/nginx docs -check", "Fail in a CI when the documentation is out of date."},
+			},
+			run: withoutInput(showDocs),
 		},
 		{
 			name: "fmt", arguments: "[options] [PATH...]",
@@ -121,7 +173,14 @@ func commands() []*command {
 				{"diff", "", "change nothing and show what would change"},
 				{"recursive", "", "go through the subdirectories too"},
 			},
-			run: format,
+			details: []string{
+				"Only the spaces between the words of the language change. A file with an error is left as it is, and the others are still formatted.",
+			},
+			examples: []example{
+				{"tofa fmt -check -recursive", "Fail in a CI when a file is not in the canonical format."},
+			},
+			related: []string{"validate"},
+			run:     format,
 		},
 		{
 			name: "force-unlock", arguments: "[options] ID",
@@ -130,6 +189,10 @@ func commands() []*command {
 				"ID is the one of the lock, which the command that finds it shows. Only a state in a bucket needs it: the lock of a local one ends with its command. Check first that the command no longer runs.",
 			},
 			options: []option{unitOption},
+			details: []string{
+				"A command that has lost its lock stops before its next change, and never replaces the state of another.",
+			},
+			related: []string{"push"},
 			run:     withoutInput(forceUnlock),
 		},
 
@@ -141,7 +204,13 @@ func commands() []*command {
 				"An arrow goes from what waits to what it waits for.",
 			},
 			options: []option{{"type", "TYPE", "draw this operation: plan, or plan-destroy for the order in which destroy removes what is managed"}, varOption, unitOption},
-			run:     withoutInput(showGraph),
+			details: []string{
+				"As validate, it reaches no machine and needs no value for the variables. With -type=plan-destroy, it reads the state.",
+			},
+			examples: []example{
+				{"tofa graph | dot -Tsvg >graph.svg", "Draw the graph with Graphviz."},
+			},
+			run: withoutInput(showGraph),
 		},
 		{
 			name: "import", arguments: "[options] ADDRESS ID",
@@ -150,6 +219,13 @@ func commands() []*command {
 				"ADDRESS is the one of a declared resource, and ID what its provider names the object by. The object is not changed.",
 			},
 			options: []option{varOption, unitOption, sshOption},
+			details: []string{
+				"What is on a machine needs no import: apply adopts what is already there. The ID is in no message and in no log, as it may be a secret.",
+			},
+			examples: []example{
+				{"tofa import random_uuid.id aabbccdd-eeff-0011-2233-445566778899", "Manage a value that exists."},
+			},
+			related: []string{"state rm", "discover"},
 			run:     withoutInput(importObject),
 		},
 
@@ -165,6 +241,15 @@ func commands() []*command {
 				unitOption,
 			},
 			refused: []string{"var"},
+			details: []string{
+				"A sensitive output is hidden, unless its name or -json asks for it. With NAME, -json writes only its value.",
+			},
+			examples: []example{
+				{"tofa output url", "Show one value."},
+				{"tofa output -raw key >key.pem", "Write a value as it is, for another program."},
+				{"tofa -chdir=live/web output", "Show the outputs of another configuration."},
+			},
+			related: []string{"state"},
 			run:     withoutInput(showOutput),
 		},
 		{
@@ -175,6 +260,10 @@ func commands() []*command {
 			},
 			options: []option{unitOption},
 			refused: []string{"var"},
+			details: []string{
+				"It refuses to replace a state that another command changed in the meantime.",
+			},
+			related: []string{"force-unlock", "init"},
 			run:     withoutInput(push),
 		},
 		{
@@ -184,6 +273,13 @@ func commands() []*command {
 				"ACTION is the address of a declared action, such as action.command.backup.",
 			},
 			options: []option{varOption, unitOption, sshOption, parallelismOption, waveOption, approveOption},
+			details: []string{
+				"An action also runs when a change triggers it, during apply.",
+			},
+			examples: []example{
+				{"tofa run action.command.backup -auto-approve", "Do an action without asking."},
+			},
+			related: []string{"apply"},
 			run:     runAction,
 		},
 		{
@@ -193,6 +289,15 @@ func commands() []*command {
 				"PLAN is the file that plan -out wrote. Without it, -json shows the state. The key of the state is needed to read them.",
 			},
 			options: []option{{"json", "", "write it as JSON, without the sensitive values"}, unitOption},
+			details: []string{
+				"The JSON of the state has the resources by address, with the attributes as they were last applied. The contents are left out.",
+				"A saved plan is shown as plan showed it. The configuration may have changed since: the plan has its own copy.",
+			},
+			examples: []example{
+				{"tofa show -json web.plan", "Give the plan to another program."},
+				{"tofa show -json -unit=web", "Give what a unit of a stack manages to another program."},
+			},
+			related: []string{"plan", "apply"},
 			run:     withoutInput(show),
 		},
 		{
@@ -201,6 +306,7 @@ func commands() []*command {
 			description: []string{
 				"The state of a configuration tells what is managed. show writes all of it, and these subcommands look at a part of it or edit it: nothing on the machines changes.",
 			},
+			related:     []string{"show", "output"},
 			subcommands: stateCommands(),
 		},
 		{
@@ -210,6 +316,10 @@ func commands() []*command {
 				"The tests of a configuration are in its directory named tests.",
 			},
 			refused: []string{"unit", "var"},
+			details: []string{
+				"A test gives values to the variables and tells the conditions that the configuration must then meet. It exits with 1 when one fails.",
+			},
+			related: []string{"validate"},
 			run:     withoutInput(test),
 		},
 	}
