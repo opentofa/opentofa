@@ -107,6 +107,13 @@ func (s *Server) Put(name string, content []byte) {
 	s.objects[name] = content
 }
 
+// Remove deletes an object, which may be absent.
+func (s *Server) Remove(name string) {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+	delete(s.objects, name)
+}
+
 func tag(content []byte) string {
 	sum := md5.Sum(content)
 	return `"` + hex.EncodeToString(sum[:]) + `"`
