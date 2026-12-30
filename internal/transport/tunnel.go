@@ -48,10 +48,14 @@ var errTunnelClosed = errors.New("the tunnel is closed")
 type Tunnel struct {
 	connector Connector
 	host      Host
-	target    string
-	listener  net.Listener
-	context   context.Context
-	cancel    context.CancelFunc
+	// expect returns the host with the keys that its machine has now, nil for those of the
+	// host. reached is this host, once ssh was started.
+	expect   func(Host) Host
+	reached  Host
+	target   string
+	listener net.Listener
+	context  context.Context
+	cancel   context.CancelFunc
 	// group counts what runs for the tunnel.
 	group sync.WaitGroup
 	once  sync.Once
@@ -77,13 +81,14 @@ type Tunnel struct {
 
 // Tunnel returns a tunnel to an address, such as 127.0.0.1:6443, as the machine
 // of a host sees it. It must be closed. The machine is only reached once
-// something connects to the tunnel.
-func (c Connector) Tunnel(host Host, target string) (*Tunnel, error) {
+// something connects to the tunnel: expect tells then which keys it has, as it may have been
+// restarted since. It is nil for those of the host.
+func (c Connector) Tunnel(host Host, target string, expect func(Host) Host) (*Tunnel, error) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return nil, err
 	}
-	t := &Tunnel{connector: c, host: host, target: target, listener: listener, open: map[net.Conn]bool{}}
+	t := &Tunnel{connector: c, host: host, expect: expect, target: target, listener: listener, open: map[net.Conn]bool{}}
 	t.context, t.cancel = context.WithCancel(context.Background())
 	t.group.Go(t.accept)
 	return t, nil
@@ -247,7 +252,7 @@ func (e *ending) Read(into []byte) (int, error) {
 func (t *Tunnel) reason(refused <-chan string, otherwise error) error {
 	select {
 	case <-t.ended:
-		return explained(t.command, t.host, fmt.Errorf("the connection to %s is lost%s", t.host.Address, t.messages.after()))
+		return explained(t.command, t.reached, fmt.Errorf("the connection to %s is lost%s", t.host.Address, t.messages.after()))
 	case text := <-refused:
 		if strings.Contains(text, "prohibited") {
 			return fmt.Errorf("the SSH server of %s refuses a tunnel to %s: %s", t.host.Address, t.target, text)
@@ -272,7 +277,10 @@ func (t *Tunnel) start() error {
 		return err
 	}
 	control := filepath.Join(t.directory, "ssh")
-	arguments, err := t.connector.checked(t.host, t.connector.tunnelArguments(t.host, control))
+	if t.reached = t.host; t.expect != nil {
+		t.reached = t.expect(t.host)
+	}
+	arguments, err := t.connector.checked(t.reached, t.connector.tunnelArguments(t.host, control))
 	if err != nil {
 		return fmt.Errorf("cannot reach %s: %w", t.host.Address, err)
 	}
@@ -309,7 +317,7 @@ func (t *Tunnel) start() error {
 	case <-ready:
 	case <-t.ended:
 		text := cmp.Or(strings.TrimPrefix(t.messages.after(), ": "), "ssh stopped without telling why")
-		return fmt.Errorf("cannot reach %s: %w", t.host.Address, explained(command, t.host, silent{errors.New(text)}))
+		return fmt.Errorf("cannot reach %s: %w", t.host.Address, explained(command, t.reached, silent{errors.New(text)}))
 	}
 	bounded, cancel := context.WithTimeout(t.context, forwardTimeout)
 	defer cancel()

@@ -17,7 +17,7 @@ import (
 // same one until the end.
 type tunnels struct {
 	mutex sync.Mutex
-	open  func(transport.Host, string) (*transport.Tunnel, error)
+	open  func(transport.Host, string, func(transport.Host) transport.Host) (*transport.Tunnel, error)
 	// opened holds the tunnels by where they lead, and named the same ones by
 	// name.
 	opened map[tunnelPlace]*transport.Tunnel
@@ -38,7 +38,7 @@ type tunnelPlace struct {
 
 // OpenTunnels has the engine open the tunnels of the providers with a function.
 // Without it, their addresses are not known.
-func (e *Engine) OpenTunnels(open func(host transport.Host, target string) (*transport.Tunnel, error)) {
+func (e *Engine) OpenTunnels(open func(host transport.Host, target string, expect func(transport.Host) transport.Host) (*transport.Tunnel, error)) {
 	e.tunnels.open, e.tunnels.opened = open, map[tunnelPlace]*transport.Tunnel{}
 	e.tunnels.named, e.tunnels.used, e.tunnels.through = map[string]*transport.Tunnel{}, map[string][]string{}, map[string]transport.Host{}
 	e.tunnels.left = map[string]string{}
@@ -63,7 +63,7 @@ func (e *Engine) Tunnel(tunnel *config.Tunnel, through *config.Host, target stri
 	opened, ok := e.tunnels.opened[place]
 	if !ok {
 		var err error
-		if opened, err = e.tunnels.open(host, target); err != nil {
+		if opened, err = e.tunnels.open(host, target, nil); err != nil {
 			return "", false, err
 		}
 		e.tunnels.opened[place] = opened

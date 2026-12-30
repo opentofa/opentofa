@@ -52,7 +52,7 @@ func get(address string) (string, error) {
 
 func tunnel(t *testing.T, c Connector, host Host, target string) *Tunnel {
 	t.Helper()
-	opened, err := c.Tunnel(host, target)
+	opened, err := c.Tunnel(host, target, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
