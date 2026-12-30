@@ -287,13 +287,14 @@ func (o *onMachine) during(plan *Plan, do func()) error {
 // TestMachineLostDuringTheApply stops ssh while an object is made.
 func TestMachineLostDuringTheApply(t *testing.T) {
 	o := newOnMachine(t, 3)
+	o.tolerant = true
 	server := o.on(remote("web"), "")
 	o.apply(o.expect([]string{"test_thing.first: create"}, server, thing("first", `name = "first"`)))
 	plan := o.expect([]string{"test_thing.a: create", "test_thing.b: create", "test_thing.first: update"}, server,
 		thing("a", `name = "slow"`), thing("b", `name = test_thing.a.id`), thing("first", "name = \"first\"\nsize = 1\ndepends_on = [test_thing.b]"))
 	err := o.during(plan, func() { kill(t, o.ssh) })
 	o.has(err, "test_thing.a: ", `Failure of the provider "test" on host.server: the connection to web is lost`,
-		"It may have been made without being in the state: look for it on host.server, then import it with tofa import", "changes not made because of a failure: 2")
+		"It may have been made without being in the state: look for it on host.server, then import it with tofa import", "changes not made because of a machine that cannot be reached any more: 2\n  test_thing.b: it needs test_thing.a\n  test_thing.first: it needs test_thing.b")
 	saved, err := o.store.Read()
 	o.check(err)
 	if got := slices.Collect(maps.Keys(saved.Objects)); !slices.Equal(got, []string{"test_thing.first"}) {

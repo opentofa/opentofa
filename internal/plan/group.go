@@ -54,6 +54,21 @@ type Group struct {
 	applying int
 	// machines holds who changes a machine, by endpoint.
 	machines map[string]*sync.Mutex
+	// away holds the machines that cannot be reached.
+	away []Away
+}
+
+// known returns the machines that cannot be reached, as far as the engines found.
+func (g *Group) known() []Away {
+	g.mutex.Lock()
+	defer g.mutex.Unlock()
+	return slices.Clone(g.away)
+}
+
+func (g *Group) lose(one Away) {
+	g.mutex.Lock()
+	defer g.mutex.Unlock()
+	g.away = append(g.away, one)
 }
 
 // NewGroup returns a group, which must be closed after its engines.

@@ -45,14 +45,20 @@ func (o Options) Plan(configuration *config.Config, store *state.Store, connect 
 // providers, and nothing but the state changes. The outputs stay those of the last
 // apply.
 func refreshed(configuration *config.Config, store *state.Store, connect Connect) (*Plan, hcl.Diagnostics) {
+	return around(configuration, store, connect, scope{}, func(configuration *config.Config, reached *machines) (*Plan, hcl.Diagnostics) {
+		return lookAtAll(configuration, store, reached)
+	})
+}
+
+func lookAtAll(configuration *config.Config, store *state.Store, reached *machines) (*Plan, hcl.Diagnostics) {
 	recorded, err := savedState(configuration, store)
 	if err != nil {
 		return nil, hcl.Diagnostics{failure("Cannot read the state", err, nil)}
 	}
 	engine := engineOf(configuration)
-	plan := &Plan{state: recorded, store: store, machines: newMachines(connect).limit(engine), configuration: configuration, engine: engine, options: Options{RefreshOnly: true}}
+	plan := &Plan{state: recorded, store: store, machines: reached, configuration: configuration, engine: engine, options: Options{RefreshOnly: true}}
 	plan.files = managedFiles(configuration, nil, recorded)
-	addresses := recorded.Addresses()
+	addresses := slices.DeleteFunc(recorded.Addresses(), engine.leaves)
 	plan.Changes = make([]*Change, len(addresses))
 	errs := make([]error, len(addresses))
 	each(len(addresses), func(i int) {
@@ -61,7 +67,6 @@ func refreshed(configuration *config.Config, store *state.Store, connect Connect
 		}
 	})
 	if err := errors.Join(errs...); err != nil {
-		_ = plan.machines.close()
 		return nil, hcl.Diagnostics{failure("Cannot read what is managed", err, nil)}
 	}
 	return plan, nil

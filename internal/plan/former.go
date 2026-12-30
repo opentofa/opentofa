@@ -108,7 +108,42 @@ func (p *Plan) separateFormer(configuration *config.Config) (map[string]*Change,
 	for _, former := range formers {
 		former.setDependencies(union(former.dependsOn, formersAmong(former.dependsOn, slices.Collect(maps.Keys(formers)))))
 	}
+	p.keepFormers(formers)
 	return formers, diags
+}
+
+// keepFormers leaves for a later plan the former objects that something set aside still
+// needs, and those that these ones need.
+func (p *Plan) keepFormers(formers map[string]*Change) {
+	for before := -1; before != len(formers); {
+		before = len(formers)
+		for _, address := range slices.Sorted(maps.Keys(formers)) {
+			former := formers[address]
+			for needer, dependsOn := range managed(p.state) {
+				if slices.Contains(dependsOn, former.former) && p.engine.leaves(needer) && (former.keptFor == "" || needer < former.keptFor) {
+					former.keptFor = needer
+				}
+			}
+			for _, one := range p.aside {
+				if other := p.formerChangeOf(one.Address); former.keptFor == "" && other != nil && slices.Contains(other.dependsOn, address) {
+					former.keptFor = one.Address
+				}
+			}
+			if former.keptFor != "" {
+				delete(formers, address)
+				p.aside = append(p.aside, Aside{Address: address, Host: former.Host, Endpoint: p.engine.endpointOf(former.keptFor, p.aside), Reason: former.keptFor + ", which needs it, is set aside"})
+			}
+		}
+	}
+}
+
+func (p *Plan) formerChangeOf(address string) *Change {
+	for _, change := range p.Changes {
+		if change.formerChange != nil && change.formerChange.Address == address {
+			return change.formerChange
+		}
+	}
+	return nil
 }
 
 func (c *Change) setDependencies(list []string) {
@@ -259,6 +294,9 @@ func checkCreateFirst(t target) hcl.Diagnostics {
 // showFirst tells that the new object is made first.
 func (c *Change) showFirst() string {
 	text := "the new one is made first, then " + c.formerChange.Address + " is deleted"
+	if kept := c.formerChange.keptFor; kept != "" {
+		text = "the new one is made first, and " + c.formerChange.Address + " stays for a later plan, as " + kept + " is set aside"
+	}
 	if c.firstFor != c.Address {
 		text += ", as create_before_destroy of " + c.firstFor + " needs"
 	}

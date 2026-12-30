@@ -29,6 +29,7 @@ func (p *Plan) Show(w io.Writer) error {
 			change.show(&text)
 		}
 	}
+	p.showAside(&text)
 	if err := p.showOutputs(&text); err != nil {
 		return err
 	}
@@ -39,7 +40,12 @@ func (p *Plan) Show(w io.Writer) error {
 	return err
 }
 
-func (p *Plan) summary() string {
+func (p *Plan) summary() string { return p.countChanges() + p.countAside() }
+
+func (p *Plan) countChanges() string {
+	if p.Empty() && len(p.aside) > 0 {
+		return "Nothing to do on the machines that can be reached.\n"
+	}
 	if p.Empty() && p.options.RefreshOnly {
 		return "No changes: the state has what is there.\n"
 	}

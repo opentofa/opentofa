@@ -59,6 +59,7 @@ type Engine struct {
 	// are still to be changed. One that was not compared yet is not there.
 	onMachines map[string]bool
 	generation int
+	aside      asides
 }
 
 // Installed finds the programs of the published providers.

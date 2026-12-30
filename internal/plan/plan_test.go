@@ -40,7 +40,7 @@ func (l *lab) connect(host transport.Host) (transport.Machine, error) {
 	}
 	root, ok := l.remotes[host.Address]
 	if !ok {
-		return nil, errors.New("no route to host")
+		return nil, &transport.Unreachable{Err: errors.New("no route to host")}
 	}
 	if l.wrap != nil {
 		return l.wrap(&agent.Server{Root: root}), nil

@@ -103,6 +103,9 @@ func (e *Engine) Configure(source *config.Source, value cty.Value) hcl.Diagnosti
 	if sent := e.senders.of(source.Name); sent != nil {
 		before = sent.placement
 	}
+	if source.RunOn == nil && e.without(source) {
+		return nil
+	}
 	if former, ok := e.configured[source.Name]; ok && former.RawEquals(value) && before == where {
 		return nil
 	} else if ok {
@@ -119,6 +122,9 @@ func (e *Engine) Configure(source *config.Source, value cty.Value) hcl.Diagnosti
 		return hcl.Diagnostics{failure("Cannot start a provider", err, source.Range.Ptr())}
 	}
 	diags := e.explain(source.Name, running.Configure(e.context, value))
+	if diags.HasErrors() && e.lostWay(source) {
+		return nil
+	}
 	if !diags.HasErrors() {
 		e.configured[source.Name] = value
 	}
@@ -150,6 +156,10 @@ func (e *Engine) Value(resource *config.Resource) (cty.Value, hcl.Diagnostics) {
 		resource.Secret = keptSecret(schema, resource, recorded)
 		return running.Upgrade(e.context, resource.Type, recorded.SchemaVersion, recorded.Value)
 	}
+	if e.leaves(address) || e.without(resource.Provider) {
+		delete(e.objects, address)
+		return schema.Unknown(resource.Declared), running.Validate(e.context, resource.Type, resource.Declared)
+	}
 	former := e.objects[address]
 	if made, ok := e.made[address]; ok {
 		resource.Secret = former.secret
@@ -172,6 +182,9 @@ func (e *Engine) Value(resource *config.Resource) (cty.Value, hcl.Diagnostics) {
 	logging.Debug("comparing an object", "address", address, "provider", resource.Provider.Name)
 	compared, compareDiags := e.compare(schema, address, resource, declared, former, configured)
 	if diags = append(diags, e.explain(resource.Provider.Name, compareDiags)...); diags.HasErrors() {
+		if e.lostWay(resource.Provider) || e.aside.unsettled() {
+			return schema.Unknown(resource.Declared), nil
+		}
 		return cty.DynamicVal, diags
 	}
 	e.objects[address] = compared
@@ -275,7 +288,7 @@ func (e *Engine) read(running *provider.Provider, o *object) hcl.Diagnostics {
 }
 
 // removed compares an object of the state that is no longer declared.
-func (e *Engine) removed(address string) (*object, error) {
+func (e *Engine) removed(address string) (_ *object, err error) {
 	e.values.Lock()
 	defer e.values.Unlock()
 	recorded := e.saved.Objects[address]
@@ -283,6 +296,14 @@ func (e *Engine) removed(address string) (*object, error) {
 	if !ok {
 		return nil, fmt.Errorf("%s: its provider, %q, is no longer in the configuration: keep it until the object is removed, or forget the object with tofa state rm", address, recorded.Provider)
 	}
+	if e.without(source) {
+		return nil, errAway
+	}
+	defer func() {
+		if err != nil {
+			e.lostWay(source)
+		}
+	}()
 	if _, ok := e.configured[recorded.Provider]; !ok {
 		return nil, fmt.Errorf("%s: %s", address, unknownSettings(recorded.Provider).Detail)
 	}
@@ -553,7 +574,7 @@ func (p *Plan) evaluate() (*config.Config, error) {
 func (p *Plan) objectChanges(configuration *config.Config) map[string]*Change {
 	changes := map[string]*Change{}
 	for address, declared := range configuration.Resources {
-		if declared.Provider == nil {
+		if declared.Provider == nil || p.engine.leaves(address) {
 			continue
 		}
 		o := p.engine.lookup(address)

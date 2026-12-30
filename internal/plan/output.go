@@ -26,13 +26,19 @@ import (
 const hiddenOutput = "(sensitive value)"
 
 // outputs returns the outputs of a configuration as the state keeps them, and
-// the names of those that are known after the changes.
-func outputs(configuration *config.Config) (map[string]*state.Output, map[string]bool, hcl.Diagnostics) {
+// the names of those that are known after the changes. What is set aside stays as it was.
+func outputs(configuration *config.Config, recorded *state.State) (map[string]*state.Output, map[string]bool, hcl.Diagnostics) {
 	waiting := map[string]bool{}
 	var diags hcl.Diagnostics
 	list := map[string]*state.Output{}
 	for _, name := range slices.Sorted(maps.Keys(configuration.Outputs)) {
 		declared := configuration.Outputs[name]
+		if engineOf(configuration).leaves(declared.Address()) {
+			if former := recorded.Outputs[name]; former != nil {
+				list[name] = former
+			}
+			continue
+		}
 		if !declared.Value.IsWhollyKnown() && later(configuration) {
 			waiting[name] = true
 			continue

@@ -202,6 +202,58 @@ func (p *Plan) replaceTriggered(configuration *config.Config) hcl.Diagnostics {
 	return diags
 }
 
+// awaitReplacements finds what is set aside and that a change of the plan asks to replace.
+func (p *Plan) awaitReplacements(configuration *config.Config) {
+	for _, address := range configuration.Order {
+		declared := configuration.Resources[address]
+		if len(declared.ReplaceTriggers) == 0 || !p.engine.leaves(address) || p.state.Resources[address] == nil && p.state.Objects[address] == nil {
+			continue
+		}
+		for _, trigger := range declared.ReplaceTriggers {
+			for _, one := range trigger.Resources {
+				i := slices.IndexFunc(p.Changes, func(change *Change) bool { return change.Address == one.Address() })
+				if i < 0 || !p.replacesFor(p.Changes[i], one, trigger.Attribute) {
+					continue
+				}
+				if p.replaced == nil {
+					p.replaced = map[string][]string{}
+				}
+				p.replaced[one.Address()] = append(p.replaced[one.Address()], address)
+			}
+		}
+	}
+}
+
+func (p *Plan) replacesFor(change *Change, declared *config.Resource, attribute hcl.Traversal) bool {
+	if change.object == nil {
+		return change.replaces(attribute)
+	}
+	var path cty.Path
+	if len(attribute) > 0 {
+		// It was checked before.
+		path, _ = p.engine.pathOf(declared, attribute)
+	}
+	return change.object.triggers(path)
+}
+
+// taintAside keeps in the state that what is set aside is to be replaced, for a change that
+// was made: a later plan would no longer see it. The caller holds the state.
+func (p *Plan) taintAside(cause string) (added bool) {
+	for _, address := range p.replaced[cause] {
+		if one := p.state.Resources[address]; one != nil && !one.Tainted {
+			tainted := *one
+			tainted.Tainted, added = true, true
+			p.state.Resources[address] = &tainted
+		}
+		if one := p.state.Objects[address]; one != nil && !one.Tainted {
+			tainted := *one
+			tainted.Tainted, added = true, true
+			p.state.Objects[address] = &tainted
+		}
+	}
+	return added
+}
+
 // locked calls a function while nothing changes the objects.
 func (e *Engine) locked(f func()) {
 	if e == nil {

@@ -93,11 +93,26 @@ func (p *Plan) addActions(actions []target) error {
 	}
 	// What an action that is no longer declared had to do is dropped.
 	declared := func(address string) bool {
-		return slices.ContainsFunc(actions, func(t target) bool { return t.action.Address() == address })
+		return p.engine.leavesState(address) || slices.ContainsFunc(actions, func(t target) bool { return t.action.Address() == address })
 	}
 	maps.DeleteFunc(p.state.Pending, func(address string, _ bool) bool { return !declared(address) && p.state.Actions[address] == nil })
 	maps.DeleteFunc(p.state.Undo, func(address string, _ []state.Undo) bool { return !declared(address) })
 	return nil
+}
+
+// awaitActions keeps the actions that are set aside: a change that triggers one is made,
+// and the state tells that the action is still to be done.
+func (p *Plan) awaitActions(actions []target) {
+	for _, t := range actions {
+		if t.declared.Undetermined {
+			continue
+		}
+		change := &Change{Address: t.address(), Host: t.declared.HostName, operation: t.action, rollback: rollbackOf(t)}
+		if recorded := p.state.Actions[change.Address]; recorded != nil {
+			change.afterRemovals = recorded.Triggers
+		}
+		p.waiting = append(p.waiting, change)
+	}
 }
 
 // findCauses finds the changes of the plan that trigger an action.
@@ -191,6 +206,12 @@ func (p *Plan) addGoneActions(actions []target) error {
 			continue
 		}
 		recorded := p.state.Actions[address]
+		if p.engine.leaves(address) {
+			if p.configuration.Actions[address] == nil {
+				p.waiting = append(p.waiting, &Change{Address: address, Host: recorded.Host, operation: &config.Action{Triggers: recorded.Triggers}, afterRemovals: recorded.Triggers, gone: true})
+			}
+			continue
+		}
 		change := &Change{
 			Address:       address,
 			Host:          recorded.Host,
@@ -287,12 +308,15 @@ func (c *Change) triggers() bool {
 // setPending records that the actions a change triggers are to be done, until
 // they are: a failure in between does not lose them.
 func (p *Plan) setPending(change *Change) (added bool) {
-	for _, other := range p.Changes {
+	if change.triggers() {
+		added = p.taintAside(change.Address)
+	}
+	for _, other := range slices.Concat(p.Changes, p.waiting) {
 		if other.operation == nil || !other.causedBy(change) {
 			continue
 		}
 		added = p.keepUndo(change, other) || added
-		if !other.gone && other.deferred == nil {
+		if !other.gone && other.deferred == nil && !p.engine.leaves(other.Address) {
 			// It may never be done, and its trigger be removed.
 			added = p.keep(other) || added
 		}

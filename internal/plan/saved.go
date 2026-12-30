@@ -63,7 +63,11 @@ type Saved struct {
 	Remote map[string]map[string]*state.Output `json:"remote,omitempty"`
 	// Changes holds the action and the sum of the changes by address.
 	Changes map[string]savedChange `json:"changes"`
-	Outputs string                 `json:"outputs"`
+	// Away holds the machines that could not be reached, and Aside what the plan leaves
+	// as it is because of them.
+	Away    []Away  `json:"away,omitempty"`
+	Aside   []Aside `json:"aside,omitempty"`
+	Outputs string  `json:"outputs"`
 	// Text and JSON show the plan, without what must not be shown.
 	Text string          `json:"text"`
 	JSON json.RawMessage `json:"json"`
@@ -82,7 +86,7 @@ func (p *Plan) Save(home, sum string, locks registry.Locks) (*Saved, error) {
 		return nil, err
 	}
 	saved := &Saved{Kind: savedKind, Format: savedFormat, MadeAt: p.date(),
-		Configuration: configuration, Home: home, Bucket: p.store.Bucket(), Clear: p.store.IsInClear(), State: sum, Options: p.options, Locks: locks}
+		Configuration: configuration, Home: home, Bucket: p.store.Bucket(), Clear: p.store.IsInClear(), State: sum, Options: p.options, Locks: locks, Away: p.away, Aside: p.aside}
 	if p.engine != nil {
 		saved.Remote = p.engine.remote.saved
 	}
@@ -207,6 +211,16 @@ func (s *Saved) Check(now *Plan) error {
 			different = append(different, fmt.Sprintf("  %s: %s, but not from or to the same thing", address, after.Action))
 		default:
 			different = append(different, fmt.Sprintf("  %s: %s, and now %s", address, orNone(before.Action), orNone(after.Action)))
+		}
+	}
+	for _, one := range s.Aside {
+		if !slices.ContainsFunc(now.aside, func(other Aside) bool { return other.Address == one.Address }) {
+			different = append(different, "  "+one.Address+": set aside, and no longer")
+		}
+	}
+	for _, one := range now.aside {
+		if !slices.ContainsFunc(s.Aside, func(other Aside) bool { return other.Address == one.Address }) {
+			different = append(different, "  "+one.Address+": set aside now")
 		}
 	}
 	if len(different) == 0 && outputs != s.Outputs {

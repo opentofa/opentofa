@@ -38,6 +38,11 @@ func (e *Engine) Data(source *config.Resource) (cty.Value, hcl.Diagnostics) {
 	e.values.Lock()
 	defer e.values.Unlock()
 	address := source.Address()
+	e.aside.read(address, source)
+	if e.leaves(address) || e.without(source.Provider) {
+		delete(e.data, address)
+		return unknown, nil
+	}
 	declared, _ := source.Declared.UnmarkDeep()
 	former := e.data[address]
 	if former != nil && former.value != nil && former.declared.RawEquals(declared) {
@@ -57,6 +62,10 @@ func (e *Engine) Data(source *config.Resource) (cty.Value, hcl.Diagnostics) {
 		var found hcl.Diagnostics
 		value, found = acting.ReadData(e.context, source.Type, declared)
 		readDiags = append(readDiags, e.explain(source.Provider.Name, found)...)
+	}
+	if readDiags.HasErrors() && e.lostWay(source.Provider) {
+		delete(e.data, address)
+		return unknown, nil
 	}
 	if readDiags.HasErrors() && e.recall {
 		// What is only removed, or an action, may not need it.

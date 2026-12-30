@@ -6,6 +6,7 @@ package plan
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -17,8 +18,11 @@ import (
 // conditionsOf returns the conditions to check during the apply. The others must be
 // true.
 func conditionsOf(configuration *config.Config) (map[config.Moment]*config.Result, hcl.Diagnostics) {
-	diags := configuration.Failed()
+	engine := engineOf(configuration)
+	leave := engine.leavesConditions
+	diags := configuration.FailedExcept(leave)
 	waiting := configuration.Conditions.Waiting()
+	maps.DeleteFunc(waiting, leave)
 	// After an error, some values are only unknown because of it.
 	if !diags.HasErrors() && !later(configuration) {
 		for moment, result := range waiting {

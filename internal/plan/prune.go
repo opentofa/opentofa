@@ -125,7 +125,12 @@ func (p *Plan) inherit(address string, left map[string]string) error {
 }
 
 // key returns what identifies the object of a resource of the state.
-func (p place) key(recorded *state.Resource) string {
-	kind, _ := resource.Lookup(p.typeName)
+func (p place) key(recorded *state.Resource) string { return keyOf(recorded) }
+
+func keyOf(recorded *state.Resource) string {
+	kind, ok := resource.Lookup(recorded.Type)
+	if !ok {
+		return ""
+	}
 	return recorded.Attributes[kind.Key()]
 }

@@ -51,6 +51,8 @@ type machines struct {
 
 	mutex sync.Mutex
 	open  map[string]*connection
+	// aside knows the machines that cannot be reached, nil when they are errors.
+	aside *asides
 }
 
 func newMachines(connect Connect) *machines {
@@ -60,6 +62,7 @@ func newMachines(connect Connect) *machines {
 // limit applies the limit of the group of an engine, which may be nil.
 func (m *machines) limit(engine *Engine) *machines {
 	if engine != nil {
+		m.aside = &engine.aside
 		m.slots, m.waiting, m.limited = engine.group.requests, engine.group.waiting, engine.group.limited
 	}
 	return m
@@ -69,6 +72,10 @@ func (m *machines) limit(engine *Engine) *machines {
 type connection struct {
 	// name is the one of the machine in the logs.
 	name string
+	host transport.Host
+	// aside gets the machine once it is lost.
+	aside *asides
+	lost  bool
 	// keys are the ones that the machine was expected to have.
 	keys string
 	// slots has room for the requests of all the machines, nil without a limit.
@@ -87,7 +94,13 @@ func (c *connection) Do(request agent.Request) (*resource.Object, error) {
 		c.slots <- struct{}{}
 		defer func() { <-c.slots }()
 	}
-	return send(c.name, c.machine, request)
+	object, err := send(c.name, c.machine, request)
+	var unreachable *transport.Unreachable
+	if errors.As(err, &unreachable) {
+		c.lost = true
+		c.aside.note(c.host, err)
+	}
+	return object, err
 }
 
 // send sends a request to a machine. Its logs have neither the object nor the message
@@ -104,10 +117,13 @@ func send(name string, machine transport.Machine, request agent.Request) (*resou
 // get returns the connection to a machine. It connects the first time only,
 // also when that fails.
 func (m *machines) get(host transport.Host) (*connection, error) {
+	if reason, away := m.aside.reason(host); away {
+		return nil, fmt.Errorf("cannot reach %s: %s", host.Address, reason)
+	}
 	m.mutex.Lock()
 	c, ok := m.open[host.Endpoint()]
 	if !ok {
-		c = &connection{name: host.Name(), keys: host.Keys}
+		c = &connection{name: host.Name(), host: host, aside: m.aside, keys: host.Keys}
 		if m.limited {
 			c.slots = m.slots
 		}
@@ -121,6 +137,7 @@ func (m *machines) get(host transport.Host) (*connection, error) {
 	c.once.Do(func() {
 		defer m.take()()
 		if c.machine, c.err = m.connect(host); c.err != nil {
+			m.aside.note(host, c.err)
 			c.err = fmt.Errorf("cannot reach %s: %w", host.Address, c.err)
 		}
 	})
@@ -153,7 +170,12 @@ func (m *machines) close() error {
 	}
 	clear(m.open)
 	errs := make([]error, len(open))
-	each(len(open), func(i int) { errs[i] = open[i].machine.Close() })
+	each(len(open), func(i int) {
+		// One that was lost has nothing more to tell.
+		if err := open[i].machine.Close(); !open[i].lost {
+			errs[i] = err
+		}
+	})
 	return errors.Join(errs...)
 }
 

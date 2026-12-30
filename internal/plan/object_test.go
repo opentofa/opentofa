@@ -31,6 +31,10 @@ type objects struct {
 	said   strings.Builder
 	// limit is the number of operations at the same time, 0 for the usual ones.
 	limit int
+	// tolerant has the engine set aside the machines that cannot be reached, but those
+	// that are away, which are known, if there are some.
+	tolerant bool
+	away     []Away
 }
 
 func newObjects(t *testing.T) *objects {
@@ -59,7 +63,10 @@ func (o *objects) planned(planner func(*config.Config, *state.Store, Connect) (*
 	connector := transport.Connector{Agents: o.agents}
 	engine.OpenTunnels(connector.Tunnel)
 	engine.SendProviders(connector.Send, &o.said)
-	configuration, diags := config.Load(o.configuration, nil, engine)
+	if o.tolerant {
+		engine.SetAside(o.away)
+	}
+	configuration, diags := engine.Load(func() (*config.Config, hcl.Diagnostics) { return config.Load(o.configuration, nil, engine) })
 	if diags.HasErrors() {
 		engine.Close()
 		return nil, diags

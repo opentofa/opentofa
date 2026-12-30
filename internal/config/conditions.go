@@ -108,13 +108,21 @@ type Result struct {
 	// Waiting tells that the value of one is not known yet.
 	Waiting bool
 	Range   hcl.Range
+	// Needs holds the addresses of the resources and of the data sources that they come
+	// from.
+	Needs []string
 }
 
 // Failed returns the errors of the conditions that are false.
-func (c *Config) Failed() hcl.Diagnostics {
+func (c *Config) Failed() hcl.Diagnostics { return c.FailedExcept(nil) }
+
+// FailedExcept leaves out those that a function tells not to consider.
+func (c *Config) FailedExcept(leave func(Moment, *Result) bool) hcl.Diagnostics {
 	var diags hcl.Diagnostics
 	for _, moment := range c.Conditions.moments() {
-		diags = append(diags, c.Conditions.results[moment].Failed...)
+		if result := c.Conditions.results[moment]; leave == nil || !leave(moment, result) {
+			diags = append(diags, result.Failed...)
+		}
 	}
 	return c.withoutSecrets(diags)
 }
@@ -182,6 +190,10 @@ func (r *resolver) check(moment Moment, list []assertion, known scope) verdict {
 		result.Waiting = false
 	case !result.Waiting:
 		return passed
+	}
+	for _, one := range list {
+		dependencies, needs := split(r.dependencies(known, one.expressions()))
+		result.Needs = union(result.Needs, dependencies, needs)
 	}
 	r.conditions.results[moment] = result
 	if result.Waiting {

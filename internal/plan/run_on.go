@@ -12,6 +12,7 @@ import (
 	"os"
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	"github.com/hashicorp/hcl/v2"
 	"github.com/zclconf/go-cty/cty"
@@ -45,9 +46,30 @@ type sentProvider struct {
 
 	once    sync.Once
 	running *provider.Provider
-	// diags tell why it does not run, which failed tells.
+	// diags tell why it does not run, which failed tells, and err is its error when it
+	// comes from the machine. They are told once.
 	diags  hcl.Diagnostics
 	failed bool
+	err    error
+	tried  atomic.Bool
+	told   atomic.Bool
+}
+
+// try starts the provider, the first time.
+func (s *sentProvider) try(e *Engine) {
+	s.once.Do(func() {
+		s.running, s.diags = e.start(s)
+		s.failed = s.diags.HasErrors()
+		s.tried.Store(true)
+	})
+}
+
+// failure returns why the provider does not run on its machine, or no longer does.
+func (s *sentProvider) failure() error {
+	if s.err != nil || s.running == nil {
+		return s.err
+	}
+	return s.running.Failure()
 }
 
 // placement is where a provider runs. The zero value is this computer, as the user
@@ -105,12 +127,8 @@ func (e *Engine) acting(source *config.Source) (*provider.Provider, hcl.Diagnost
 		}
 		return running, nil
 	}
-	first := false
-	sent.once.Do(func() {
-		first = true
-		sent.running, sent.diags = e.start(sent)
-		sent.failed = sent.diags.HasErrors()
-	})
+	sent.try(e)
+	first := sent.told.CompareAndSwap(false, true)
 	switch {
 	case !sent.failed:
 		// Its warnings are told once.
@@ -154,6 +172,7 @@ func (e *Engine) start(sent *sentProvider) (*provider.Provider, hcl.Diagnostics)
 		if e.context.Err() != nil {
 			err = errInterrupted
 		}
+		sent.err = err
 		return nil, refused(err)
 	}
 	e.mutex.Lock()

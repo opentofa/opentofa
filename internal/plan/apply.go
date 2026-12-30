@@ -14,6 +14,7 @@ import (
 	"github.com/opentofa/opentofa/internal/logging"
 	"github.com/opentofa/opentofa/internal/resource"
 	"github.com/opentofa/opentofa/internal/state"
+	"github.com/opentofa/opentofa/internal/transport"
 )
 
 // Apply makes the changes, and calls done after each one, one call at a time.
@@ -42,6 +43,8 @@ func (p *Plan) Apply(done func(*Change)) error {
 	errs, stopped, finished := make([]error, n), make([]bool, n), make([]chan struct{}, n)
 	// touched holds the changes that may have changed what depends on them.
 	touched, expected := make([]bool, n), make([]bool, n)
+	// behind holds, for a change that is not made, the one before it that stopped it.
+	behind := make([]int, n)
 	triggered := func(i, before int) bool {
 		return p.Changes[i].operation != nil && p.Changes[i].causedBy(p.Changes[before])
 	}
@@ -57,7 +60,9 @@ func (p *Plan) Apply(done func(*Change)) error {
 		defer close(finished[i])
 		for _, before := range previous[i] {
 			<-finished[before]
-			stopped[i] = stopped[i] || stopped[before]
+			if stopped[before] && !stopped[i] {
+				stopped[i], behind[i] = true, before
+			}
 			if triggered(i, before) {
 				p.Changes[i].Action = Run
 			}
@@ -75,7 +80,7 @@ func (p *Plan) Apply(done func(*Change)) error {
 		defer func() { <-slots }()
 		// It may have waited for its turn since.
 		if p.engine != nil && p.engine.group.IsInterrupted() {
-			stopped[i] = true
+			stopped[i], behind[i] = true, i
 			return
 		}
 		change, start := p.Changes[i], time.Now()
@@ -87,7 +92,7 @@ func (p *Plan) Apply(done func(*Change)) error {
 		logging.Debug("applying a change", "address", change.Address, "action", string(change.Action), "host", host)
 		err := p.judged(change, func() error { return p.apply(change, touched[i] || change.unanswered != nil, done) })
 		if errors.Is(err, errWaited) {
-			stopped[i] = true
+			stopped[i], behind[i] = true, i
 			return
 		}
 		if change.Action != None || err != nil {
@@ -95,7 +100,7 @@ func (p *Plan) Apply(done func(*Change)) error {
 		}
 		if err != nil {
 			errs[i] = fmt.Errorf("%s: %w", change.Address, err)
-			stopped[i] = true
+			stopped[i], behind[i] = true, i
 		} else if p.engine != nil && change.object == nil {
 			p.engine.changed(change.Address)
 		}
@@ -104,12 +109,21 @@ func (p *Plan) Apply(done func(*Change)) error {
 			touched[i] = true
 		}
 	})
-	errs = append(errs, p.judgeRest(errors.Join(errs...) != nil)...)
 	skipped := 0
+	var left []string
 	for i, change := range p.Changes {
-		if stopped[i] && errs[i] == nil && change.Action != None {
-			skipped++
+		if !stopped[i] || errs[i] != nil || change.Action == None {
+			continue
 		}
+		if reason := p.lostBefore(i, stopped, behind, errs); reason != "" {
+			left = append(left, "  "+change.Address+": "+reason)
+			continue
+		}
+		skipped++
+	}
+	errs = append(errs, p.judgeRest(errors.Join(errs...) != nil)...)
+	if len(left) > 0 {
+		errs = append(errs, fmt.Errorf("changes not made because of a machine that cannot be reached any more: %d\n%s", len(left), strings.Join(left, "\n")))
 	}
 	if skipped > 0 {
 		errs = append(errs, fmt.Errorf("changes not made because of a failure: %d", skipped))
@@ -125,7 +139,7 @@ func (p *Plan) Apply(done func(*Change)) error {
 		if err != nil {
 			return err
 		}
-		given, _, diags := outputs(current)
+		given, _, diags := outputs(current, p.state)
 		if diags.HasErrors() {
 			return withoutPosition(diags)
 		}
@@ -138,6 +152,32 @@ func (p *Plan) Apply(done func(*Change)) error {
 		}
 	}
 	return p.store.Prune(p.state)
+}
+
+// lostBefore tells why a change was not made when a machine was lost before it, and is
+// empty when something else stopped it.
+func (p *Plan) lostBefore(i int, stopped []bool, behind []int, errs []error) string {
+	direct, first := behind[i], i
+	for behind[first] != first {
+		first = behind[first]
+	}
+	var unreachable *transport.Unreachable
+	if !errors.As(errs[first], &unreachable) {
+		return ""
+	}
+	change, before := p.Changes[i], p.Changes[direct]
+	switch {
+	case change.sharesMachine(p.Changes[first]):
+		return "it is on the same machine as " + p.Changes[first].Address
+	case change.follows(before):
+		return "it needs " + before.Address
+	}
+	for j, other := range p.Changes[:i] {
+		if stopped[j] && change.follows(other) {
+			return "it needs " + other.Address
+		}
+	}
+	return "it comes after " + before.Address
 }
 
 // follows tells whether a change that comes later in the plan depends on
@@ -181,7 +221,7 @@ func (p *Plan) apply(change *Change, expected bool, done func(*Change)) error {
 		return nil
 	}
 	if change.object != nil {
-		return p.applyObject(change, done)
+		return p.engine.fromMachine(change.object.source, p.applyObject(change, done))
 	}
 	if change.deferred != nil {
 		if err := p.settle(change, expected); err != nil {

@@ -22,6 +22,8 @@ type tunnels struct {
 	// name.
 	opened map[tunnelPlace]*transport.Tunnel
 	named  map[string]*transport.Tunnel
+	// through holds the machines of the tunnels by name.
+	through map[string]transport.Host
 	// used holds the names of the tunnels that each provider uses.
 	used   map[string][]string
 	closed bool
@@ -36,7 +38,7 @@ type tunnelPlace struct {
 // Without it, their addresses are not known.
 func (e *Engine) OpenTunnels(open func(host transport.Host, target string) (*transport.Tunnel, error)) {
 	e.tunnels.open, e.tunnels.opened = open, map[tunnelPlace]*transport.Tunnel{}
-	e.tunnels.named, e.tunnels.used = map[string]*transport.Tunnel{}, map[string][]string{}
+	e.tunnels.named, e.tunnels.used, e.tunnels.through = map[string]*transport.Tunnel{}, map[string][]string{}, map[string]transport.Host{}
 }
 
 // Tunnel returns the address of this computer that leads to a target. This
@@ -63,8 +65,21 @@ func (e *Engine) Tunnel(tunnel *config.Tunnel, through *config.Host, target stri
 		}
 		e.tunnels.opened[place] = opened
 	}
-	e.tunnels.named[tunnel.Name] = opened
+	e.tunnels.named[tunnel.Name], e.tunnels.through[tunnel.Name] = opened, host
 	return opened.Address(), true, nil
+}
+
+// of returns the tunnels that a provider uses, by name.
+func (t *tunnels) of(provider string) map[string]*transport.Tunnel {
+	t.mutex.Lock()
+	defer t.mutex.Unlock()
+	list := map[string]*transport.Tunnel{}
+	for _, name := range t.used[provider] {
+		if opened := t.named[name]; opened != nil {
+			list[name] = opened
+		}
+	}
+	return list
 }
 
 // use tells which tunnels the configuration of a provider uses.

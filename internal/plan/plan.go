@@ -131,6 +131,8 @@ type Change struct {
 	former       string
 	formerChange *Change
 	firstFor     string
+	// keptFor is what is set aside and still needs this former object, which stays.
+	keptFor string
 	// rules are those of the lifecycle of the resource.
 	rules config.Rules
 	// operation is set for an action. The causes are the changes that trigger
@@ -184,6 +186,14 @@ type Plan struct {
 	generation int
 	// options are those that the plan was made with.
 	options Options
+	// aside is what the plan leaves as it is because of the machines that are away, and
+	// waiting holds the actions among them, which its changes may trigger.
+	away    []Away
+	aside   []Aside
+	waiting []*Change
+	// replaced holds, by change, what is set aside and that replace_triggered_by of its
+	// lifecycle asks to replace for it.
+	replaced map[string][]string
 	// madeAt is when the plan was first described or saved.
 	madeAt time.Time
 }
@@ -204,15 +214,27 @@ func (p *Plan) Empty() bool {
 // New compares the configuration, the state and the machines. It changes
 // nothing. The plan keeps the connections to the machines until it is closed, and
 // closes the engine of the configuration too.
-func New(configuration *config.Config, store *state.Store, connect Connect) (_ *Plan, diags hcl.Diagnostics) {
-	reached := newMachines(connect).limit(engineOf(configuration))
-	defer func() {
-		if diags.HasErrors() {
-			_ = reached.close()
-		}
-	}()
-	if configuration, diags = readAfterMachines(configuration, store, reached); diags.HasErrors() {
+func New(configuration *config.Config, store *state.Store, connect Connect) (*Plan, hcl.Diagnostics) {
+	what := scope{declared: true, removing: true}
+	return around(configuration, store, connect, what, func(configuration *config.Config, reached *machines) (*Plan, hcl.Diagnostics) {
+		return compute(configuration, store, reached, what)
+	})
+}
+
+func compute(configuration *config.Config, store *state.Store, reached *machines, what scope) (*Plan, hcl.Diagnostics) {
+	configuration, diags := readAfterMachines(configuration, store, reached)
+	if diags.HasErrors() {
 		return nil, diags
+	}
+	engine := engineOf(configuration)
+	recorded, err := savedState(configuration, store)
+	if err != nil {
+		return nil, append(diags, failure("Cannot read the state", err, nil))
+	}
+	if engine != nil && engine.follow(configuration, recorded, what) {
+		// What was read since declares more of what is to be set aside.
+		engine.aside.again()
+		return nil, nil
 	}
 	waiting, diags := conditionsOf(configuration)
 	if diags.HasErrors() {
@@ -221,7 +243,7 @@ func New(configuration *config.Config, store *state.Store, connect Connect) (_ *
 	declared, diags := targets(configuration)
 	for _, address := range configuration.Order {
 		if one := configuration.Resources[address]; one.Provider != nil {
-			if one.Undetermined {
+			if one.Undetermined && !engine.leaves(address) {
 				diags = append(diags, undetermined(configuration, address, one.Range))
 			}
 		}
@@ -231,28 +253,31 @@ func New(configuration *config.Config, store *state.Store, connect Connect) (_ *
 	if diags.HasErrors() {
 		return nil, diags
 	}
+	claimed := claims(declared)
+	files := managedFiles(configuration, declared, recorded)
+	var later []target
+	declared, _ = separate(engine, declared)
+	actions, later = separate(engine, actions)
 	for _, t := range slices.Concat(declared, actions) {
 		diags = append(diags, ready(configuration, t)...)
 	}
-	given, unknown, outputDiags := outputs(configuration)
+	given, unknown, outputDiags := outputs(configuration, recorded)
+	if !what.declared && engine.leavesSome() {
+		// What stays may still give them.
+		given = recorded.Outputs
+	}
 	diags = append(diags, outputDiags...)
 	rules := configuration.BlockRules()
 	diags = append(diags, rules.StillDeclared()...)
 	if diags.HasErrors() {
 		return nil, diags
 	}
-	recorded, err := savedState(configuration, store)
-	if err != nil {
-		return nil, append(diags, failure("Cannot read the state", err, nil))
-	}
 
-	plan := &Plan{state: recorded, store: store, machines: reached, outputs: given, later: unknown, conditions: waiting, configuration: configuration, rules: rules, engine: engineOf(configuration)}
-	plan.files = managedFiles(configuration, declared, recorded)
+	plan := &Plan{state: recorded, store: store, machines: reached, outputs: given, later: unknown, conditions: waiting, configuration: configuration, rules: rules, engine: engine, files: files}
 	diags = append(diags, plan.reachAll(configuration, slices.Concat(declared, actions))...)
 	if diags.HasErrors() {
 		return nil, diags
 	}
-	claimed := claims(declared)
 	compared := make([]*Change, len(declared))
 	errs := make([]error, len(declared))
 	each(len(declared), func(i int) {
@@ -285,6 +310,7 @@ func New(configuration *config.Config, store *state.Store, connect Connect) (_ *
 		}
 	}
 	diags = append(diags, plan.replaceTriggered(configuration)...)
+	plan.awaitReplacements(configuration)
 	diags = append(diags, plan.protected(plan.Changes)...)
 	formers, formerDiags := plan.separateFormer(configuration)
 	diags = append(diags, formerDiags...)
@@ -297,6 +323,7 @@ func New(configuration *config.Config, store *state.Store, connect Connect) (_ *
 	if diags.HasErrors() {
 		return nil, diags
 	}
+	plan.awaitActions(later)
 	if err := plan.addActions(actions); err != nil {
 		diags = append(diags, failure("Cannot plan the actions", err, nil))
 		return nil, diags
@@ -316,9 +343,14 @@ func New(configuration *config.Config, store *state.Store, connect Connect) (_ *
 // Destroy plans the removal of all that is managed. The configuration only
 // tells how to reach the hosts.
 func Destroy(configuration *config.Config, store *state.Store, connect Connect) (*Plan, hcl.Diagnostics) {
-	empty := *configuration
-	empty.Resources, empty.Order, empty.Actions, empty.Outputs, empty.Conditions = nil, nil, nil, nil, nil
-	plan, diags := New(&empty, store, connect)
+	what := scope{removing: true, shape: func(configuration *config.Config) *config.Config {
+		empty := *configuration
+		empty.Resources, empty.Order, empty.Actions, empty.Outputs, empty.Conditions = nil, nil, nil, nil, nil
+		return &empty
+	}}
+	plan, diags := around(configuration, store, connect, what, func(configuration *config.Config, reached *machines) (*Plan, hcl.Diagnostics) {
+		return compute(configuration, store, reached, what)
+	})
 	if plan != nil {
 		plan.options = Options{Destroy: true}
 	}
@@ -527,7 +559,7 @@ func (p *Plan) cameWithAnother(address, typeName, endpoint, key string) bool {
 func (p *Plan) removals(configuration *config.Config, claimed, renamed map[string]bool, formers map[string]*Change) ([]*Change, error) {
 	dependencies := map[string][]string{}
 	for address, dependsOn := range managed(p.state) {
-		if _, ok := configuration.Resources[address]; !ok {
+		if _, ok := configuration.Resources[address]; !ok && !p.engine.leaves(address) {
 			dependencies[address] = dependsOn
 		}
 	}
@@ -545,11 +577,18 @@ func (p *Plan) removals(configuration *config.Config, claimed, renamed map[strin
 			changes = append(changes, formers[address])
 			continue
 		}
+		if p.engine.leaves(address) {
+			continue
+		}
 		if _, declared := configuration.Resources[address]; !declared && p.state.Objects[address] != nil {
 			if p.engine == nil {
 				return nil, fmt.Errorf("%s belongs to a provider, and nothing runs the providers", address)
 			}
 			o, err := p.engine.removed(address)
+			if err != nil && p.engine.aside.unsettled() {
+				// The plan is made again: the other machines are found first.
+				continue
+			}
 			if err != nil {
 				return nil, err
 			}
