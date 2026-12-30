@@ -403,6 +403,12 @@ It needs `privileged = true` to change something.
 - An installation that was interrupted, as by a power cut, is a package that is not
   installed: the next `apply` ends it. On Debian, any installation also ends what
   `dpkg` was doing when it was stopped, whatever the package.
+  With `dnf` and `pacman`, tofa notes each installation in `/var/lib/tofa/packages` until
+  all of it is on the disk, as they take a package for installed before its scripts have
+  run, or even half unpacked. `apply` installs again what the interrupted one brought, and
+  its scripts run again. An installation that was not started by tofa is not noted.
+- On Arch Linux, `apply` removes the lock that its interrupted installation left, once
+  no process of the machine has it open. Otherwise, it stays and the error tells it.
 - A package that was already installed when it was first applied is never
   removed.
 - The packages that an installation adds are followed with the one that was
