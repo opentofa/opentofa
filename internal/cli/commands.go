@@ -126,6 +126,16 @@ func commands() []*command {
 			run:     destroy,
 		},
 		{
+			name: "console", arguments: "[options]",
+			summary: "show the values of expressions",
+			description: []string{
+				aboutStack,
+				"The expressions are read from the standard input, one on each line, or on several lines while a bracket is open. They can name all that the configuration declares, with the values of the state. exit, or the end of the input, ends it. Nothing is changed.",
+			},
+			options: []option{varOption, unitOption, sshOption},
+			run:     console,
+		},
+		{
 			name: "discover", arguments: "[options] HOST",
 			summary: "write what declares the packages of a machine as they are on it",
 			description: []string{
