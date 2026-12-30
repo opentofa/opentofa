@@ -207,37 +207,45 @@ func (d *device) claim(flags int) (*os.File, error) {
 	return claimed, err
 }
 
-// unused tells what uses the disk or one of its partitions. The kernel has the last
-// word, when the disk is claimed, but does not tell what it is.
+// unused refuses a disk in use. The kernel has the last word, when the disk is claimed,
+// but does not tell what uses it.
 func (d *device) unused() error {
-	partitions, err := d.partitions()
-	if err != nil {
+	use, err := d.use()
+	if err != nil || use == "" {
 		return err
 	}
-	const never = ": whatever is agreed, a disk in use is never erased"
+	return d.refuse("%s: whatever is agreed, a disk in use is never erased", use)
+}
+
+// use tells what uses the disk or one of its partitions, empty for nothing.
+func (d *device) use() (string, error) {
+	partitions, err := d.partitions()
+	if err != nil {
+		return "", err
+	}
 	numbers := map[string]bool{}
 	for _, sys := range append([]string{d.sys}, systemDirectories(partitions)...) {
 		numbers[attribute(sys, "dev")] = true
 		holders, err := os.ReadDir(filepath.Join(sys, "holders"))
 		if err != nil {
-			return err
+			return "", err
 		}
 		if len(holders) > 0 {
-			return d.refuse("%s holds it, which is LVM, RAID, encryption or the like%s", holders[0].Name(), never)
+			return holders[0].Name() + " holds it, which is LVM, RAID, encryption or the like", nil
 		}
 	}
 	mounts, err := os.ReadFile(mountInfo)
 	if err != nil {
-		return err
+		return "", err
 	}
 	for line := range strings.Lines(string(mounts)) {
 		if fields := strings.Fields(line); len(fields) > 4 && numbers[fields[2]] {
-			return d.refuse("it is mounted on %s%s", fields[4], never)
+			return "it is mounted on " + fields[4], nil
 		}
 	}
 	used, err := os.ReadFile(swaps)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
+		return "", err
 	}
 	nodes := []string{d.path()}
 	for _, one := range partitions {
@@ -245,10 +253,10 @@ func (d *device) unused() error {
 	}
 	for line := range strings.Lines(string(used)) {
 		if fields := strings.Fields(line); len(fields) > 0 && slices.Contains(nodes, fields[0]) {
-			return d.refuse("%s is used as swap%s", fields[0], never)
+			return fields[0] + " is used as swap", nil
 		}
 	}
-	return nil
+	return "", nil
 }
 
 func systemDirectories(partitions []kernelPartition) []string {
