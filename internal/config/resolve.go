@@ -377,6 +377,7 @@ func (r *resolver) repeat(known scope, times repetition, evaluate func(instance,
 	var list []cty.Value
 	for _, one := range instances {
 		value, valueDiags := evaluate(one, known.with(one.variables))
+		one.name(valueDiags)
 		diags = append(diags, valueDiags...)
 		if valueDiags.HasErrors() {
 			// The other instances would have the same errors.

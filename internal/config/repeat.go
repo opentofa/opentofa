@@ -6,6 +6,7 @@ package config
 import (
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/hashicorp/hcl/v2"
 	"github.com/zclconf/go-cty/cty"
@@ -62,6 +63,18 @@ type instance struct {
 	key    string
 	// variables are each or count.
 	variables map[string]cty.Value
+}
+
+// name tells in the errors of an instance which one has them: the others may have none.
+func (i instance) name(diags hcl.Diagnostics) {
+	if i.suffix == "" || i.suffix == unknownSuffix {
+		return
+	}
+	for _, diagnostic := range diags {
+		if diagnostic.Severity == hcl.DiagError {
+			diagnostic.Detail = strings.TrimSpace(diagnostic.Detail + " This is about the instance " + i.suffix + " of the block.")
+		}
+	}
 }
 
 // unknownSuffix is the one of the only instance of a block whose repetition is
