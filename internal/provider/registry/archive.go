@@ -11,6 +11,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"golang.org/x/mod/sumdb/dirhash"
@@ -24,12 +25,12 @@ const (
 )
 
 // Unpack puts the files of an archive in a new directory. The archive must have
-// one program whose name starts with the given one, at its root.
-func Unpack(archive, dir, program string) error {
-	return unpack(archive, dir, program, maxFiles, maxUnpacked)
+// one program whose name starts with one of the given ones, at its root.
+func Unpack(archive, dir string, programs ...string) error {
+	return unpack(archive, dir, programs, maxFiles, maxUnpacked)
 }
 
-func unpack(archive, dir, program string, files int, left int64) (err error) {
+func unpack(archive, dir string, programs []string, files int, left int64) (err error) {
 	reader, err := zip.OpenReader(archive)
 	if err != nil {
 		return err
@@ -63,13 +64,13 @@ func unpack(archive, dir, program string, files int, left int64) (err error) {
 		if err := root.MkdirAll(path.Dir(file.Name), 0o755); err != nil {
 			return err
 		}
-		written, err := unpackFile(root, file, isProgram(file.Name, program), left)
+		written, err := unpackFile(root, file, isProgram(file.Name, programs), left)
 		if err != nil {
 			return err
 		}
 		left -= written
 	}
-	_, err = findProgram(dir, program)
+	_, err = findProgram(dir, programs)
 	return err
 }
 
@@ -97,24 +98,26 @@ func unpackFile(root *os.Root, file *zip.File, executable bool, left int64) (wri
 
 // isProgram tells whether a name is the one of a provider, such as
 // terraform-provider-random or terraform-provider-random_v3.7.2_x5.
-func isProgram(name, program string) bool {
-	return name == program || strings.HasPrefix(name, program+"_") && !strings.Contains(name, "/")
+func isProgram(name string, programs []string) bool {
+	return slices.ContainsFunc(programs, func(program string) bool {
+		return name == program || strings.HasPrefix(name, program+"_") && !strings.Contains(name, "/")
+	})
 }
 
 // findProgram returns the path of the program of an unpacked archive.
-func findProgram(dir, program string) (string, error) {
+func findProgram(dir string, programs []string) (string, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return "", err
 	}
 	var found []string
 	for _, entry := range entries {
-		if entry.Type().IsRegular() && isProgram(entry.Name(), program) {
+		if entry.Type().IsRegular() && isProgram(entry.Name(), programs) {
 			found = append(found, filepath.Join(dir, entry.Name()))
 		}
 	}
 	if len(found) != 1 {
-		return "", fmt.Errorf("the archive has %d programs with the name %s, not one", len(found), program)
+		return "", fmt.Errorf("the archive has %d programs with the name %s, not one", len(found), strings.Join(programs, " or "))
 	}
 	return found[0], nil
 }

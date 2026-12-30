@@ -66,21 +66,27 @@ func (c *Client) releases(ctx context.Context, address Address) ([]Version, erro
 			if _, err := parseVersion(version); err != nil || seen[version] {
 				continue
 			}
-			start := address.program() + "_" + version + "_"
-			var platforms []Platform
-			hasSums := false
-			for _, asset := range one.Assets {
-				rest, ok := strings.CutPrefix(asset.Name, start)
-				hasSums = hasSums || ok && rest == sumsName
-				if name, isArchive := strings.CutSuffix(rest, ".zip"); ok && isArchive {
-					if platform, err := ParsePlatform(name); err == nil {
-						platforms = append(platforms, platform)
+			for _, program := range address.programs() {
+				start := program + "_" + version + "_"
+				var platforms []Platform
+				hasSums := false
+				for _, asset := range one.Assets {
+					rest, ok := strings.CutPrefix(asset.Name, start)
+					hasSums = hasSums || ok && rest == sumsName
+					if name, isArchive := strings.CutSuffix(rest, ".zip"); ok && isArchive {
+						if platform, err := ParsePlatform(name); err == nil {
+							platforms = append(platforms, platform)
+						}
 					}
 				}
-			}
-			if hasSums && len(platforms) > 0 {
-				seen[version] = true
-				versions = append(versions, Version{Version: version, Platforms: platforms})
+				if hasSums {
+					// These sums are the ones that are read, even when another name has some.
+					if len(platforms) > 0 {
+						seen[version] = true
+						versions = append(versions, Version{Version: version, Platforms: platforms})
+					}
+					break
+				}
 			}
 		}
 		if len(list) < releasesByPage {
@@ -88,7 +94,7 @@ func (c *Client) releases(ctx context.Context, address Address) ([]Version, erro
 		}
 	}
 	if len(versions) == 0 {
-		return nil, fmt.Errorf("no release has the files of a provider, %s_VERSION_%s and the archives", address.program(), sumsName)
+		return nil, fmt.Errorf("no release has the files of a provider, %s and the archives", sumsOf(address, "VERSION"))
 	}
 	return versions, nil
 }
@@ -96,13 +102,26 @@ func (c *Client) releases(ctx context.Context, address Address) ([]Version, erro
 // releaseOf returns where the files of a version are. The tag of a version is such as
 // v1.2.3, or 1.2.3.
 func releaseOf(address Address, version string, platform Platform) *Release {
-	start := address.program() + "_" + version + "_"
-	archive := start + platform.String() + ".zip"
-	at := func(tag string) *url.URL {
-		return &url.URL{Scheme: "https", Host: GitHub, Path: "/" + address.Namespace + "/" + address.Repository + "/releases/download/" + tag + "/"}
+	var all []*Release
+	for _, program := range address.programs() {
+		start := program + "_" + version + "_"
+		archive := start + platform.String() + ".zip"
+		for _, tag := range []string{"v" + version, version} {
+			base := &url.URL{Scheme: "https", Host: GitHub, Path: "/" + address.Namespace + "/" + address.Repository + "/releases/download/" + tag + "/"}
+			all = append(all, &Release{Filename: archive, ArchiveURL: archive, SumsURL: start + sumsName, SignatureURL: start + signatureName, base: base, program: program})
+		}
 	}
-	// The first file that is read tells which tag it is.
-	return &Release{Filename: archive, ArchiveURL: archive, SumsURL: start + sumsName, SignatureURL: start + signatureName, base: at("v" + version), otherBase: at(version)}
+	all[0].others = all[1:]
+	return all[0]
+}
+
+// sumsOf returns the names that the sums of a version can have.
+func sumsOf(address Address, version string) string {
+	var names []string
+	for _, program := range address.programs() {
+		names = append(names, program+"_"+version+"_"+sumsName)
+	}
+	return strings.Join(names, " or ")
 }
 
 // tooMany tells when GitHub answers again somebody who has no account.

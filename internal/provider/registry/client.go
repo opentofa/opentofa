@@ -75,8 +75,10 @@ type Release struct {
 	base *url.URL
 	// host is the one of the registry that has it.
 	host string
-	// otherBase is where the files may be instead, nil when it is known.
-	otherBase *url.URL
+	// program is the name of the program, which starts the names of the files.
+	program string
+	// others are where the release may be instead, under other names.
+	others []*Release
 }
 
 // Keys returns the keys of the publisher, in their text form.
@@ -148,7 +150,7 @@ func (c *Client) Release(ctx context.Context, address Address, version string, p
 	if err != nil {
 		return nil, err
 	}
-	release := &Release{host: address.Host}
+	release := &Release{host: address.Host, program: address.programs()[0]}
 	release.base, err = c.document(ctx, service.JoinPath(address.Namespace, address.Type, version, "download", platform.OS, platform.Arch), release)
 	if errors.Is(err, errNotFound) {
 		return nil, fmt.Errorf("the registry %s does not have the version %s for %s", address.Host, version, platform)
@@ -202,13 +204,21 @@ func (c *Client) File(ctx context.Context, release *Release, reference string) (
 	}
 	var text bytes.Buffer
 	_, err = c.get(onBehalfOf(ctx, release.host), from, &text, maxDocument, documentTimeout)
-	other := release.otherBase
-	release.otherBase = nil
-	if errors.Is(err, errNotFound) && other != nil {
-		release.base = other
-		return c.File(ctx, release, reference)
-	}
 	return text.Bytes(), err
+}
+
+// Sums returns the sums of a release. The first ones that are found tell which one it is.
+func (c *Client) Sums(ctx context.Context, release *Release) ([]byte, error) {
+	text, err := c.File(ctx, release, release.SumsURL)
+	for _, other := range release.others {
+		if !errors.Is(err, errNotFound) {
+			break
+		}
+		if text, err = c.File(ctx, other, other.SumsURL); err == nil {
+			*release = *other
+		}
+	}
+	return text, err
 }
 
 // Archive writes the archive of a release.

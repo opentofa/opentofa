@@ -254,18 +254,18 @@ func (i *Installer) download(ctx context.Context, address Address, lock *Lock, d
 	if !speaks(release.Protocols) {
 		return "", "", unspoken(lock.Version, release.Protocols)
 	}
-	// The name is signed: with it, another version cannot be given instead.
-	start := address.program() + "_" + lock.Version + "_"
-	filename := start + i.Platform.String() + ".zip"
-	if release.Filename != filename {
-		return "", "", fmt.Errorf("the registry gives the file %q instead of %s", release.Filename, filename)
-	}
-	text, err := i.client.File(ctx, release, release.SumsURL)
+	text, err := i.client.Sums(ctx, release)
 	if err != nil && errors.Is(err, errNotFound) && address.Repository != "" {
-		return "", "", fmt.Errorf("%s has no release %s with %s", address.Origin(), lock.Version, release.SumsURL)
+		return "", "", fmt.Errorf("%s has no release %s with %s", address.Origin(), lock.Version, sumsOf(address, lock.Version))
 	}
 	if err != nil {
 		return "", "", err
+	}
+	// The name is signed: with it, another version cannot be given instead.
+	start := release.program + "_" + lock.Version + "_"
+	filename := start + i.Platform.String() + ".zip"
+	if release.Filename != filename {
+		return "", "", fmt.Errorf("the registry gives the file %q instead of %s", release.Filename, filename)
 	}
 	if address.Repository != "" {
 		trust, err = i.authenticateRelease(ctx, address, release, lock, text)
@@ -289,7 +289,7 @@ func (i *Installer) download(ctx context.Context, address Address, lock *Lock, d
 		return "", "", err
 	}
 	unpacked = filepath.Join(dir, "package")
-	if err := Unpack(path, unpacked, address.program()); err != nil {
+	if err := Unpack(path, unpacked, address.programs()...); err != nil {
 		return "", "", err
 	}
 	if len(lock.Hashes) == 0 {

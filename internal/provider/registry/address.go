@@ -8,6 +8,7 @@ package registry
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -51,7 +52,7 @@ func ParseAddress(text string) (Address, error) {
 }
 
 // parseRepository reads what follows github.com/. The name of the provider is the one of
-// a repository such as terraform-provider-name, or comes after //.
+// a repository such as tofa-provider-name or terraform-provider-name, or comes after //.
 func parseRepository(text string) (Address, error) {
 	path, name, named := strings.Cut(text, "//")
 	owner, repository, _ := strings.Cut(path, "/")
@@ -60,8 +61,15 @@ func parseRepository(text string) (Address, error) {
 		return Address{}, fmt.Errorf("%q is not a repository of GitHub that has a provider, such as github.com/ORG/REPO", GitHub+"/"+text)
 	}
 	address := Address{Host: GitHub, Namespace: owner, Repository: repository, Type: name}
-	if usual := strings.TrimPrefix(repository, programStart); !named && usual != repository && partPattern.MatchString(usual) {
-		address.Type = usual
+	if named {
+		return address, nil
+	}
+	for _, form := range programForms {
+		rest, starts := strings.CutPrefix(repository, form.start)
+		if usual, ends := strings.CutSuffix(rest, form.end); starts && ends && partPattern.MatchString(usual) {
+			address.Type = usual
+			break
+		}
 	}
 	return address, nil
 }
@@ -96,7 +104,7 @@ func (a Address) String() string {
 	switch {
 	case a.Repository == "":
 		return a.Host + "/" + a.Namespace + "/" + a.Type
-	case a.Type == "" || a.Repository == a.program():
+	case a.Type == "" || slices.Contains(a.programs(), a.Repository):
 		return a.Origin()
 	}
 	return a.Origin() + "//" + a.Type
@@ -105,7 +113,23 @@ func (a Address) String() string {
 // Short returns the address without the default registry.
 func (a Address) Short() string { return strings.TrimPrefix(a.String(), DefaultHost+"/") }
 
-// program is the start of the names of the program and of the archives.
-func (a Address) program() string { return programStart + a.Type }
+// programs returns the names that the program can have, which also start the names of
+// the archives. A registry only knows the one of Terraform.
+func (a Address) programs() []string {
+	if a.Repository == "" {
+		return []string{"terraform-provider-" + a.Type}
+	}
+	var names []string
+	for _, form := range programForms {
+		names = append(names, form.start+a.Type+form.end)
+	}
+	return names
+}
 
-const programStart = "terraform-provider-"
+// programForms are what comes before and after the name of a provider in the one of its
+// program, the first ones first.
+var programForms = []struct{ start, end string }{
+	{"tofa-provider-", ""},
+	{"tofa-", "-provider"},
+	{"terraform-provider-", ""},
+}

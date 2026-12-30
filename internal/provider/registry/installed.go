@@ -91,7 +91,7 @@ func (i *Installed) ProgramFor(address Address, constraint Constraint, platform 
 	if !lock.Has(hash) {
 		return "", fmt.Errorf("%s is not what %s tells: it was changed, or %s does not know this platform yet. Run %s, which checks it again", dir, LockFile, LockFile, command)
 	}
-	program, err := findProgram(dir, address.program())
+	program, err := findProgram(dir, address.programs())
 	if err != nil {
 		return "", err
 	}

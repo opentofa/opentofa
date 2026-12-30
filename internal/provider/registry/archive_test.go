@@ -52,7 +52,7 @@ func TestUnpack(t *testing.T) {
 	if err := Unpack(archive, dir, testProgram); err != nil {
 		t.Fatal(err)
 	}
-	program, err := findProgram(dir, testProgram)
+	program, err := findProgram(dir, []string{testProgram})
 	if err != nil || filepath.Base(program) != testProgram+"_v1.0.0_x5" {
 		t.Fatalf("got %q and %v", program, err)
 	}
@@ -101,7 +101,7 @@ func TestUnpackRefuses(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			parent := t.TempDir()
-			err := unpack(writeArchive(t, tt.entries), filepath.Join(parent, "package"), testProgram, 3, 100)
+			err := unpack(writeArchive(t, tt.entries), filepath.Join(parent, "package"), []string{testProgram}, 3, 100)
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Errorf("got %v, want an error with %q", err, tt.want)
 			}
