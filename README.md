@@ -716,15 +716,13 @@ resource "system" "debian" {
 | `authorized_keys` | public keys that let `root` in over SSH. One of them is accepted by the live system: whoever installs the machine can still enter it |
 | `mirror` | mirror of Debian, `http://deb.debian.org/debian` by default |
 | `security_mirror` | mirror of its security updates, `http://security.debian.org/debian-security` by default |
+| `restart_timeout` | seconds to wait for the installed system after the restart, 900 by default |
 
 The user of the host is `root`, or the resource has `privileged = true`. The machine downloads about 230 MB, and
 the installation takes one to a few minutes. Nothing tells its progress.
 
-**Declare the other resources of the host once the installed system runs.** Until the machine restarts, they
-would change the live system, which is lost then.
-
 - It starts with UEFI, with or without Secure Boot, and with BIOS, whichever started the live system. With UEFI, the
-  firmware gets an entry `debian`, which comes first.
+  firmware gets an entry `debian`, which comes first unless the firmware forces another order.
 - It has the kernel, GRUB, an SSH server, the security updates of the day, and the packages `firmware-*` that the
   live system has. `/etc/fstab` names the file systems by UUID. Nothing mounts the partition `tofa-data`: use
   [`mount`](#mounts), with `source = "PARTLABEL=tofa-data"`.
@@ -738,29 +736,71 @@ These arguments are only read by the installation. Another value then only chang
 removed from `authorized_keys` still opens the machine**. Use [`hostname`](#name-of-the-machine),
 [`authorized_key`](#ssh-keys) and [`file`](#files) on the installed system.
 
+#### From a blank machine to a configured one
+
+One `tofa apply` prepares the disk, installs the system, restarts the machine, then applies the other resources
+of the host:
+
+1. Start the machine on the medium of the live system. Its console shows an address and the fingerprint of its SSH key.
+2. Put both in the `host`, and declare `disk`, `system` and all that the machine is to have.
+3. Run `tofa apply`.
+
+```console
+$ tofa apply
+...
+system.debian on web1: create
+  installed, then THE MACHINE RESTARTS to run it: the rest of this host is applied after that
+...
+package.nginx on web1: create
+  once system.debian runs, whatever it brings there: that is overwritten
+  name: nginx
+
+Plan: 3 to create, and RESTARTS web1.
+```
+
+- Nothing else is ever applied to the live system: the plan does not look there for the other resources of the host, and the
+  machine itself refuses them. So the plan cannot tell which files Debian brings: the apply replaces those that
+  are declared, but only on a system that it has just installed.
+- Only a `disk` of the same host can come before a `system`. What comes from another host can.
+- The other resources wait for the system without `depends_on`, and so does a provider that goes through a
+  [tunnel](#tunnels) to this host. A [provider that runs on it](#providers-on-a-machine) is refused until the system runs.
+- The medium can stay in the machine when the firmware starts the disk first: with UEFI, when it keeps the entry
+  `debian` first. With BIOS, put the disk before the medium in the boot order: a blank disk is skipped.
+
 #### Key of the installed system
 
 The installation makes a new SSH key for the machine. tofa reads its fingerprint over the connection to the live
-system, whose key was checked, and keeps it in the state as `host_key`. Before the machine restarts:
+system, whose key was checked, and keeps it in the state before the restart. After it, this key is
+the only one that tofa accepts. **Nothing is to be copied**: `host_key` can stay the one of the live system, and the
+next plan is empty. When `host_key` has another key than the one that the host had during the installation, this one counts.
 
-```console
-$ tofa state show system.debian
-host_key        = "SHA256:TltbxaqAKmwgP/tbRcBLKof/IaF7Z/hMW/okyGYMV/w"
-...
-```
+After the restart, `apply` stops with an error in these cases, and the installation is kept. Once the machine is
+repaired, `apply` goes on from there:
 
-Add it to the `host_key` of the host, which accepts a list:
+| What happens | What to do |
+| --- | --- |
+| the machine shows another key: it started on its medium again, in a loop when the firmware prefers it, or another machine answers | remove the medium or put the disk first, then restart the machine |
+| it shows the same key as before: it did not restart, or came back on the live system | look at its console, then restart it without the medium |
+| it does not answer within `restart_timeout` | look at its console: it may be slow, have another address, or not start from its disk |
 
-```hcl
-host_key = [
-  "SHA256:PhMQDKrTjWAF6hCqWYzCXqUfWMXjUHGCPzOAQbcQdpM", # live system
-  "SHA256:TltbxaqAKmwgP/tbRcBLKof/IaF7Z/hMW/okyGYMV/w", # installed system
-]
-```
+`Ctrl-C` ends the wait, and a crash loses nothing: when the installed system is not running yet, the next `apply` restarts
+the machine or finds it restarted. It then stops before it replaces a file that Debian brought, so that a new plan shows it.
 
-Then restart the machine, and run `tofa plan`: it is empty. Remove the medium of the live system first, unless the machine
-starts with UEFI: it prefers the installed system then. No key is
-trusted without a check. You can then remove the one of the live system from `host_key`: it no longer exists.
+**When the live system answers later at this address, everything is refused**: nothing is installed again by itself. Remove the
+medium and restart the machine. To install it again, put the new fingerprint in `host_key`, use `tofa state rm`
+for the `system` and the `disk`, then set `erase`.
+
+#### Installation and options of apply
+
+| With | What happens |
+| --- | --- |
+| a [saved plan](#saved-plan) | it can install and restart the machine. It is refused once the state or the machine is no longer the same |
+| `-auto-approve` | nothing is asked, not even before the restart |
+| `-wave` | a machine is in one wave from its disk to its health checks. When its restart fails, it stays unfinished and comes first in the next apply |
+| `-host`, `-label` | the other machines are neither installed nor restarted |
+| `-parallelism` | a machine that restarts keeps its place while tofa waits for it |
+| `prevent_destroy` | it does not prevent an installation, which deletes nothing that the state has |
+| a [stack](#stacks) | put the `disk`, the `system` and the rest of the host in one unit. Another unit has its own state: it needs the key of the installed system in `host_key` |
 
 #### Plan of a system
 
@@ -769,12 +809,12 @@ trusted without a check. You can then remove the one of the live system from `ho
 - An installation that was interrupted is not taken for a system: the next `apply` starts it again on the same
   partitions. It goes on by itself when only the connection was lost: until it ends, `plan` and `apply` tell that
   it is still going on. The next `apply` then adopts the system, if it was asked for with the same arguments.
-- Nothing is installed over a finished system. To install again, start the live system, use `tofa state rm` for
-  the `system` and the `disk`, then set `erase`.
+- Nothing is installed over a finished system.
 - The installed system is recognised by an identifier, in the state and in its file `/etc/tofa/system.json`. When its SSH key or the
   UUID of its root changes, the plan tells it, and `apply` changes the state only. With another
   identifier, or on another disk, the plan stops, until `tofa state rm`.
-- Removing the resource, or `destroy`, leaves the system as it is.
+- Removing the resource, or `destroy`, leaves the system as it is. tofa then forgets its key: the plan shows the one to put
+  in `host_key`.
 
 ### Name of the machine
 
@@ -1961,6 +2001,9 @@ A change has:
 | `host` | the name of the host, if any |
 | `action` | `create`, `update`, `replace`, `delete`, `run`, or, when only the state changes, `adopt`, `refresh`, `rename` or `forget`; `no change` when the apply has to look first |
 | `unanswered` | `true` when the machine cannot tell yet whether it is done: the apply looks again |
+| `restarts` | `true` when the machine restarts to run the [system](#installation-of-a-system) that is installed |
+| `after_system` | address of the `system` that the change waits for |
+| `may_overwrite` | `true` when what this system brings is overwritten, which the plan cannot show |
 | `drifted` | whether it changed outside of tofa since it was last applied |
 | `spared` | `true` when the object is left as it is instead of being deleted, as `destroy = false` tells |
 | `purged` | `true` when a package is deleted with its [configuration files](#purge) |
