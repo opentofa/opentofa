@@ -40,8 +40,11 @@ func (Download) Arguments() map[string]Argument {
 	arguments["mode"] = Argument{Check: checkMode}
 	arguments["sha256"] = Argument{Required: true, Check: checkSum}
 	arguments["url"] = Argument{Required: true, Option: true, Check: func(value string) string {
+		if strings.HasPrefix(value, ociScheme) {
+			return checkRepository(value)
+		}
 		if !strings.HasPrefix(value, "https://") && !strings.HasPrefix(value, "http://") || strings.ContainsAny(value, " \n\r\t") {
-			return "The address of a download starts with https:// or http://."
+			return "The address of a download starts with https://, http:// or oci://."
 		}
 		return ""
 	}}
@@ -99,7 +102,7 @@ func (d Download) Write(root string, object *Object) error {
 			if _, err := io.Copy(file, old); err != nil {
 				return err
 			}
-		} else if err := fetch(object.Options["url"], file.Name()); err != nil {
+		} else if err := fetch(object.Options["url"], want, file.Name()); err != nil {
 			return err
 		}
 		if _, err := file.Seek(0, io.SeekStart); err != nil {
@@ -115,8 +118,11 @@ func (d Download) Write(root string, object *Object) error {
 
 // fetch writes what an address holds in a file, with a program of the machine:
 // the agent stays small, and uses the proxy and the authorities of the
-// machine.
-func fetch(url, path string) error {
+// machine. The sum names the file in an OCI registry.
+func fetch(url, sum, path string) error {
+	if strings.HasPrefix(url, ociScheme) {
+		return fetchBlob(url, sum, path)
+	}
 	_, err := output("/", "curl", "--fail", "--silent", "--show-error", "--location", "--globoff",
 		"--connect-timeout", "20", "--retry", "3", "--output", path, "--", url)
 	if errors.Is(err, exec.ErrNotFound) {
