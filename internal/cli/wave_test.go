@@ -5,6 +5,7 @@ package cli
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -79,4 +80,40 @@ func TestWavesOfAStack(t *testing.T) {
 	_, stderr := run(t, ExitError, "", "-chdir="+live, "apply", "-auto-approve", "-wave", "1", "-max-failures", "1")
 	wantContains(t, stderr, "stopped at unit.a")
 	wantText(t, files+"/b", "a\n")
+}
+
+// TestStoppedWaves goes on after waves that stopped, with a saved plan, and forgets a host.
+func TestStoppedWaves(t *testing.T) {
+	newOffline(t)
+	files := t.TempDir()
+	dir, text := t.TempDir(), ""
+	for _, name := range []string{"a", "b", "c"} {
+		text += "host \"" + name + "\" {\n  address = \"" + name + "\"\n}\n" +
+			"resource \"file\" \"" + name + "\" {\n  host = host." + name + "\n  path = \"" + filepath.Join(files, name) + "\"\n  content = \"1\\n\"\n}\n" +
+			"action \"health_check\" \"" + name + "\" {\n  host = host." + name + "\n  command = \"test ! -e " + filepath.Join(files, "broken") + "\"\n  tries = 1\n}\n"
+	}
+	overwrite(t, filepath.Join(dir, "main.hcl"), text)
+	overwrite(t, filepath.Join(files, "broken"), "")
+	_, stderr := run(t, ExitError, "", "-chdir="+dir, "apply", "-auto-approve", "-wave", "1")
+	wantContains(t, stderr, "wave 1 of 3: 1 of its 1 machines failed")
+	wantAbsent(t, filepath.Join(files, "b"))
+
+	planFile := filepath.Join(t.TempDir(), "plan")
+	stdout, _ := run(t, ExitOK, "", "-chdir="+dir, "plan", "-out", planFile)
+	wantContains(t, stdout, "Waves: a | b, c.")
+	wantContains(t, stdout, "first, as the last apply did not finish them: a")
+	_, stderr = run(t, ExitError, "", "-chdir="+dir, "apply", planFile)
+	wantContains(t, stderr, "wave 1 of 2: 1 of its 1 machines failed")
+	wantAbsent(t, filepath.Join(files, "b"))
+
+	stdout, _ = run(t, ExitOK, "", "-chdir="+dir, "state", "rm", "host.a")
+	wantContains(t, stdout, "host.a: the next apply no longer starts with it")
+	if err := os.Remove(filepath.Join(files, "broken")); err != nil {
+		t.Fatal(err)
+	}
+	stdout, _ = run(t, ExitOK, "", "-chdir="+dir, "apply", "-auto-approve")
+	if strings.Contains(stdout, "Waves:") {
+		t.Errorf("got waves in %s", stdout)
+	}
+	wantText(t, filepath.Join(files, "c"), "1\n")
 }
