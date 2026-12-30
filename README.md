@@ -680,6 +680,98 @@ that does 120 readings per second; `apply` does it three times.
   plan refuses it, with a new fingerprint, unless it is empty.
 - To prepare again a disk that the state has, start the live system, use `tofa state rm`, then set `erase`.
 
+### Installation of a system
+
+`system` installs Debian 13 (trixie) on a disk that [`disk`](#disks) prepares, from the live system, on
+an amd64 machine:
+
+```hcl
+host "web1" {
+  address  = "10.0.0.11"
+  user     = "root"
+  host_key = "SHA256:PhMQDKrTjWAF6hCqWYzCXqUfWMXjUHGCPzOAQbcQdpM" # shown by the live system
+}
+
+resource "disk" "system" {
+  host   = host.web1
+  device = "/dev/disk/by-id/nvme-Samsung_SSD_980_S64DNX0R"
+}
+
+resource "system" "debian" {
+  host            = host.web1
+  disk            = disk.system.device
+  hostname        = "web1.example.org"
+  authorized_keys = ["ssh-ed25519 AAAA... laptop"]
+}
+```
+
+| Argument | Meaning |
+| --- | --- |
+| `disk` | the disk: a reference to a `disk` of the same host |
+| `hostname` | name of the machine |
+| `authorized_keys` | public keys that let `root` in over SSH. One of them is accepted by the live system: whoever installs the machine can still enter it |
+| `mirror` | mirror of Debian, `http://deb.debian.org/debian` by default |
+| `security_mirror` | mirror of its security updates, `http://security.debian.org/debian-security` by default |
+
+The user of the host is `root`, or the resource has `privileged = true`. The machine downloads about 230 MB, and
+the installation takes one to a few minutes. Nothing tells its progress.
+
+**Declare the other resources of the host once the installed system runs.** Until the machine restarts, they
+would change the live system, which is lost then.
+
+- It starts with UEFI, with or without Secure Boot, and with BIOS, whichever started the live system. With UEFI, the
+  firmware gets an entry `debian`, which comes first.
+- It has the kernel, GRUB, an SSH server, the security updates of the day, and the packages `firmware-*` that the
+  live system has. `/etc/fstab` names the file systems by UUID. Nothing mounts the partition `tofa-data`: use
+  [`mount`](#mounts), with `source = "PARTLABEL=tofa-data"`.
+- Its network is the one of the live system: DHCP, or the fixed address that was given to it. The files are in
+  `/etc/systemd/network`. The console of the kernel is the same too.
+- No password is set, not even for `root`: nobody logs in on the console, and SSH only accepts keys.
+- The signatures of the packages are checked with the keys of Debian that the live system has, whatever the mirror is.
+  No option disables this.
+
+These arguments are only read by the installation. Another value then only changes the state: **a key that is
+removed from `authorized_keys` still opens the machine**. Use [`hostname`](#name-of-the-machine),
+[`authorized_key`](#ssh-keys) and [`file`](#files) on the installed system.
+
+#### Key of the installed system
+
+The installation makes a new SSH key for the machine. tofa reads its fingerprint over the connection to the live
+system, whose key was checked, and keeps it in the state as `host_key`. Before the machine restarts:
+
+```console
+$ tofa state show system.debian
+host_key        = "SHA256:TltbxaqAKmwgP/tbRcBLKof/IaF7Z/hMW/okyGYMV/w"
+...
+```
+
+Add it to the `host_key` of the host, which accepts a list:
+
+```hcl
+host_key = [
+  "SHA256:PhMQDKrTjWAF6hCqWYzCXqUfWMXjUHGCPzOAQbcQdpM", # live system
+  "SHA256:TltbxaqAKmwgP/tbRcBLKof/IaF7Z/hMW/okyGYMV/w", # installed system
+]
+```
+
+Then restart the machine, and run `tofa plan`: it is empty. Remove the medium of the live system first, unless the machine
+starts with UEFI: it prefers the installed system then. No key is
+trusted without a check. You can then remove the one of the live system from `host_key`: it no longer exists.
+
+#### Plan of a system
+
+- `plan` stops, and so does `apply`, when the partitions are not those that `disk` made and that the state has, when the disk is in
+  use, or when the partition of the system holds something that no installation made there. Nothing is ever formatted.
+- An installation that was interrupted is not taken for a system: the next `apply` starts it again on the same
+  partitions. It goes on by itself when only the connection was lost: until it ends, `plan` and `apply` tell that
+  it is still going on. The next `apply` then adopts the system, if it was asked for with the same arguments.
+- Nothing is installed over a finished system. To install again, start the live system, use `tofa state rm` for
+  the `system` and the `disk`, then set `erase`.
+- The installed system is recognised by an identifier, in the state and in its file `/etc/tofa/system.json`. When its SSH key or the
+  UUID of its root changes, the plan tells it, and `apply` changes the state only. With another
+  identifier, or on another disk, the plan stops, until `tofa state rm`.
+- Removing the resource, or `destroy`, leaves the system as it is.
+
 ### Name of the machine
 
 `hostname` sets the name of the machine, given by `name`. It does not change
