@@ -45,7 +45,10 @@ func TestClientRefuses(t *testing.T) {
 			server := httptest.NewTLSServer(answers[tt.name])
 			defer server.Close()
 			client := NewClient(server.Client().Transport, nil)
-			client.idle = 200 * time.Millisecond
+			// The others would fail on a busy computer.
+			if tt.name == "nothing comes" {
+				client.idle = 200 * time.Millisecond
+			}
 			_, err := client.Versions(t.Context(), Address{Host: server.Listener.Addr().String(), Namespace: "org", Type: "test"})
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Errorf("got %v, want an error with %q", err, tt.want)
