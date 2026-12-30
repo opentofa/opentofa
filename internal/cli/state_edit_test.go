@@ -92,6 +92,25 @@ func TestStateShow(t *testing.T) {
 	run(t, ExitUsage, "", "state", "show")
 }
 
+func TestStateRemove(t *testing.T) {
+	dir, files := several(t, "")
+	t.Chdir(dir)
+	stdout, _ := run(t, ExitOK, "", "state", "rm", "-dry-run", "file.many")
+	wantContains(t, stdout, `file.many["a"]: would be forgotten`)
+	stdout, _ = run(t, ExitOK, "", "state", "list")
+	wantContains(t, stdout, "file.many")
+	// Nothing is done when one of the names has no meaning.
+	run(t, ExitError, "", "state", "rm", "file.many", "file.none")
+	stdout, _ = run(t, ExitOK, "", "state", "rm", "file.many", "test_thing.a")
+	wantContains(t, stdout, "file.many[\"a\"]: forgotten, nothing else was changed\nfile.many[\"b\"]: forgotten")
+	stdout, _ = run(t, ExitOK, "", "state", "list")
+	if stdout != "file.secret\n" {
+		t.Errorf("got %q, want the rest", stdout)
+	}
+	wantText(t, files+"/a", "hello\n")
+	run(t, ExitUsage, "", "state", "rm")
+}
+
 func TestStatePullAndPush(t *testing.T) {
 	dir, _ := several(t, "")
 	pulled, _ := run(t, ExitOK, "", "-chdir="+dir, "state", "pull")
