@@ -11,17 +11,14 @@ import (
 	"github.com/opentofa/opentofa/internal/config"
 	"github.com/opentofa/opentofa/internal/plan"
 	"github.com/opentofa/opentofa/internal/provider/registry"
+	"github.com/opentofa/opentofa/internal/state"
 )
 
 // savePlan puts a plan in a file, and tells how to apply it.
-func savePlan(changes *plan.Plan, from source, sum string, locks registry.Locks, path string, stdout, stderr io.Writer) error {
+func savePlan(changes *plan.Plan, home, sum string, locks registry.Locks, path string, stdout, stderr io.Writer) error {
 	key, err := keyFile()
 	if err != nil {
 		return err
-	}
-	home := from.home
-	if home == "" {
-		home = from.dir
 	}
 	saved, err := changes.Save(home, sum, locks)
 	if err != nil {
@@ -70,8 +67,10 @@ func readTrustedPlan(path string) (*plan.Saved, string, error) {
 // state in clear now.
 func keepsInClear(saved *plan.Saved) (bool, error) {
 	dir := saved.Configuration.Dir
-	if filepath.Clean(saved.Home) == filepath.Clean(dir) {
-		at, err := placeOf(newSource(dir))
+	if configuration, _ := state.WorkspaceAt(saved.Home); filepath.Clean(configuration) == filepath.Clean(dir) {
+		from := newSource(dir)
+		from.isBase = true
+		at, err := placeOf(from)
 		return at.inClear, err
 	}
 	// The home of a unit is .tofa/units/NAME, next to its stack.

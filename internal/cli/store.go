@@ -44,9 +44,13 @@ type place struct {
 	inClear bool
 }
 
-// placeOf returns the place of the state of a configuration, or of a unit.
+// placeOf returns the place of the state of a configuration, in the workspace that is
+// used, or of a unit.
 func placeOf(from source) (place, error) {
 	if from.stack != nil {
+		if os.Getenv("TOFA_WORKSPACE") != "" && !from.isBase {
+			return place{}, errStackWorkspace
+		}
 		var bucket *state.Bucket
 		if backend := from.stack.Backend; backend != nil {
 			bucket = &state.Bucket{Bucket: backend.Bucket, Path: backend.Path + "/" + from.unit.Name, Region: backend.Region, Endpoint: backend.Endpoint}
@@ -57,7 +61,15 @@ func placeOf(from source) (place, error) {
 	if diags.HasErrors() {
 		return place{}, &configurationError{Diagnostics: diags, files: files}
 	}
-	return place{from.dir, (*state.Bucket)(declared.Backend), declared.Clear}, nil
+	at := place{from.dir, (*state.Bucket)(declared.Backend), declared.Clear}
+	if from.isBase {
+		return at, nil
+	}
+	name, err := workspaceOf(from.dir)
+	if err != nil {
+		return place{}, err
+	}
+	return at.in(name)
 }
 
 // store returns the state of a configuration, or of a unit, and the file of its
@@ -129,8 +141,11 @@ func remoteOutputs(source *config.RemoteState) (map[string]*state.Output, error)
 			saved.InClear()
 		}
 	} else {
+		// The workspace that is used here is not one of that configuration.
+		other := newSource(source.Directory)
+		other.isBase = true
 		var err error
-		if saved, err = storeOf(newSource(source.Directory)); err != nil {
+		if saved, err = storeOf(other); err != nil {
 			return nil, err
 		}
 	}

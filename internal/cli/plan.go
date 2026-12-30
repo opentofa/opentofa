@@ -102,6 +102,7 @@ type planner func(*config.Config, *state.Store, plan.Connect) (*plan.Plan, hcl.D
 // the exit code is not ExitOK, and must be closed otherwise. To recall takes the
 // objects of the providers as they are, when no change of them is planned.
 func makePlan(planned planner, recall bool, from source, store *state.Store, stdout, stderr io.Writer) (*plan.Plan, int) {
+	tellWorkspace(store, stderr)
 	recorded, err := store.Read()
 	if err != nil {
 		return nil, failure(stderr, err)
@@ -156,7 +157,7 @@ func makePlan(planned planner, recall bool, from source, store *state.Store, std
 		}
 	}
 	if err == nil && from.out != "" {
-		err = savePlan(changes, from, sum, installed.Locks(), from.out, messages, stderr)
+		err = savePlan(changes, store.Home(), sum, installed.Locks(), from.out, messages, stderr)
 	}
 	if err == nil && from.asJSON {
 		err = describePlan(changes, stdout)

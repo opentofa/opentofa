@@ -15,6 +15,7 @@ func variables() []option {
 	return []option{
 		{"TOFA_VAR_NAME", "", "The value of the variable NAME of the configuration, unless -var gives one. Prefer it for a secret: the other users of the computer can see the options of a command."},
 		{"TOFA_KEY_FILE", "", "The file of the key of the states, instead of tofa/key.txt in the configuration directory of the user."},
+		{"TOFA_WORKSPACE", "", "The workspace that the commands work on, instead of the one that tofa workspace select chose."},
 		{"TOFA_CREDENTIALS_FILE", "", "The file of the tokens of the registries, instead of tofa/credentials.json in the configuration directory of the user."},
 		{"TOFA_CACHE_DIR", "", "The directory of the installed providers and modules, instead of tofa in the cache directory of the user."},
 		{"TOFA_LOG", "", "The level of the logs: trace, debug, info, warn, error or off, the default."},

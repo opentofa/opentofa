@@ -15,10 +15,10 @@ func TestDirectoryAsAnArgument(t *testing.T) {
 	dir := "live/web"
 	makeDirectories(t, dir, "a b")
 	arguments := map[string][]string{
-		"discover": {"web1"}, "force-unlock": {"a"}, "import": {"file.a", "b"}, "providers mirror": {"target"},
-		"run": {"action.command.a"}, "state mv": {"file.a", "file.b"}, "state push": {"file"},
-		"state replace-provider": {"a", "b"}, "state show": {"file.a"}, "taint": {"file.a"},
-		"untaint": {"file.a"},
+		"discover": {"web1"}, "force-unlock": {"a"}, "import": {"file.a", "b"},
+		"providers mirror": {"target"}, "run": {"action.command.a"}, "state mv": {"file.a", "file.b"},
+		"state push": {"file"}, "state replace-provider": {"a", "b"}, "state show": {"file.a"}, "taint": {"file.a"},
+		"untaint": {"file.a"}, "workspace delete": {"a"}, "workspace new": {"a"}, "workspace select": {"a"},
 	}
 	takePaths := map[string]bool{"fmt": true, "login": true, "logout": true, "validate": true}
 	for _, one := range allCommands() {

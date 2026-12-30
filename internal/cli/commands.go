@@ -525,5 +525,55 @@ func commands() []*command {
 			related: []string{"init"},
 			run:     withoutInput(showVersion),
 		},
+		{
+			name:    "workspace",
+			summary: "keep several states of one configuration",
+			description: []string{
+				"Each workspace of a configuration has its own state. The default one is where the state is without workspaces. A stack has none: its units have a state each.",
+			},
+			subcommands: []*command{
+				{
+					name: "workspace delete", arguments: "[options] NAME",
+					summary: "delete a workspace and its state",
+					description: []string{
+						"What it manages is not removed: a workspace that still manages something is refused. The default workspace and the selected one cannot be deleted.",
+					},
+					options: []option{{"force", "", "also when it still manages something, which nothing manages then"}},
+					run:     withoutInput(deleteWorkspace),
+				},
+				{
+					name: "workspace list", arguments: "[options]",
+					summary: "list the workspaces, with a star before the one that is used",
+					description: []string{
+						"They are those that this computer knows and, for a state in a bucket, those that have a state there.",
+					},
+					run: withoutInput(listWorkspaces),
+				},
+				{
+					name: "workspace new", arguments: "[options] NAME",
+					summary: "create a workspace and select it",
+					description: []string{
+						"Its state is empty: the next apply creates all that the configuration declares, or adopts what is already right.",
+					},
+					run: withoutInput(newWorkspace),
+				},
+				{
+					name: "workspace select", arguments: "[options] NAME",
+					summary: "have the next commands work on a workspace",
+					description: []string{
+						"The choice is kept on this computer, next to the state. TOFA_WORKSPACE goes before it.",
+					},
+					run: withoutInput(selectWorkspace),
+				},
+				{
+					name: "workspace show", arguments: "[options]",
+					summary: "show the name of the workspace that is used",
+					description: []string{
+						"It is the default one, the one that was selected, or the one that TOFA_WORKSPACE names.",
+					},
+					run: withoutInput(showWorkspace),
+				},
+			},
+		},
 	}
 }

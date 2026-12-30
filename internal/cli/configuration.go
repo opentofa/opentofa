@@ -24,6 +24,9 @@ type source struct {
 	dir string
 	// home is the directory next to which the state is, empty for dir.
 	home string
+	// isBase leaves out the workspace that was selected: the state is the one of the
+	// default workspace.
+	isBase bool
 	// unitName is the unit that the command works on, empty for all.
 	unitName string
 	// stack is set for a unit, whose variables get the values.
