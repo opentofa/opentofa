@@ -135,6 +135,9 @@ func (Package) ReadWith(root, name string, brought []string) (*Object, error) {
 	if err != nil || version == "" {
 		return nil, err
 	}
+	if u, err := unfinishedWith(root, name); err != nil || u != nil {
+		return nil, err
+	}
 	object := &Object{Attributes: map[string]string{"name": name, "version": version}}
 	if len(brought) > 0 {
 		installed, err := manager.installed(root)
@@ -182,7 +185,11 @@ func (Package) Installed(root string) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return manager.installed(root)
+	versions, err := manager.installed(root)
+	if err != nil {
+		return nil, err
+	}
+	return versions, asBefore(root, versions)
 }
 
 // Prune removes the packages of a list that were installed for others, once
@@ -276,7 +283,19 @@ func (Package) Write(root string, object *Object) error {
 	if err != nil {
 		return err
 	}
-	return manager.install(root, object.Attributes["name"], object.Attributes["version"])
+	name, version := object.Attributes["name"], object.Attributes["version"]
+	if manager, ok := manager.(resumer); ok {
+		resumed, err := resumeWith(root, manager, name, version)
+		if err != nil {
+			return err
+		}
+		if resumed {
+			if found, err := manager.version(root, name); err != nil || found != "" && (version == "" || found == version) {
+				return err
+			}
+		}
+	}
+	return manager.install(root, name, version)
 }
 
 // Removable tells that a package that was already installed is kept: the

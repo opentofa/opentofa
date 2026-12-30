@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"slices"
@@ -102,27 +103,44 @@ func (dnf) files(root string, names ...string) ([]string, error) {
 	return paths, nil
 }
 
-func (dnf) install(root, name, version string) error {
-	if err := updateLists(root, "dnf", "--quiet", "--refresh", "makecache"); err != nil {
+func (d dnf) install(root, name, version string) error {
+	wanted, err := d.find(root, name, version)
+	if err != nil {
 		return err
+	}
+	u := &unfinished{Name: name, Version: version}
+	if err := d.transaction(root, u, wanted); err != nil {
+		return u.failed(root, err, d.instances)
+	}
+	return u.done(root)
+}
+
+// find returns how dnf names a package that it can install.
+func (dnf) find(root, name, version string) (string, error) {
+	if err := updateLists(root, "dnf", "--quiet", "--refresh", "makecache"); err != nil {
+		return "", err
 	}
 	// dnf would also take a group or what another package provides.
 	list, err := output(root, "dnf", "--quiet", "repoquery", "--queryformat", "%{name} %{evr}\n", name)
 	if err != nil {
-		return err
+		return "", err
 	}
 	versions := versionsOf(list, name)
 	if len(versions) == 0 {
-		return fmt.Errorf("dnf has no package named %s", name)
+		return "", fmt.Errorf("dnf has no package named %s", name)
 	}
-	wanted := name
-	if version != "" {
-		if !slices.Contains(versions, version) {
-			return fmt.Errorf("dnf has no version %s of %s, but %s", version, name, strings.Join(slices.Compact(versions), ", "))
-		}
-		wanted += "-" + version
+	if version == "" {
+		return name, nil
 	}
-	plan, err := output(root, "dnf", "--assumeno", "install", wanted)
+	if !slices.Contains(versions, version) {
+		return "", fmt.Errorf("dnf has no version %s of %s, but %s", version, name, strings.Join(slices.Compact(versions), ", "))
+	}
+	return name + "-" + version, nil
+}
+
+// transaction installs packages, once it is noted what it changes.
+func (d dnf) transaction(root string, u *unfinished, wanted ...string) error {
+	plan, err := output(root, "dnf", append([]string{"--assumeno", "install"}, wanted...)...)
 	// Not going on is a failure for dnf.
 	if err != nil && !strings.Contains(plan+err.Error(), "Operation aborted") {
 		return err
@@ -130,8 +148,107 @@ func (dnf) install(root, name, version string) error {
 	if replaced := replacedPackages(plan); len(replaced) > 0 {
 		return wouldRemove(replaced)
 	}
-	_, err = output(root, "dnf", "--quiet", "--assumeyes", "install", wanted)
+	installed, err := d.instances(root)
+	if err != nil {
+		return err
+	}
+	if u.Before == nil {
+		u.Before = map[string][]string{}
+	}
+	for _, name := range append(plannedPackages(plan), u.Name) {
+		if _, known := u.Before[name]; !known {
+			u.Before[name] = installed[name]
+		}
+	}
+	if err := u.save(root); err != nil {
+		return err
+	}
+	_, err = output(root, "dnf", append([]string{"--quiet", "--assumeyes", "install"}, wanted...)...)
 	return err
+}
+
+// plannedPackages returns the names in the lines of a transaction shown by dnf: a line
+// for each package starts with one space, and what is about it with more.
+func plannedPackages(plan string) []string {
+	var names []string
+	for line := range strings.Lines(plan) {
+		if len(line) > 1 && line[0] == ' ' && line[1] != ' ' {
+			if name := strings.Fields(line)[0]; name != "Package" { // The title of the table.
+				names = append(names, name)
+			}
+		}
+	}
+	return names
+}
+
+// instances returns all that is installed of each package, as rpm names it.
+func (dnf) instances(root string) (map[string][]string, error) {
+	list, err := output(root, "rpm", "--query", "--all", "--queryformat", "%{NAME} %{NVRA}\n")
+	if err != nil {
+		return nil, err
+	}
+	instances := map[string][]string{}
+	for line := range strings.Lines(list) {
+		if fields := strings.Fields(line); len(fields) == 2 {
+			instances[fields[0]] = append(instances[fields[0]], fields[1])
+		}
+	}
+	return instances, nil
+}
+
+// resume installs again what an interrupted installation brought. Rpm may have it as
+// installed although its files are empty, as after a power cut, and its scripts did not
+// all run: it first forgets it, without touching a file, so that the scripts run as they
+// do for a new package, or for a new version when the former one is still there.
+func (d dnf) resume(root string, u *unfinished) error {
+	wanted, err := d.find(root, u.Name, u.Version)
+	if err != nil {
+		return err
+	}
+	installed, err := d.instances(root)
+	if err != nil {
+		return err
+	}
+	var forgotten, names, again []string
+	for _, name := range slices.Sorted(maps.Keys(u.Before)) {
+		before := u.Before[name]
+		isFormer := func(one string) bool { return slices.Contains(before, one) }
+		brought := slices.DeleteFunc(slices.Clone(installed[name]), isFormer)
+		switch {
+		case len(brought) == 0:
+		case len(before) == 0 || slices.ContainsFunc(installed[name], isFormer):
+			forgotten, names = append(forgotten, brought...), append(names, name)
+		default:
+			// The former version is gone: forgetting this one would lose the package.
+			again = append(again, brought...)
+		}
+	}
+	if len(forgotten) > 0 {
+		if _, err := output(root, "rpm", append([]string{"--erase", "--justdb", "--nodeps", "--noscripts", "--notriggers"}, forgotten...)...); err != nil {
+			return err
+		}
+	}
+	if len(again) > 0 {
+		if _, err := output(root, "dnf", append([]string{"--quiet", "--assumeyes", "reinstall"}, again...)...); err != nil {
+			return fmt.Errorf("%w\nWhen the repositories no longer have these versions, install others with dnf upgrade: %s", err, strings.Join(again, ", "))
+		}
+	}
+	if err := d.transaction(root, u, wanted); err != nil {
+		return err
+	}
+	// The package may no longer need all that it brought, whose files are there.
+	if installed, err = d.instances(root); err != nil {
+		return err
+	}
+	names = slices.DeleteFunc(names, func(name string) bool {
+		return slices.ContainsFunc(installed[name], func(one string) bool { return !slices.Contains(u.Before[name], one) })
+	})
+	if len(names) > 0 {
+		if err := d.transaction(root, u, names...); err != nil {
+			return err
+		}
+	}
+	return completeConfiguration(root, d, u.fresh(), ".rpmnew")
 }
 
 // replacedPackages returns the packages that a transaction shown by dnf

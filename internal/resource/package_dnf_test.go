@@ -17,12 +17,16 @@ import (
 func fakeDnf(t *testing.T) (dir string) {
 	t.Helper()
 	forgetLists()
+	noteElsewhere(t)
 	return fakeCommands(t, map[string]string{
 		// A tool that does not manage the machine.
 		"dpkg-query": "exit 1\n",
 		"rpm": `for name; do :; done
 case "$*" in
 *"--test"*) [ ! -f "$FAKE/needed" ] || { echo "error: tool is needed by (installed) other" >&2; exit 1; }; exit ;;
+esac
+case "$*" in
+*"--all"*) [ ! -f "$FAKE/version" ] || echo "Tool_x Tool_x-$(cat "$FAKE/version").x86_64"; exit ;;
 esac
 [ "$name" != rpm ] || { echo "rpm 4"; exit; }
 [ "$name" = Tool_x ] && [ -f "$FAKE/version" ] || { echo "package $name is not installed"; exit 1; }
