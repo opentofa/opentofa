@@ -139,7 +139,11 @@ func (h Host) explain(messages string) string {
 
 // Refused reports a machine that answered and does not have an expected key: whatever ssh
 // wrote, it is not unreachable.
-type Refused struct{ Reason string }
+type Refused struct {
+	Reason string
+	// Key is the fingerprint of the key that it shows, and Type the type of this key.
+	Key, Type string
+}
 
 func (r *Refused) Error() string { return r.Reason }
 
@@ -149,7 +153,8 @@ func (h Host) refusal(err error) error {
 		return nil
 	}
 	if text := h.explain(err.Error()); text != "" {
-		return &Refused{Reason: text}
+		shown := shownKey.FindStringSubmatch(err.Error())
+		return &Refused{Reason: text, Type: shown[1], Key: shown[2]}
 	}
 	return err
 }
