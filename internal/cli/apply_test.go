@@ -196,6 +196,29 @@ func TestNothingIsMadeOfAMissingDirectory(t *testing.T) {
 	}
 }
 
+func TestApplyDestroy(t *testing.T) {
+	dir, path := managed(t)
+	run(t, ExitOK, "", "-chdir="+dir, "apply", "-auto-approve")
+	stdout, _ := run(t, ExitError, "no\n", "-chdir="+dir, "apply", "-destroy")
+	wantContains(t, stdout, "file.motd on me: delete")
+	wantFile(t, path, true)
+	_, stderr := run(t, ExitUsage, "", "-chdir="+dir, "apply", "-destroy", "-refresh-only")
+	wantContains(t, stderr, "apply takes either -destroy or -refresh-only")
+
+	file := filepath.Join(t.TempDir(), "plan")
+	run(t, ExitOK, "", "-chdir="+dir, "plan", "-out", file)
+	// It would not remove anything.
+	_, stderr = run(t, ExitUsage, "", "-chdir="+dir, "apply", "-destroy", file)
+	wantContains(t, stderr, "a saved plan already tells what is done: apply takes no -destroy with it")
+	wantFile(t, path, true)
+
+	stdout, _ = run(t, ExitOK, "", "-chdir="+dir, "apply", "-destroy", "-auto-approve")
+	wantContains(t, stdout, "file.motd: delete done\nChanges applied: 1.")
+	wantFile(t, path, false)
+	stdout, _ = run(t, ExitOK, "", "-chdir="+dir, "history", "-last", "1")
+	wantContains(t, stdout, "  destroy: done\n")
+}
+
 func makeDirectories(t *testing.T, paths ...string) {
 	t.Helper()
 	for _, path := range paths {
