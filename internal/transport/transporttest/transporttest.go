@@ -127,7 +127,13 @@ func (s *SSH) WantNothingLeft(t *testing.T, opened int) {
 		}
 	}
 	for _, pattern := range []string{"tofa-tunnel-*", "tmp.*", "plugin-dir*"} {
-		if left, err := filepath.Glob(filepath.Join(os.Getenv("TMPDIR"), pattern)); err != nil || len(left) > 0 {
+		find := func() ([]string, error) { return filepath.Glob(filepath.Join(os.Getenv("TMPDIR"), pattern)) }
+		left, err := find()
+		// A machine removes them on its own once its connection is lost.
+		for deadline := time.Now().Add(5 * time.Second); len(left) > 0 && time.Now().Before(deadline); left, err = find() {
+			time.Sleep(10 * time.Millisecond)
+		}
+		if err != nil || len(left) > 0 {
 			t.Errorf("got %v and %v, want nothing left", left, err)
 		}
 	}
