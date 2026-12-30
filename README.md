@@ -3723,10 +3723,18 @@ make snapshot   # dist/: one archive per platform and their SHA-256 sums
 [GoReleaser](https://goreleaser.com/) builds what a release ships, for
 the current commit and without publishing anything.
 
+Each archive has a file `THIRD_PARTY_LICENSES`: the code of others that its
+`tofa`, and the agents inside it, contain, with the version, the licences and
+notices of each component, and the address of its source code. The build stops
+when a licence is missing or was not accepted yet; see
+[CONTRIBUTING.md](CONTRIBUTING.md#licences-of-the-dependencies).
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE), except the protocols of the providers, in
+`internal/provider/tfplugin5` and `internal/provider/tfplugin6`: they come from
+Terraform, under the [MPL-2.0](internal/provider/tfplugin5/LICENSE).

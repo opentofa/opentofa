@@ -66,6 +66,30 @@ Conventional Commits: `ci` for an action, `fix(deps)` for a module compiled
 into the command (patch release) and `chore(deps-dev)` for a module only
 used by the tests or for a tool (no release).
 
+### Licences of the dependencies
+
+`tools/licenses` writes the file `THIRD_PARTY_LICENSES` of each release archive
+from the modules recorded in the program, the licence and notice files of these
+modules, and the licences in the comments of the sources that are compiled.
+`make snapshot` runs it, without the network once the modules are downloaded.
+To see the list of a program:
+
+```bash
+make build licenses
+bin/licenses bin/tofa bin/THIRD_PARTY_LICENSES
+```
+
+It fails when a text is not one of those of `tools/licenses/accepted.go`. Read
+the text: if its terms allow a project under the MIT licence to be distributed
+with it, add the fingerprint that the message gives and its
+[SPDX identifier](https://spdx.org/licenses/); otherwise do not use the module.
+Changes of the holder of the copyright, of its years and of the line breaks keep the same
+fingerprint.
+
+Code copied into the repository keeps its header, with its
+`SPDX-License-Identifier`, in a package of its own that has the text of its
+licence in a file `LICENSE`.
+
 ## Releasing
 
 Releases are automated. A push to `main` starts a strictly ordered
