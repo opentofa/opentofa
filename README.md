@@ -3781,7 +3781,8 @@ What the same options do differently:
 
 - `plan -json` and `show -json FILE` write one document, not lines, and never a sensitive value.
 - `-refresh=false` plans from the state, but `apply` still looks at each object before it changes it.
-- An address that `-target` or `-exclude` does not find is an error.
+- An address that `-target`, `-exclude` or `state rm -dry-run` does not find is an error.
+- `test` fails when there is no test to run, or when `-filter` names no file of tests.
 - `graph -type=apply` needs `-plan=FILE`.
 - `show PATH` shows a saved plan only; `show -state` shows the state.
 - The files that give values by themselves are `tofa.tfvars` and `*.auto.tfvars`, with their `.json`
