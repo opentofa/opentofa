@@ -37,6 +37,8 @@ const (
 	Confirm Operation = "confirm"
 	// Undo makes a guard undo them now.
 	Undo Operation = "undo"
+	// Restart has the machine restart, to run the system that was made on it.
+	Restart Operation = "restart"
 )
 
 // Request asks for an operation on a resource.
@@ -85,6 +87,9 @@ type hello struct {
 	Version string `json:"version"`
 }
 
+// checkLasting refuses what a live system would lose. The tests change it.
+var checkLasting = resource.CheckLasting
+
 // Execute runs a request under a root directory, with the rights of the
 // current process.
 func Execute(root string, request Request) (*resource.Object, error) {
@@ -104,6 +109,18 @@ func Execute(root string, request Request) (*resource.Object, error) {
 	}
 	bringer, brings := kind.(resource.Bringer)
 	recogniser, recognises := kind.(resource.Recogniser)
+	switch request.Operation {
+	case Read, Write, Delete, Prune:
+		if err := checkLasting(root, kind); err != nil {
+			return nil, err
+		}
+	case Restart:
+		successor, ok := kind.(resource.Successor)
+		if !ok {
+			return nil, fmt.Errorf("a %s is not the system of a machine", request.Type)
+		}
+		return nil, successor.Restart(root, request.Known)
+	}
 	switch request.Operation {
 	case Read:
 		if brings {
@@ -211,6 +228,9 @@ func run(root string, request Request) error {
 		return errors.New("the action has no arguments")
 	case root != "/":
 		return errors.New("an action only runs on a running system")
+	}
+	if err := checkLasting(root, action); err != nil {
+		return err
 	}
 	return action.Run(request.Object.Attributes)
 }
