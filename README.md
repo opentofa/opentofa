@@ -39,6 +39,8 @@ tofa state push FILE                 # replace the whole state
 tofa state mv FROM TO                # give another address to what is managed
 tofa state replace-provider FROM TO  # follow the new name of a provider
 tofa state rm ADDRESS...             # stop managing resources, a module or a host
+tofa taint ADDRESS                   # make the next apply replace an object
+tofa untaint ADDRESS                 # keep it after all
 tofa import ADDRESS ID               # start managing an object that exists
 tofa discover HOST -package=NAME     # write what declares a package as it is
 tofa init -migrate-state             # move the state to where the configuration keeps it
@@ -1602,6 +1604,7 @@ A change has:
 | `applied` | what was last applied, only when it is not the same as `before`. The difference is the drift when `drifted` is true. What is [ignored](#arguments-that-change-by-themselves) is as it was found |
 | `replaced_for` | with `replace`, the arguments that cannot change without another object, if any |
 | `unfinished` | `true` when the creation of the object failed the last time: it is replaced |
+| `replace_reason` | `tainted` when no change needs the replacement: `tofa taint` asked for it |
 | `triggered_by` | the changes that trigger an action or a replacement, if any |
 | `depends_on` | the addresses that it comes after, if any |
 
@@ -1697,14 +1700,14 @@ which keeps its `format` whatever version reads it.
 
 A resource has `type`; `host`, the name of its host, then `connection`, `address`, `user`
 and `port`, to reach it; `privileged`; `sensitive`, when its content is; `adopted`, when it
-was there before; `attributes`; `options`, which tell how to delete it; `matches`, what is
+was there before; `tainted`, when the next `apply` replaces it; `attributes`; `options`, which tell how to delete it; `matches`, what is
 ignored in its texts; `brought`, the packages that came with it; `depends_on`; and
 `versions`, the `sha256` and the date, `applied_at`, of its last contents, the last one
 first.
 
 An object has `provider`, the name of its provider; `type`; `schema_version`; `value`, its
 attributes; `sensitive`, the names of those that are hidden; `unfinished`, when its
-creation failed; and `depends_on`.
+creation failed; `tainted`, when the next `apply` replaces it; and `depends_on`.
 
 In both, what is `false` or empty is absent. The text `"sensitive"` replaces the sum of a
 sensitive content, an attribute whose name is in `sensitive`, and the value of a sensitive
@@ -2178,6 +2181,22 @@ tofa state mv module.web module.site
 confirmed. The state has the names of the `providers` block, such as `random`, where the one
 of `tofu` has addresses: when only the address of a provider changes, change the block and
 run `tofa init`.
+
+### Replacing an object
+
+`tofa taint ADDRESS` makes the next `apply` replace an object, although nothing changed in
+its declaration: a machine that no longer answers, or a file to write again. `tofa untaint`
+takes it back, and also keeps an object of a provider whose creation failed. Only the state
+is changed, after a copy of it.
+
+```bash
+tofa taint 'file.motd["web1"]'
+```
+
+The object is replaced as with `replace_triggered_by`: it is deleted then made again, or the
+other way around with `create_before_destroy` for an object of a provider. `prevent_destroy`
+is respected, and an object that was there before `tofa` managed it is refused. An action
+has no object: `tofa run` does it again.
 
 ### State in clear
 

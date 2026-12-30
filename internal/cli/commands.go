@@ -357,6 +357,13 @@ func commands() []*command {
 				"ADDRESS is the one of an instance, as state list shows it. Only the state is changed now. What was there before tofa managed it cannot be replaced.",
 			},
 			options: []option{unitOption},
+			details: []string{
+				"The state that was there is copied in .tofa/backups first. The plan shows the replacement before it is made. For an action, use tofa run.",
+			},
+			examples: []example{
+				{"tofa taint 'file.motd[\"web1\"]'", "Make an instance again. The quotes keep the shell from changing the address."},
+			},
+			related: []string{"untaint", "state list", "apply"},
 			run:     withoutInput(taint),
 		},
 		{
@@ -380,6 +387,7 @@ func commands() []*command {
 				"It takes taint back. It also keeps an object whose creation failed, once it is known to be right.",
 			},
 			options: []option{unitOption},
+			related: []string{"taint"},
 			run:     withoutInput(untaint),
 		},
 		{
