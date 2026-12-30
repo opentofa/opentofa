@@ -16,7 +16,7 @@ func TestDirectoryAsAnArgument(t *testing.T) {
 	makeDirectories(t, dir, "a b")
 	arguments := map[string][]string{
 		"discover": {"web1"}, "force-unlock": {"a"}, "import": {"file.a", "b"}, "run": {"action.command.a"},
-		"state push": {"file"}, "state show": {"file.a"},
+		"state mv": {"file.a", "file.b"}, "state push": {"file"}, "state show": {"file.a"},
 	}
 	takePaths := map[string]bool{"fmt": true, "validate": true}
 	for _, one := range allCommands() {

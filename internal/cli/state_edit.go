@@ -182,6 +182,24 @@ func editState(from source, trial bool, stdout, stderr io.Writer, edit func(*sta
 // errDeclined tells that a change was not confirmed.
 var errDeclined = errors.New("not confirmed")
 
+// moveState gives another address to what the state has.
+func moveState(args []string, stdout, stderr io.Writer) int {
+	flags := newFlags("state mv")
+	trial := flags.Bool("dry-run", false)
+	from, code, ok := parseState(2, "state mv needs the address of what to move, then its new one", flags, args, stderr)
+	if !ok {
+		return code
+	}
+	return editState(from, *trial, stdout, stderr, func(_ *state.Store, recorded *state.State) (string, error) {
+		moves, err := recorded.Move(flags.Arg(0), flags.Arg(1))
+		text := ""
+		for _, one := range moves {
+			text += fmt.Sprintf("%s -> %s: %s\n", one.From, one.To, did(*trial, "moved, nothing else was changed", "would be moved"))
+		}
+		return text, err
+	})
+}
+
 func did(trial bool, done, would string) string {
 	if trial {
 		return would

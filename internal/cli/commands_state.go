@@ -23,6 +23,15 @@ func stateCommands() []*command {
 			run:     withoutInput(listState),
 		},
 		{
+			name: "state mv", arguments: "[options] SOURCE DESTINATION",
+			summary: "give another address to what is managed",
+			description: []string{
+				"SOURCE is the address of a resource, with all its instances or with the key of one, of an action or of a module. The type stays the same. What depends on it follows. Nothing else is changed: the configuration must have the new address.",
+			},
+			options: []option{trialOption, unitOption},
+			run:     withoutInput(moveState),
+		},
+		{
 			name: "state pull", arguments: "[options]",
 			summary: "write the whole state to the standard output, as it is kept",
 			description: []string{
