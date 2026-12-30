@@ -17,4 +17,6 @@ func (Disk) ReadKnown(string, string, *Object, map[string]string) (*Object, erro
 }
 
 // WriteKnown is only possible on Linux.
-func (Disk) WriteKnown(string, *Object) (map[string]string, error) { return nil, errNoDisk }
+func (Disk) WriteKnown(string, *Object, map[string]string) (map[string]string, error) {
+	return nil, errNoDisk
+}

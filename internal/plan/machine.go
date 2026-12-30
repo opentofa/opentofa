@@ -223,12 +223,14 @@ type place struct {
 	// declared object, and what the state has of it.
 	wanted *resource.Object
 	known  map[string]string
+	// needed is what the state has of the object that this one needs.
+	needed map[string]string
 }
 
 // read returns an object, with those of the ones it brought that are still
 // there.
 func (p place) read(key string, brought map[string]string) (*resource.Object, error) {
-	object, err := p.do(agent.Request{Operation: agent.Read, Key: key, Brought: slices.Sorted(maps.Keys(brought)), Erased: p.matches.OfContent(), Object: p.wanted, Known: p.known})
+	object, err := p.do(agent.Request{Operation: agent.Read, Key: key, Brought: slices.Sorted(maps.Keys(brought)), Erased: p.matches.OfContent(), Object: p.wanted, Known: p.allKnown()})
 	if object != nil {
 		object.Content = p.own(object.Content)
 	}
@@ -247,7 +249,7 @@ func (p place) own(content []byte) []byte {
 // write creates or changes an object, and returns what came with it. What recognises
 // the object is kept for the next reading.
 func (p *place) write(object *resource.Object) (brought map[string]string, err error) {
-	result, err := p.do(agent.Request{Operation: agent.Write, Object: object})
+	result, err := p.do(agent.Request{Operation: agent.Write, Object: object, Known: p.needed})
 	if result == nil {
 		return nil, err
 	}
@@ -345,6 +347,7 @@ func (p *Plan) lastPlace(configuration *config.Config, recorded *state.Resource)
 	if kind, ok := resource.Lookup(recorded.Type); ok && err == nil {
 		last.matches, err = resource.Match(kind, recorded.Matches)
 		last.recognise(kind, nil, recorded)
+		last.needed = p.neededBy(configuration, last.host, kind, recorded.Attributes)
 	}
 	return last, err
 }

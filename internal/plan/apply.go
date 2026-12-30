@@ -233,6 +233,12 @@ func (p *Plan) apply(change *Change, expected bool, done func(*Change)) error {
 		return err
 	}
 	defer release()
+	if change.Desired != nil {
+		// What it needs may have been made since the plan.
+		p.mutex.Lock()
+		change.at.needed = p.neededBy(p.configuration, change.at.host, change.kind, change.Desired.Attributes)
+		p.mutex.Unlock()
+	}
 	found, err := change.run(p.machines, expected)
 	if err != nil {
 		return err

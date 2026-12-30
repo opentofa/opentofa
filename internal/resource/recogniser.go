@@ -22,6 +22,20 @@ type Recogniser interface {
 	// ReadKnown returns an object like Read. Wanted is the declared object, nil when it
 	// is not known, and known holds the attributes that the state has, if any.
 	ReadKnown(root, key string, wanted *Object, known map[string]string) (*Object, error)
-	// WriteKnown writes the object and returns what recognises it from then on.
-	WriteKnown(root string, object *Object) (known map[string]string, err error)
+	// WriteKnown writes the object and returns what recognises it from then on. Known only
+	// has what the object needs of another one.
+	WriteKnown(root string, object *Object, known map[string]string) (made map[string]string, err error)
 }
+
+// Dependent is a type whose objects are made on one of another type, that tofa made on
+// the same machine.
+type Dependent interface {
+	Recogniser
+	// Needs returns the name of the other type, and the argument that has the key of its
+	// object. Known then has all that the state has of it: see NeededName.
+	Needs() (typeName, argument string)
+}
+
+// NeededName returns the name, among what is known of an object, of an attribute of the
+// one that it needs.
+func NeededName(typeName, attribute string) string { return typeName + "." + attribute }

@@ -186,7 +186,7 @@ func (d *fakeDisk) read(erase string, known map[string]string) (*Object, error) 
 }
 
 func (d *fakeDisk) write(erase string) (map[string]string, error) {
-	return Disk{}.WriteKnown("/", d.wanted(erase))
+	return Disk{}.WriteKnown("/", d.wanted(erase), nil)
 }
 
 var offered = regexp.MustCompile(`erase = "([0-9a-f]{32})"`)

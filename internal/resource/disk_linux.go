@@ -583,7 +583,7 @@ func (d *device) agreed(options map[string]string) (*content, error) {
 // WriteKnown makes the table and the file systems of a disk. All that the reading
 // refuses is refused again, on a disk that nothing else can start to use until its
 // former content is gone. It returns the identifiers of what it made.
-func (Disk) WriteKnown(root string, object *Object) (_ map[string]string, err error) {
+func (Disk) WriteKnown(root string, object *Object, _ map[string]string) (_ map[string]string, err error) {
 	d, err := openDisk(root, object.Attributes["device"])
 	if err != nil {
 		return nil, err

@@ -119,7 +119,7 @@ func (d Disk) Read(root, name string) (*Object, error) { return d.ReadKnown(root
 
 // Write prepares a disk.
 func (d Disk) Write(root string, object *Object) error {
-	_, err := d.WriteKnown(root, object)
+	_, err := d.WriteKnown(root, object, nil)
 	return err
 }
 

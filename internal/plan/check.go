@@ -94,6 +94,9 @@ func targets(configuration *config.Config) ([]target, hcl.Diagnostics) {
 		}
 		claims[id] = declared
 	}
+	if !diags.HasErrors() {
+		diags = append(diags, checkNeeds(list)...)
+	}
 	return list, diags
 }
 

@@ -49,7 +49,7 @@ type Request struct {
 	// as it is declared.
 	Object *resource.Object `json:"object,omitempty"`
 	// Known holds what the state has of the object to read, for a type that recognises
-	// it by that.
+	// it by that, and of the one that the object to read or to write needs.
 	Known map[string]string `json:"known,omitempty"`
 	// Options are those of the object to delete, or of the one that brought what to
 	// prune.
@@ -128,7 +128,7 @@ func Execute(root string, request Request) (*resource.Object, error) {
 			return writeAndCompare(root, bringer, request.Object)
 		}
 		if recognises {
-			known, err := recogniser.WriteKnown(root, request.Object)
+			known, err := recogniser.WriteKnown(root, request.Object, request.Known)
 			if err != nil {
 				return nil, err
 			}
