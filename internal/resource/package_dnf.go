@@ -9,7 +9,6 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -174,7 +173,7 @@ func (d dnf) remove(root string, purge bool, names ...string) error {
 	if _, err := output(root, "dnf", append([]string{"--quiet", "--assumeyes", "--setopt=clean_requirements_on_remove=False", "remove"}, names...)...); err != nil {
 		return err
 	}
-	return deleteNew(before)
+	return deleteNew(root, before)
 }
 
 // keptCopies returns where rpm keeps the configuration files that were changed when
@@ -187,8 +186,8 @@ func (d dnf) keptCopies(root string, names []string) (map[string]fs.FileInfo, er
 	}
 	copies := map[string]fs.FileInfo{}
 	for path := range configuration {
-		path = filepath.Join(root, path) + ".rpmsave"
-		info, err := os.Lstat(path)
+		path += ".rpmsave"
+		info, err := lstat(root, path)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return nil, err
 		}
@@ -198,12 +197,12 @@ func (d dnf) keptCopies(root string, names []string) (map[string]fs.FileInfo, er
 }
 
 // deleteNew deletes the files that are not the ones that were there before.
-func deleteNew(before map[string]fs.FileInfo) error {
+func deleteNew(root string, before map[string]fs.FileInfo) error {
 	var errs []error
 	for path, old := range before {
-		info, err := os.Lstat(path)
+		info, err := lstat(root, path)
 		if err == nil && (old == nil || !os.SameFile(old, info)) {
-			err = os.Remove(path)
+			err = File{}.Delete(root, path)
 		}
 		if !errors.Is(err, fs.ErrNotExist) {
 			errs = append(errs, err)

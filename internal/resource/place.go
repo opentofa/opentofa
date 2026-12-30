@@ -82,6 +82,16 @@ func openPlace(directory, name string) (*os.Root, string, error) {
 	return opened, name, err
 }
 
+// lstat describes what is at a path.
+func lstat(root, path string) (fs.FileInfo, error) {
+	directory, name, err := place(root, path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = directory.Close() }()
+	return directory.Lstat(name)
+}
+
 // openRegular opens the regular file that has a name in a directory, nil when there
 // is none. The target is how errors name it.
 func openRegular(directory *os.Root, name, target string) (*os.File, error) {

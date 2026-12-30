@@ -18,7 +18,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"syscall"
 	"unicode/utf8"
 )
 
@@ -134,7 +133,7 @@ func (Package) Survey(root, name string) (*Survey, error) {
 	for _, unit := range s.survey.Units {
 		// What the machine changes in a unit of a package.
 		for _, changes := range []string{unitsRoot + "/" + unit, unitsRoot + "/" + unit + ".d"} {
-			if info, err := os.Lstat(s.inside(changes)); err == nil && info.Mode()&fs.ModeSymlink == 0 && s.owners[changes] == nil {
+			if info, err := lstat(s.root, changes); err == nil && info.Mode()&fs.ModeSymlink == 0 && s.owners[changes] == nil {
 				s.add(changes)
 			}
 		}
@@ -189,7 +188,7 @@ func (s *surveyor) units() []string {
 		if info, err := os.Lstat(s.inside(path)); err == nil && info.Mode()&fs.ModeSymlink != 0 {
 			continue
 		}
-		if text, err := readRegular(s.inside(path)); err == nil && !installable.Match(text) {
+		if text, err := readRegular(s.root, path); err == nil && !installable.Match(text) {
 			continue
 		}
 		name := filepath.Base(path)
@@ -279,7 +278,7 @@ func (s *surveyor) walk(directory string) {
 		return
 	}
 	s.walked[directory] = true
-	entries, err := os.ReadDir(s.inside(directory))
+	entries, err := s.entries(directory)
 	if err != nil {
 		s.problem("directory", directory, "its content cannot be read")
 		return
@@ -295,6 +294,23 @@ func (s *surveyor) walk(directory string) {
 			s.walk(path)
 		}
 	}
+}
+
+// entries returns what is in a directory, and not where a link in its place leads.
+func (s *surveyor) entries(path string) ([]fs.DirEntry, error) {
+	parent, name, err := place(s.root, path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = parent.Close() }()
+	directory, err := openDirectory(parent, name)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = directory.Close() }()
+	entries, err := directory.ReadDir(-1)
+	slices.SortFunc(entries, func(a, b fs.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
+	return entries, err
 }
 
 // isEnablement tells whether systemd made a path when a unit was enabled: a link
@@ -334,7 +350,7 @@ func (s *surveyor) add(path string) {
 		return
 	}
 	s.added[path] = true
-	info, err := os.Lstat(s.inside(path))
+	info, err := lstat(s.root, path)
 	if err != nil {
 		s.problem("file", path, Unreadable)
 		return
@@ -365,7 +381,7 @@ func (s *surveyor) add(path string) {
 			s.problem(kind, path, "it is too large")
 			return
 		}
-		content, err := readRegular(s.inside(path))
+		content, err := readRegular(s.root, path)
 		switch {
 		case err != nil:
 			s.problem(kind, path, Unreadable)
@@ -419,10 +435,13 @@ func (s *surveyor) public(path string, info fs.FileInfo) bool {
 }
 
 // readRegular reads a file, and not what a link would name in its place.
-func readRegular(path string) (content []byte, err error) {
-	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+func readRegular(root, path string) (content []byte, err error) {
+	file, err := openFile(root, path)
 	if err != nil {
 		return nil, err
+	}
+	if file == nil {
+		return nil, fs.ErrNotExist
 	}
 	defer func() { _ = file.Close() }()
 	return io.ReadAll(io.LimitReader(file, maxSurveyed+1))
@@ -431,8 +450,7 @@ func readRegular(path string) (content []byte, err error) {
 // statusOf tells whether a configuration file still has the sum of its package,
 // empty when the package gives none.
 func statusOf(root, path, sum string) fileStatus {
-	target := filepath.Join(root, path)
-	info, err := os.Lstat(target)
+	info, err := lstat(root, path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return missing
@@ -453,8 +471,8 @@ func statusOf(root, path, sum string) fileStatus {
 		// What the package does not bring was made on the machine.
 		return changed
 	}
-	file, err := os.Open(target)
-	if err != nil {
+	file, err := openFile(root, path)
+	if err != nil || file == nil {
 		return unreadable
 	}
 	defer func() { _ = file.Close() }()

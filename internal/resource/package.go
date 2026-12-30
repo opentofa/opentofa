@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 )
 
 // Package is a package of the distribution of the machine. Its content is the list
@@ -244,7 +245,7 @@ func manifest(root string, paths []string) []byte {
 }
 
 func digestFile(path string) (sum string, err error) {
-	file, err := os.Open(path)
+	file, err := stillRegular(os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0))
 	if err != nil {
 		return "", err
 	}

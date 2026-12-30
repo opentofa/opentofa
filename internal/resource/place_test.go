@@ -443,6 +443,34 @@ echo "1 1 0:1 / $(readlink -f "$2") rw" >"$INFO"; echo mount >>"$FAKE/log"
 	wantContent(t, mountInfo, "")
 }
 
+func TestCopiesInTheDirectoryOfAnotherAccount(t *testing.T) {
+	open, closed := shared(t)
+	write(t, filepath.Join(closed, "a.rpmsave"), "")
+	link(t, closed, filepath.Join(open, "up"))
+	if err := deleteNew("/", map[string]fs.FileInfo{filepath.Join(open, "up", "a.rpmsave"): nil}); err == nil {
+		t.Error("got no error")
+	}
+	wantOnly(t, closed, "a.rpmsave")
+}
+
+func TestSurveyInTheDirectoryOfAnotherAccount(t *testing.T) {
+	open, closed := shared(t)
+	write(t, filepath.Join(closed, "a.conf"), "secret")
+	link(t, closed, filepath.Join(open, "conf.d"))
+	if text, err := readRegular("/", filepath.Join(open, "conf.d", "a.conf")); err == nil {
+		t.Errorf("got %q, want nothing read through the link", text)
+	}
+	link(t, ".", filepath.Join(open, "again"))
+	for _, name := range []string{"conf.d", "again"} {
+		if entries, err := (&surveyor{root: "/"}).entries(filepath.Join(open, name)); err == nil {
+			t.Errorf("%s: got %v, want nothing listed through the link", name, entries)
+		}
+	}
+	if got := statusOf("/", filepath.Join(open, "conf.d", "a.conf"), strings.Repeat("0", 64)); got != unreadable {
+		t.Errorf("got %v, want a file that cannot be read", got)
+	}
+}
+
 func wantContent(t *testing.T, path, want string) {
 	t.Helper()
 	if got, err := os.ReadFile(path); err != nil || string(got) != want {
