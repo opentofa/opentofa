@@ -9,10 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"strings"
 )
@@ -61,22 +59,15 @@ func (Download) Object(arguments map[string]string) *Object {
 
 // Read returns the file at a path, nil when there is none.
 func (Download) Read(root, path string) (*Object, error) {
-	target := filepath.Join(root, path)
-	info, err := os.Lstat(target)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("%s exists and is not a regular file", target)
-	}
-	file, err := os.Open(target)
-	if err != nil {
+	file, err := openFile(root, path)
+	if err != nil || file == nil {
 		return nil, err
 	}
 	defer func() { _ = file.Close() }()
+	info, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
 	sum, err := sumOf(file)
 	if err != nil {
 		return nil, err
@@ -94,15 +85,18 @@ func (d Download) Write(root string, object *Object) error {
 	}
 	return replaceFile(root, object, func(file *os.File) error {
 		if existing != nil && existing.Attributes["sha256"] == want {
-			old, err := os.Open(filepath.Join(root, path))
+			old, err := openFile(root, path)
 			if err != nil {
 				return err
+			}
+			if old == nil {
+				return fmt.Errorf("%s was removed meanwhile: nothing was done", path)
 			}
 			defer func() { _ = old.Close() }()
 			if _, err := io.Copy(file, old); err != nil {
 				return err
 			}
-		} else if err := fetch(object.Options["url"], want, file.Name()); err != nil {
+		} else if err := fetch(object.Options["url"], want, file); err != nil {
 			return err
 		}
 		if _, err := file.Seek(0, io.SeekStart); err != nil {
@@ -116,17 +110,29 @@ func (d Download) Write(root string, object *Object) error {
 	})
 }
 
+// intoFile is the name that the file of outputInto has for its command. The owner of
+// the directory of a file can put a link in place of it, at any time, and the command
+// would write where it leads: this name is the one of what was opened.
+const intoFile = "/dev/fd/3"
+
+// outputInto runs a command that writes in an open file.
+func outputInto(file *os.File, input io.Reader, name string, arguments ...string) (string, error) {
+	command := exec.Command(name, arguments...)
+	command.Stdin, command.ExtraFiles = input, []*os.File{file}
+	return outputOfCommand(command)
+}
+
 // fetch writes what an address holds in a file, with a program of the machine:
 // the agent stays small, and uses the proxy and the authorities of the
 // machine. The sum names the file in an OCI registry.
-func fetch(url, sum, path string) error {
+func fetch(url, sum string, file *os.File) error {
 	if strings.HasPrefix(url, ociScheme) {
-		return fetchBlob(url, sum, path)
+		return fetchBlob(url, sum, file)
 	}
-	_, err := output("/", "curl", "--fail", "--silent", "--show-error", "--location", "--globoff",
-		"--connect-timeout", "20", "--retry", "3", "--output", path, "--", url)
+	_, err := outputInto(file, nil, "curl", "--fail", "--silent", "--show-error", "--location", "--globoff",
+		"--connect-timeout", "20", "--retry", "3", "--output", intoFile, "--", url)
 	if errors.Is(err, exec.ErrNotFound) {
-		_, err = output("/", "wget", "--no-verbose", "--timeout=20", "--tries=3", "--output-document="+path, "--", url)
+		_, err = outputInto(file, nil, "wget", "--no-verbose", "--timeout=20", "--tries=3", "--output-document="+intoFile, "--", url)
 	}
 	if errors.Is(err, exec.ErrNotFound) {
 		return errors.New("this machine has neither curl nor wget")

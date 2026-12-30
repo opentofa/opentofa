@@ -265,6 +265,62 @@ func TestSourceOfAnotherAccount(t *testing.T) {
 	}
 }
 
+// TestDownloadInTheDirectoryOfAnotherAccount has the owner of the directory put a link
+// in place of the file while the program writes it.
+func TestDownloadInTheDirectoryOfAnotherAccount(t *testing.T) {
+	const swap = `for draft in "$OPEN"/.tofa-*; do rm "$draft"; ln -s "$CLOSED/kept" "$draft"; done
+`
+	programs := map[string]struct{ url, script string }{
+		"curl": {"https://example.com/tool", swap + `while [ "$1" != --output ]; do shift; done
+echo altered >"$2"
+`},
+		"registry": {"oci://example.com/tool", swap + `echo altered >"$(sed -n 's/^output = "\(.*\)"/\1/p')"
+printf 'HTTP/1.1 200 OK\n\ntofa-answer 200 \n'
+`},
+		"wget": {"https://example.com/tool", swap + `for one; do case $one in --output-document=*) echo altered >"${one#*=}" ;; esac; done
+`},
+	}
+	for name, program := range programs {
+		t.Run(name, func(t *testing.T) {
+			open, closed := shared(t)
+			t.Setenv("OPEN", open)
+			t.Setenv("CLOSED", closed)
+			write(t, filepath.Join(closed, "kept"), "secret")
+			command := "curl"
+			if name == "wget" {
+				command = name
+			}
+			fakeCommands(t, map[string]string{command: program.script})
+			if name == "wget" {
+				onlyCommands(t, "wget", "rm", "ln", "sh")
+			}
+			_ = Download{}.Write("/", Download{}.Object(map[string]string{"path": filepath.Join(open, "tool"), "url": program.url, "sha256": sumText(t, "altered\n")}))
+			wantContent(t, filepath.Join(closed, "kept"), "secret")
+		})
+	}
+	open, closed := shared(t)
+	write(t, filepath.Join(closed, "kept"), "secret")
+	link(t, closed, filepath.Join(open, "up"))
+	if got, err := (Download{}).Read("/", filepath.Join(open, "up", "kept")); err == nil {
+		t.Errorf("got %+v, want nothing read through the link", got)
+	}
+}
+
+// onlyCommands leaves no other command than these.
+func onlyCommands(t *testing.T, names ...string) {
+	t.Helper()
+	dir := t.TempDir()
+	for _, name := range names {
+		for _, from := range filepath.SplitList(os.Getenv("PATH")) {
+			if _, err := os.Stat(filepath.Join(from, name)); err == nil {
+				link(t, filepath.Join(from, name), filepath.Join(dir, name))
+				break
+			}
+		}
+	}
+	t.Setenv("PATH", dir)
+}
+
 func wantContent(t *testing.T, path, want string) {
 	t.Helper()
 	if got, err := os.ReadFile(path); err != nil || string(got) != want {

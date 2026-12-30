@@ -59,7 +59,7 @@ func isLoopback(host string) bool {
 // fetchBlob writes a file of an OCI registry in a file, with the curl of the
 // machine. No credential is used: a registry that asks for a token gives one to
 // anybody, for what is public.
-func fetchBlob(address, sum, path string) error {
+func fetchBlob(address, sum string, file *os.File) error {
 	registry, name, _ := strings.Cut(strings.TrimPrefix(address, ociScheme), "/")
 	b := blob{registry: registry, name: name, sum: sum}
 	scheme := "https"
@@ -74,7 +74,7 @@ func fetchBlob(address, sum, path string) error {
 		if at.Scheme == scheme && at.Host == registry {
 			given = token
 		}
-		answer, err := b.get(at, given, path)
+		answer, err := b.get(at, given, file)
 		if err != nil {
 			return err
 		}
@@ -136,7 +136,7 @@ func (b blob) token(challenge string) (string, error) {
 	// Whatever the registry asks for, reading is enough.
 	query.Set("scope", "repository:"+b.name+":pull")
 	realm.RawQuery = query.Encode()
-	answer, err := b.get(realm, "", "")
+	answer, err := b.get(realm, "", nil)
 	if err != nil {
 		return "", err
 	}
@@ -163,9 +163,9 @@ type answer struct {
 }
 
 // get makes one request and follows no redirect. The body goes to a file, or to the
-// answer without a path. Curl reads what it must do on its input: its arguments
+// answer without one. Curl reads what it must do on its input: its arguments
 // can be seen by all the users of the machine.
-func (b blob) get(from *url.URL, token, path string) (answer, error) {
+func (b blob) get(from *url.URL, token string, file *os.File) (answer, error) {
 	const mark = "\ntofa-answer "
 	lines := []string{
 		"silent", "show-error", "globoff", "connect-timeout = 20", "retry = 3",
@@ -178,18 +178,25 @@ func (b blob) get(from *url.URL, token, path string) (answer, error) {
 	if token != "" {
 		lines = append(lines, "header = "+quoted("Authorization: Bearer "+token))
 	}
-	if path == "" {
+	if file == nil {
 		lines = append(lines, "max-filesize = 1048576")
 	} else {
 		// An answer without a body would leave the one before.
-		if err := os.Truncate(path, 0); err != nil {
+		if err := file.Truncate(0); err != nil {
 			return answer{}, err
 		}
-		lines = append(lines, "output = "+quoted(path), `dump-header = "-"`)
+		lines = append(lines, "output = "+quoted(intoFile), `dump-header = "-"`)
 	}
 	// Without --disable, which comes first, it could read a password in its own
 	// configuration.
-	out, err := outputFrom(strings.NewReader(strings.Join(lines, "\n")+"\n"), "/", "curl", "--disable", "--config", "-")
+	input := strings.NewReader(strings.Join(lines, "\n") + "\n")
+	var out string
+	var err error
+	if arguments := []string{"--disable", "--config", "-"}; file == nil {
+		out, err = outputFrom(input, "/", "curl", arguments...)
+	} else {
+		out, err = outputInto(file, input, "curl", arguments...)
+	}
 	if errors.Is(err, exec.ErrNotFound) {
 		return answer{}, fmt.Errorf("%s: this machine has no curl, which a download from an OCI registry needs: wget would show the token of the registry, or give it to another server", b)
 	}
@@ -205,7 +212,7 @@ func (b blob) get(from *url.URL, token, path string) (answer, error) {
 	if got.status, err = strconv.Atoi(status); err != nil {
 		return answer{}, fmt.Errorf("%s: curl does not tell what %s answered", b, from.Host)
 	}
-	if path != "" {
+	if file != nil {
 		got.challenge, got.body = challengeIn(got.body), ""
 	}
 	return got, nil
