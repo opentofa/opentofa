@@ -11,6 +11,8 @@ var (
 	parallelismOption = option{"parallelism", "N", "do at most N operations at the same time"}
 	waveOption        = option{"wave", "N", "change N machines, then the next ones if all went well"}
 	refreshOnlyOption = option{"refresh-only", "", "only record in the state what is there, whatever is declared"}
+	platformsOption   = option{"platform", "OS_ARCH", "get the providers for this platform, such as linux_arm64, instead of this one; can be repeated"}
+	unsignedOption    = option{"allow-unsigned", "NAME", "accept this provider without a signature; can be repeated"}
 	approveOption     = option{"auto-approve", "", "make the changes without asking"}
 )
 
@@ -293,6 +295,47 @@ func commands() []*command {
 			},
 			related: []string{"state"},
 			run:     withoutInput(showOutput),
+		},
+		{
+			name: "providers", arguments: "[options]",
+			summary: "show which module needs which provider",
+			description: []string{
+				aboutStack,
+				"The versions are those that .tofa.lock.hcl has. The remote modules must be installed.",
+			},
+			options: []option{unitOption},
+			refused: []string{"var"},
+			run:     withoutInput(showProviders),
+			subcommands: []*command{
+				{
+					name: "providers lock", arguments: "[options] [PROVIDER...]",
+					summary: "add the hashes of the providers for other platforms to the lock file",
+					description: []string{
+						"Each PROVIDER is an address such as hashicorp/random; all of them without any. The providers are downloaded and checked, then thrown away: init installs them.",
+					},
+					options: []option{platformsOption, unsignedOption, unitOption},
+					run:     withoutInput(lockProviders),
+				},
+				{
+					name: "providers mirror", arguments: "[options] TARGET",
+					summary: "copy the providers to a directory, to use them without a network",
+					description: []string{
+						"TARGET gets them as the cache of tofa has them: with TOFA_CACHE_DIR=TARGET, init takes them there. Their hashes are added to .tofa.lock.hcl.",
+					},
+					options: []option{platformsOption, unsignedOption, unitOption},
+					run:     withoutInput(mirrorProviders),
+				},
+				{
+					name: "providers schema", arguments: "[options]",
+					summary: "show what the providers manage, as JSON",
+					description: []string{
+						"It has the arguments of their configuration, of their resources and of their data sources. The providers must be installed: they are started on this computer, without any configuration.",
+					},
+					options: []option{{"json", "", "write JSON, as without it"}, unitOption},
+					refused: []string{"var"},
+					run:     withoutInput(showSchemas),
+				},
+			},
 		},
 		{
 			name: "push", arguments: "[options]",

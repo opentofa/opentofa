@@ -93,6 +93,13 @@ type installation struct {
 	// machines are the other platforms of the providers that run on a machine.
 	machines    []registry.Platform
 	onlyModules bool
+	// cache is another directory for the providers, which are then installed alone, for
+	// some platforms, and done tells what is done with them. Only some of them are, if
+	// there are names.
+	cache     string
+	done      string
+	platforms []registry.Platform
+	only      []registry.Address
 }
 
 // each installs what a configuration, or each unit of a stack, needs.
@@ -175,6 +182,12 @@ func (a *installation) install(from source, saved *plan.Saved, stdout, stderr io
 			installed = len(locked.Modules)
 			return nil
 		}
+		if a.cache != "" {
+			// The remote modules must be installed: they can need providers.
+			locked.Providers, err = a.installEach(ctx, required.List, locked.Providers, say)
+			installed = len(required.List)
+			return err
+		}
 		installer := &registry.Installer{Cache: cache, Platform: registry.ThisPlatform, Machines: a.machines, Upgrade: a.upgrade, Transport: registryTransport, Say: say}
 		if installer.Unsigned, err = providers(a.unsigned, remote, required.List); err != nil {
 			return err
@@ -194,6 +207,8 @@ func (a *installation) install(from source, saved *plan.Saved, stdout, stderr io
 		return failure(stderr, err)
 	case installed == 0 && a.onlyModules:
 		return printTo(stdout, "The configuration has no remote module to install.\n")
+	case installed == 0 && a.cache != "":
+		return printTo(stdout, "The configuration has no published provider.\n")
 	case installed == 0:
 		return printTo(stdout, "The configuration has no published provider and no remote module to install.\n")
 	}
