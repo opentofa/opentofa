@@ -30,6 +30,17 @@ var otherArguments = map[string]string{
 	"state rm": "tofu refuses it without an address, although its help does not tell",
 }
 
+// TestGlobalReference compares the global options: only -no-color is not one of tofu.
+func TestGlobalReference(t *testing.T) {
+	var names []string
+	for _, one := range globalOptions() {
+		names = append(names, one.name)
+	}
+	if want := []string{"chdir", "help", "version", "no-color", "install-autocomplete", "uninstall-autocomplete"}; !slices.Equal(names, want) {
+		t.Errorf("got the global options %q, want %q", names, want)
+	}
+}
+
 // TestReference compares the commands, their arguments and their options with those of tofu.
 func TestReference(t *testing.T) {
 	left := map[string]*command{}

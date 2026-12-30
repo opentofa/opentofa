@@ -22,6 +22,7 @@ func globalOptions() []option {
 		{"help", "", "show this help or, after the name of a command, the one of the command"},
 		{"version", "", "show the version"},
 		{"no-color", "", "show no color, even on a terminal; it can also follow the name of a command"},
+		installOption, uninstallOption,
 	}
 }
 

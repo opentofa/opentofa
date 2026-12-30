@@ -28,6 +28,8 @@ type global struct {
 	// command is nil when nothing names one. The arguments follow its name.
 	command   *command
 	arguments []string
+	// installs and uninstalls are the options of the completion.
+	installs, uninstalls bool
 	// code ends the command, unless ok is true.
 	code int
 	ok   bool
@@ -40,9 +42,15 @@ func parseGlobal(args []string, stderr io.Writer) *global {
 	// It is the command of this name, as with tofu: versionFirst has replaced it.
 	flags.Bool("version", false)
 	flags.StringVar(&g.directory, "chdir")
+	flags.BoolVar(&g.installs, installOption.name)
+	flags.BoolVar(&g.uninstalls, uninstallOption.name)
 	g.code, g.ok = parse(flags, versionFirst(args), stderr, branches(commands(), func(one *command, args []string) { g.command, g.arguments = one, args })...)
 	switch {
 	case !g.ok:
+	case g.installs && g.uninstalls:
+		g.code, g.ok = usageError(stderr, "-install-autocomplete and -uninstall-autocomplete undo each other: give one of them"), false
+	case g.installs || g.uninstalls:
+		// What follows is not looked at, as with tofu.
 	case flags.NArg() > 0:
 		g.ok = false
 		_, _ = fmt.Fprintf(stderr, "%s there is no command named %q.%s\nFor all the commands: tofa -help\n", paint(stderr, red, "tofa:"), harmless(flags.Arg(0)), didYouMean(flags.Arg(0), commands()))
@@ -86,6 +94,9 @@ func (g *global) execute(stdin io.Reader, stdout, stderr io.Writer) int {
 		return ExitError
 	case !g.ok:
 		return ExitError
+	}
+	if g.installs || g.uninstalls {
+		return installAutocomplete(g.uninstalls, stdout, stderr)
 	}
 	startedIn = g.directory
 	if g.directory != "" {
