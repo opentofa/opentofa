@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -183,63 +182,27 @@ func editState(from source, trial bool, stdout, stderr io.Writer, edit func(*sta
 // errDeclined tells that a change was not confirmed.
 var errDeclined = errors.New("not confirmed")
 
-// removeState removes resources from the state without reaching any machine.
+// removeState removes a resource, or those of a host, from the state without reaching any
+// machine.
 func removeState(args []string, stdout, stderr io.Writer) int {
 	name, from, code, ok := parseNamed(newFlags("state rm"), args, "state rm needs the address of a resource, such as file.motd, or a host, such as host.web1", stderr)
 	if !ok {
 		return code
 	}
-	from, err := one(from)
-	if err != nil {
-		return failure(stderr, err)
-	}
-	saved, key, err := store(from)
-	if err != nil {
-		return failure(stderr, err)
-	}
-	defer func() { warnNewKey(stderr, saved, key) }()
-	forgotten, err := forgetIn(saved, name, stderr)
-	if err != nil {
-		return failure(stderr, err)
-	}
-	for _, address := range forgotten {
-		if code := printTo(stdout, address+": forgotten, nothing else was changed\n"); code != ExitOK {
-			return code
+	return editState(from, false, stdout, stderr, func(_ *state.Store, recorded *state.State) (string, error) {
+		forgotten := ""
+		for _, address := range recorded.Addresses() {
+			if resource := recorded.Resources[address]; name == address || resource != nil && name == "host."+resource.Host {
+				delete(recorded.Resources, address)
+				delete(recorded.Objects, address)
+				forgotten += address + ": forgotten, nothing else was changed\n"
+			}
 		}
-	}
-	return ExitOK
-}
-
-// forgetIn forgets a resource, or all those of a host, and returns their
-// addresses.
-func forgetIn(store *state.Store, name string, stderr io.Writer) (forgotten []string, err error) {
-	unlock, err := lock(store, stderr)
-	if err != nil {
-		return nil, err
-	}
-	defer unlock()
-	recorded, err := store.Read()
-	if err != nil {
-		return nil, err
-	}
-	for _, address := range slices.Sorted(maps.Keys(recorded.Resources)) {
-		if name == address || name == "host."+recorded.Resources[address].Host {
-			forgotten = append(forgotten, address)
-			delete(recorded.Resources, address)
+		if forgotten == "" {
+			return "", fmt.Errorf("nothing in the state is %s or is on it", name)
 		}
-	}
-	if _, ok := recorded.Objects[name]; ok {
-		forgotten = append(forgotten, name)
-		delete(recorded.Objects, name)
-	}
-	if len(forgotten) == 0 {
-		return nil, fmt.Errorf("nothing in the state is %s or is on it", name)
-	}
-	_, _ = io.WriteString(stderr, paint(stderr, yellow, store.Notice()))
-	if err := store.Write(recorded); err != nil {
-		return nil, err
-	}
-	return forgotten, store.Prune(recorded)
+		return forgotten, nil
+	})
 }
 
 // pullState writes the whole state, as it is kept.
