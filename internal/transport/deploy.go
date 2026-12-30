@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"os/exec"
 	"strings"
+	"syscall"
 
 	"github.com/opentofa/opentofa/internal/agent"
 	"github.com/opentofa/opentofa/internal/logging"
@@ -36,8 +37,10 @@ const script = `d=$(mktemp -d) || exit 1; ` +
 	`chmod 700 "$d/tofa-agent" && "$d/tofa-agent"`
 
 // deploy starts a command that runs the script, and sends it the agent of
-// its platform.
+// its platform. The command has its own group: an interruption typed in the terminal
+// would otherwise stop it before the change under way.
 func deploy(command *exec.Cmd, agents fs.FS) (*agent.Client, error) {
+	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	process, err := agent.Start(command)
 	if err != nil {
 		return nil, err

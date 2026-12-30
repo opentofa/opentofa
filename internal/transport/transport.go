@@ -12,7 +12,6 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/opentofa/opentofa/internal/agent"
@@ -61,9 +60,6 @@ type Connector struct {
 	SSHConfig string
 	// Agents holds the agents to send, those of this program when it is nil.
 	Agents fs.FS
-	// Shielded tells that an interruption typed in the terminal does not reach ssh:
-	// the command still needs its connections then.
-	Shielded bool
 }
 
 func (c Connector) agents() fs.FS {
@@ -78,9 +74,7 @@ func (c Connector) Connect(host Host) (Machine, error) {
 	if !host.Local {
 		start := time.Now()
 		logging.Debug("connecting to a machine", "machine", host.Name(), "command", c.shown(host))
-		command := exec.Command("ssh", c.arguments(host)...)
-		command.SysProcAttr = &syscall.SysProcAttr{Setpgid: c.Shielded}
-		client, err := deploy(command, c.agents())
+		client, err := deploy(exec.Command("ssh", c.arguments(host)...), c.agents())
 		if err != nil {
 			logging.Debug("connection failed", "machine", host.Name(), logging.Failure(err), logging.Since(start))
 			return nil, err
