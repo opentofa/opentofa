@@ -85,7 +85,7 @@ func (p *Plan) separateFormer(configuration *config.Config) (map[string]*Change,
 				continue
 			}
 			o := *change.object
-			o.action, o.declared, o.planned, o.causes = Delete, cty.NullVal(o.declared.Type()), nil, nil
+			o.action, o.declared, o.planned, o.causes, o.asked = Delete, cty.NullVal(o.declared.Type()), nil, nil, ""
 			o.recorded, o.sensitive = formerObject(o.recorded), o.recorded.Sensitive
 			former.object, former.dependsOn = &o, o.recorded.DependsOn
 		case change.inPlace || change.Recorded == nil || !removable(change.kind, change.Recorded):
@@ -127,13 +127,13 @@ func formersAmong(addresses, formers []string) []string {
 
 func formerObject(recorded *state.Object) *state.Object {
 	former := *recorded
-	former.Spared = false
+	former.Spared, former.Tainted = false, false
 	return &former
 }
 
 func formerResource(recorded *state.Resource) *state.Resource {
 	former := *recorded
-	former.Spared = false
+	former.Spared, former.Tainted = false, false
 	return &former
 }
 

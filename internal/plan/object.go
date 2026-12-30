@@ -40,6 +40,8 @@ type object struct {
 	action  Action
 	// causes are the attributes whose change needs another object.
 	causes []string
+	// asked tells why the object is to be replaced when no change needs it.
+	asked string
 	// sensitive holds the names of the attributes that must not be shown.
 	sensitive []string
 	// secret holds those whose value is kept and was sensitive.
@@ -219,8 +221,11 @@ func (e *Engine) compare(schema *provider.Schema, address string, resource *conf
 		}
 	}
 	o.causes = append(o.causes, e.replacedBy(resource)...)
+	if o.recorded.Tainted {
+		o.asked = askedByTaint
+	}
 	switch {
-	case len(o.causes) > 0 || o.recorded.Unfinished:
+	case len(o.causes) > 0 || o.recorded.Unfinished || o.asked != "":
 		o.action = Replace
 		again, againDiags := running.Plan(e.context, resource.Type, none, declared)
 		if diags = append(diags, againDiags...); diags.HasErrors() {
@@ -430,6 +435,7 @@ func (p *Plan) applyObject(change *Change, done func(*Change)) error {
 		}
 	}
 	none := provider.Object{Value: cty.NullVal(schema.Type())}
+	undeleted := false
 	save := func(made provider.Object, unfinished, finished bool) error {
 		p.mutex.Lock()
 		defer p.mutex.Unlock()
@@ -445,6 +451,8 @@ func (p *Plan) applyObject(change *Change, done func(*Change)) error {
 			return err
 		}
 		recorded.Unfinished, recorded.Spared = unfinished, change.rules.Spared
+		// Its deletion failed: it is still the same object.
+		recorded.Tainted = undeleted && o.recorded.Tainted
 		p.state.Objects[change.Address] = recorded
 		if o.action == Replace {
 			p.keepFormer(change)
@@ -463,6 +471,7 @@ func (p *Plan) applyObject(change *Change, done func(*Change)) error {
 	case o.action == Delete || o.action == Replace && !spared:
 		left, diags := running.Apply(p.engine.context, o.typeName, o.found, provider.Object{Value: none.Value, Private: o.found.Private}, none.Value)
 		if diags.HasErrors() {
+			undeleted = true
 			return errors.Join(withoutPosition(p.engine.explain(o.source.Name, diags)), save(left, o.recorded.Unfinished, false))
 		}
 		result = none

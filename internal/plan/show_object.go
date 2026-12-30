@@ -74,7 +74,7 @@ func (c *Change) showObject(text *strings.Builder) {
 		if o.recorded.Unfinished {
 			fmt.Fprintf(text, "  its creation failed: it is %s\n", done)
 		} else {
-			fmt.Fprintf(text, "  %s, for the change of: %s\n", done, strings.Join(o.causes, ", "))
+			fmt.Fprintf(text, "  %s, %s\n", done, why(o.causes, ": "))
 		}
 		o.showDifference(text, "", o.found.Value, o.planned.Value)
 	case Delete:

@@ -30,7 +30,7 @@ func ShowManaged(saved *state.State, address string) (string, error) {
 		for _, tag := range []struct {
 			name string
 			set  bool
-		}{{"privileged", one.Privileged}, {"adopted", one.Adopted}} {
+		}{{"privileged", one.Privileged}, {"adopted", one.Adopted}, {"tainted", one.Tainted}} {
 			if tag.set {
 				text.WriteString(tag.name + " = true\n")
 			}
@@ -60,6 +60,9 @@ func ShowManaged(saved *state.State, address string) (string, error) {
 	}
 	if one.Unfinished {
 		text.WriteString("unfinished = true\n")
+	}
+	if one.Tainted {
+		text.WriteString("tainted = true\n")
 	}
 	showDependencies(&text, one.DependsOn)
 	return format(text.String()), nil

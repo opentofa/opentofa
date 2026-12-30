@@ -66,7 +66,9 @@ type changeDescription struct {
 	// tells that the creation of the object failed.
 	ReplacedFor []string `json:"replaced_for,omitempty"`
 	Unfinished  bool     `json:"unfinished,omitempty"`
-	DependsOn   []string `json:"depends_on,omitempty"`
+	// ReplaceReason tells why the object is replaced when no change needs it: tainted.
+	ReplaceReason string   `json:"replace_reason,omitempty"`
+	DependsOn     []string `json:"depends_on,omitempty"`
 }
 
 type objectDescription struct {
@@ -114,7 +116,7 @@ func (p *Plan) Describe() ([]byte, error) { return p.describe(p.date()) }
 func (p *Plan) describe(madeAt time.Time) ([]byte, error) {
 	shown := description{Format: describedFormat, Version: version.Version, MadeAt: madeAt, Changes: []changeDescription{}, Unchanged: []changeDescription{}, Outputs: map[string]outputDescription{}}
 	for _, change := range p.Changes {
-		one := changeDescription{Address: change.Address, Host: change.Host, Action: change.Action, Former: change.Former, Drifted: change.Drifted, Spared: change.rules.Spared && (change.Action == Replace || change.Action == Forget), Purged: change.purges(), Unanswered: change.unanswered != nil, TriggeredBy: slices.Concat(change.causes, change.removals, change.replacedBy)}
+		one := changeDescription{Address: change.Address, Host: change.Host, Action: change.Action, Former: change.Former, Drifted: change.Drifted, Spared: change.rules.Spared && (change.Action == Replace || change.Action == Forget), Purged: change.purges(), Unanswered: change.unanswered != nil, TriggeredBy: slices.Concat(change.causes, change.removals, change.replacedBy), ReplaceReason: change.asked}
 		var err error
 		if one.Before, one.After, err = change.describe(); err != nil {
 			return nil, err
@@ -171,6 +173,7 @@ func (p *Plan) explain(change *Change, one *changeDescription) (err error) {
 	switch o := change.object; {
 	case o != nil:
 		one.Kind, one.Type, one.Provider, one.ReplacedFor = "object", o.typeName, o.source.Name, o.causes
+		one.ReplaceReason = o.asked
 		if o.recorded != nil {
 			one.Unfinished = o.recorded.Unfinished
 			applied, err = describeValue(o.former(), o.hidden())

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/hashicorp/hcl/v2"
 	"github.com/zclconf/go-cty/cty"
@@ -34,6 +35,25 @@ func checkTriggers(configuration *config.Config, t target) hcl.Diagnostics {
 		return diags
 	}
 	return append(diags, invalidTrigger(errors.New(problem), t.declared.ReplaceTriggers[0]))
+}
+
+// What asks to replace an object when no change needs it.
+const askedByTaint = "tainted"
+
+// withdrawal tells how to no longer ask for a replacement.
+func (c *Change) withdrawal() string {
+	if c.asked == askedByTaint {
+		return ". To keep it: tofa untaint " + c.Address
+	}
+	return ""
+}
+
+// why tells what a replacement is made for. Without any cause, it is asked for.
+func why(causes []string, separator string) string {
+	if len(causes) == 0 {
+		return "as it is tainted"
+	}
+	return "for the change of" + separator + strings.Join(causes, ", ")
 }
 
 func invalidTrigger(err error, trigger config.Trigger) *hcl.Diagnostic {
@@ -139,7 +159,13 @@ func (p *Plan) replaceTriggered(configuration *config.Config) hcl.Diagnostics {
 	var diags hcl.Diagnostics
 	for _, change := range p.Changes {
 		declared := configuration.Resources[change.Address]
-		if change.object != nil || change.Recorded == nil || len(declared.ReplaceTriggers) == 0 {
+		if change.object != nil || change.Recorded == nil {
+			continue
+		}
+		if change.Recorded.Tainted {
+			change.asked = askedByTaint
+		}
+		if len(declared.ReplaceTriggers) == 0 && change.asked == "" {
 			continue
 		}
 		p.engine.locked(func() { change.replacedBy = p.engine.replacedBy(declared) })
@@ -191,11 +217,14 @@ func (c *Change) replaces(attribute hcl.Traversal) bool {
 // replaceInPlace makes a change delete the object, then make it again as it is declared,
 // if something asks for it and there is an object that stays in its place.
 func (c *Change) replaceInPlace() error {
-	if len(c.replacedBy) == 0 || c.unanswered != nil || c.Actual == nil || c.Recorded == nil || c.Action == Replace {
+	if len(c.replacedBy) == 0 && c.asked == "" || c.unanswered != nil || c.Actual == nil || c.Recorded == nil || c.Action == Replace {
 		return nil
 	}
-	if !removable(c.kind, c.Recorded) {
-		return errors.New("its object was there before it was managed, or nothing tells how to undo it: replace_triggered_by cannot delete it")
+	switch {
+	case !removable(c.kind, c.Recorded):
+		return errors.New("its object was there before it was managed, or nothing tells how to undo it: it cannot be deleted to be made again" + c.withdrawal())
+	case c.rules.Spared:
+		return errors.New("it would be deleted and made again in the same place, and destroy = false leaves it there" + c.withdrawal())
 	}
 	c.Action, c.inPlace = Replace, true
 	c.Previous, c.before = c.Actual, c.at

@@ -122,6 +122,9 @@ type Change struct {
 	// inPlace tells that it is made where the former one was.
 	replacedBy []string
 	inPlace    bool
+	// asked tells why the object is to be replaced when no change needs it, empty when
+	// it is not.
+	asked string
 	// former is the address of the resource whose former object this change deletes.
 	// formerChange is this change, for the one that makes the new object first, and
 	// firstFor the resource whose create_before_destroy asks for it.

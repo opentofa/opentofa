@@ -361,6 +361,6 @@ func (c *Change) adopted() bool {
 func same(a, b *state.Resource) bool {
 	return a.Type == b.Type && a.Host == b.Host && a.Connection == b.Connection &&
 		a.Address == b.Address && a.User == b.User && a.Port == b.Port && a.Privileged == b.Privileged &&
-		a.Sensitive == b.Sensitive && a.Adopted == b.Adopted && a.Spared == b.Spared && maps.Equal(a.Attributes, b.Attributes) && maps.Equal(a.Brought, b.Brought) && maps.Equal(a.Options, b.Options) && maps.EqualFunc(a.Matches, b.Matches, slices.Equal) && slices.Equal(a.DependsOn, b.DependsOn) &&
+		a.Sensitive == b.Sensitive && a.Adopted == b.Adopted && a.Spared == b.Spared && a.Tainted == b.Tainted && maps.Equal(a.Attributes, b.Attributes) && maps.Equal(a.Brought, b.Brought) && maps.Equal(a.Options, b.Options) && maps.EqualFunc(a.Matches, b.Matches, slices.Equal) && slices.Equal(a.DependsOn, b.DependsOn) &&
 		slices.Equal(a.Versions, b.Versions)
 }

@@ -114,7 +114,7 @@ func (p *Plan) settle(change *Change, expected bool) error {
 	if now.unanswered != nil {
 		return now.unanswered
 	}
-	now.replacedBy = change.replacedBy
+	now.replacedBy, now.asked = change.replacedBy, change.asked
 	if err := now.replaceInPlace(); err != nil {
 		return err
 	}
