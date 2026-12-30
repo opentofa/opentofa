@@ -34,6 +34,7 @@ tofa show -json                   # show what is managed, as JSON
 tofa state list                   # list the addresses of what is managed
 tofa state show ADDRESS           # show what the state has about one of them
 tofa state pull                   # write the whole state, as it is kept
+tofa state push FILE              # replace the whole state
 tofa state rm NAME                # stop managing a resource or a host
 tofa import ADDRESS ID            # start managing an object that exists
 tofa discover HOST -package=NAME  # write what declares a package as it is
@@ -2135,7 +2136,17 @@ what it depends on. The sensitive values are hidden, also with `-json`.
 
 ```bash
 tofa state pull >copy.age
+tofa state push copy.age
 ```
+
+`tofa state push` replaces the state by such a copy, or by one in clear. It refuses a state
+that is older than the one that is there, or the one of something else; `-force` replaces
+it all the same. A plan that was saved before is then refused. It is not `tofa push`, which
+sends the state that a former command could not send to its bucket.
+
+The commands that change the state by hand first copy it in `.tofa/backups/`, on this
+computer even when the state is in a bucket, and tell how to put it back. The last ten
+copies are kept, encrypted as the state. A copy that was made in clear stays in clear.
 
 ### State in clear
 

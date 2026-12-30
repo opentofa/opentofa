@@ -45,6 +45,13 @@ func stateCommands() []*command {
 				"It is not push, which sends the state that a former command could not send.",
 			},
 			options: []option{{"force", "", "replace the state even by an older one"}, unitOption},
+			details: []string{
+				"The number of the state grows, so that a plan that was saved before is refused. The state that was there is copied in .tofa/backups first. The contents that tofa keeps to show the differences are not in a state: they come back with the next changes.",
+			},
+			examples: []example{
+				{"tofa state push copy.age", "Put back a copy, if nothing was applied since."},
+			},
+			related: []string{"state pull", "push"},
 			run:     pushState,
 		},
 		{
