@@ -124,6 +124,18 @@ func TestChoiceInAStack(t *testing.T) {
 	wantText(t, filepath.Join(files, "a"), "1")
 	wantText(t, filepath.Join(base, "two"), "2")
 
+	// So is one that comes from no host, as its whole unit is left out.
+	level := filepath.Join(live, "..", "base", "level.hcl")
+	overwrite(t, level, "output \"level\" { value = \"4\" }\n")
+	stack("level")
+	run(t, ExitOK, "", "-chdir="+live, "apply", "-auto-approve")
+	wantText(t, filepath.Join(files, "a"), "4")
+	overwrite(t, level, "output \"level\" { value = \"5\" }\n")
+	overwrite(t, filepath.Join(files, "a"), "drift")
+	_, stderr = run(t, ExitError, "", "-chdir="+live, "apply", "-auto-approve", "-host", "reader")
+	wantContains(t, stderr, "it reads level of unit.base, which comes from what is left out by -host=reader and has changes to make")
+	wantText(t, filepath.Join(files, "a"), "drift")
+
 	// What is left of a unit may need the other one.
 	_, stderr = run(t, ExitError, "", "-chdir="+live, "destroy", "-auto-approve", "-host", "one")
 	wantContains(t, stderr, "unit.reader, which needs it, still has what is left out by -host=one")
