@@ -92,13 +92,13 @@ func applySaved(from source, path string, wave int, stdout, stderr io.Writer) in
 	if err := isHere(planned); err != nil {
 		return failure(stderr, err)
 	}
-	from.saved, from.dir = planned, planned.Configuration.Dir
+	from.saved, from.dir, from.options = planned, planned.Configuration.Dir, planned.Options
 	store, err := place{planned.Home, planned.Bucket, planned.Clear}.open(key)
 	if err != nil {
 		return failure(stderr, err)
 	}
 	defer func() { warnNewKey(stderr, store, key) }()
-	return changeIn(store, "apply", plan.New, from, wave, func() bool { return true }, stdout, stderr)
+	return changeIn(store, "apply", from.options.Plan, from, wave, func() bool { return true }, stdout, stderr)
 }
 
 // isHere refuses a plan whose configuration is not on this computer.

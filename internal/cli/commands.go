@@ -10,6 +10,7 @@ var (
 	sshOption         = option{"ssh-config", "FILE", "the configuration file that ssh uses"}
 	parallelismOption = option{"parallelism", "N", "do at most N operations at the same time"}
 	waveOption        = option{"wave", "N", "change N machines, then the next ones if all went well"}
+	refreshOnlyOption = option{"refresh-only", "", "only record in the state what is there, whatever is declared"}
 	approveOption     = option{"auto-approve", "", "make the changes without asking"}
 )
 
@@ -72,6 +73,7 @@ func commands() []*command {
 			},
 			options: []option{
 				varOption, unitOption, sshOption, parallelismOption,
+				refreshOnlyOption,
 				{"out", "FILE", "save the plan in a file, encrypted as the state is, to apply it later"},
 				{"json", "", "write the plan as JSON, without the sensitive values"},
 			},
@@ -93,7 +95,7 @@ func commands() []*command {
 				aboutStack + " Given a PLAN that tofa plan saved, make its changes without asking.",
 				"The changes of a machine are made one by one, and those of several machines at the same time. A failure stops the rest of its machine and what depends on it. What was done is kept in the state.",
 			},
-			options: []option{varOption, unitOption, sshOption, parallelismOption, waveOption, approveOption},
+			options: []option{varOption, refreshOnlyOption, unitOption, sshOption, parallelismOption, waveOption, approveOption},
 			details: []string{
 				"Only yes confirms. The state is locked from the plan to the last change, and saved after each one. A resource that changed since the plan was shown is not touched.",
 			},
@@ -305,6 +307,16 @@ func commands() []*command {
 			},
 			related: []string{"force-unlock", "init"},
 			run:     withoutInput(push),
+		},
+		{
+			name: "refresh", arguments: "[options]",
+			summary: "record in the state what is there, without changing it",
+			description: []string{
+				aboutStack,
+				"It is apply -refresh-only -auto-approve: what changed outside of tofa is no longer told as a drift, and what is gone is no longer managed until the next apply makes it again. Nothing changes but the state. plan -refresh-only shows it first.",
+			},
+			options: []option{varOption, unitOption, sshOption, parallelismOption},
+			run:     withoutInput(refresh),
 		},
 		{
 			name: "run", arguments: "[options] ACTION",

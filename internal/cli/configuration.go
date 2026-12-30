@@ -37,6 +37,8 @@ type source struct {
 	// parallelism is the number of operations at the same time, 0 for the usual
 	// ones.
 	parallelism int
+	// options tell which plan is made.
+	options plan.Options
 	// saved is the plan to make again, nil to read the configuration.
 	saved *plan.Saved
 	// out is the file that gets the plan, empty for none.

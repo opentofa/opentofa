@@ -161,9 +161,9 @@ func editState(from source, trial bool, stdout, stderr io.Writer, edit func(*sta
 	if trial {
 		return printTo(stdout, done)
 	}
-	backup, err := saved.Backup(former)
+	backup, err := backUp(saved, former)
 	if err != nil {
-		return failure(stderr, fmt.Errorf("the state is not changed, as no copy of it can be kept: %w", err))
+		return failure(stderr, err)
 	}
 	_, _ = io.WriteString(stderr, paint(stderr, yellow, saved.Notice()))
 	if err := saved.Write(recorded); err != nil {
@@ -173,10 +173,22 @@ func editState(from source, trial bool, stdout, stderr io.Writer, edit func(*sta
 	if err := saved.Convert(); err != nil {
 		return failure(stderr, err)
 	}
-	if code := printTo(stdout, done); code != ExitOK || backup == "" {
+	if code := printTo(stdout, done); code != ExitOK {
 		return code
 	}
-	return printTo(stderr, "The former state is in "+fromStart(backup)+". To put it back: "+inDirectory("", "state push -force "+shellWord(backup))+"\n")
+	return printTo(stderr, backup)
+}
+
+// backUp keeps a copy of a state that is about to change, and tells how to put it back.
+func backUp(saved *state.Store, former *state.State) (told string, err error) {
+	path, err := saved.Backup(former)
+	if err != nil {
+		return "", fmt.Errorf("the state is not changed, as no copy of it can be kept: %w", err)
+	}
+	if path == "" {
+		return "", nil
+	}
+	return "The former state is in " + fromStart(path) + ". To put it back: " + inDirectory("", "state push -force "+shellWord(path)) + "\n", nil
 }
 
 // errDeclined tells that a change was not confirmed.

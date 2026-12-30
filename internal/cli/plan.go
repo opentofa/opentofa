@@ -25,10 +25,12 @@ func showPlan(args []string, stdout, stderr io.Writer) int {
 	sshConfig, parallelism := addSSHConfig(flags), addParallelism(flags)
 	out := flags.String("out")
 	asJSON := flags.Bool("json", false)
+	options := addOptions(flags)
 	from, code, ok := parseSource(flags, args, stderr)
 	if !ok {
 		return code
 	}
+	from.options = *options
 	from.sshConfig, from.parallelism, from.out, from.asJSON = *sshConfig, *parallelism, *out, *asJSON
 	if from.out != "" || from.asJSON {
 		var err error
@@ -64,11 +66,11 @@ func planOne(from source, stdout, stderr io.Writer, changing map[string]bool) in
 	if err != nil {
 		return failure(stderr, err)
 	}
-	changes, code := makePlan(plan.New, false, from, saved, stdout, stderr)
+	changes, code := makePlan(from.options.Plan, from.options.Recalls(), from, saved, stdout, stderr)
 	if code != ExitOK {
 		return code
 	}
-	if from.unit != nil && !changes.Empty() {
+	if from.unit != nil && !changes.Empty() && !from.options.RefreshOnly {
 		changing[from.unit.Name] = true
 	}
 	if err := changes.Close(); err != nil {
@@ -86,7 +88,14 @@ func (s source) connector() transport.Connector {
 	return transport.Connector{SSHConfig: s.sshConfig, Agents: agents}
 }
 
-// planner is plan.New or plan.Destroy.
+// addOptions adds the options that tell which plan is made.
+func addOptions(flags *flagSet) *plan.Options {
+	options := &plan.Options{}
+	flags.BoolVar(&options.RefreshOnly, "refresh-only")
+	return options
+}
+
+// planner makes a plan, as plan.New does.
 type planner func(*config.Config, *state.Store, plan.Connect) (*plan.Plan, hcl.Diagnostics)
 
 // makePlan computes and shows the plan of a configuration. The plan is nil when

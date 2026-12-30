@@ -17,7 +17,7 @@ import (
 
 // apply makes the machines match the configuration.
 func apply(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	return change("apply", plan.New, args, stdin, stdout, stderr)
+	return change("apply", nil, args, stdin, stdout, stderr)
 }
 
 // destroy removes all that is managed.
@@ -30,12 +30,31 @@ func runAction(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	return change("run", nil, args, stdin, stdout, stderr)
 }
 
-// change shows the changes to make, asks for a confirmation and makes them.
+// refresh records in the state what is there.
+func refresh(args []string, stdout, stderr io.Writer) int {
+	flags := newFlags("refresh")
+	sshConfig, parallelism := addSSHConfig(flags), addParallelism(flags)
+	from, code, ok := parseSource(flags, args, stderr)
+	if !ok {
+		return code
+	}
+	from.sshConfig, from.parallelism, from.options = *sshConfig, *parallelism, plan.Options{RefreshOnly: true}
+	return eachUnit(from, false, stdout, stderr, func(from source) int {
+		return changeOne("refresh", from.options.Plan, from, 0, true, nil, stdout, stderr)
+	})
+}
+
+// change shows the changes to make, asks for a confirmation and makes them. Without a
+// planner, the options tell which plan is made.
 func change(command string, planned planner, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	flags := newFlags(command)
 	confirmed := addApprove(flags)
 	sshConfig, parallelism := addSSHConfig(flags), addParallelism(flags)
 	wave := flags.Int("wave", 0)
+	options := &plan.Options{}
+	if command == "apply" {
+		options = addOptions(flags)
+	}
 	count, missing := 0, ""
 	if command == "run" {
 		count, missing = 1, "run needs an action, such as action.command.backup"
@@ -55,13 +74,19 @@ func change(command string, planned planner, args []string, stdin io.Reader, std
 	if *wave < 0 {
 		return usageError(stderr, "a wave has at least one machine")
 	}
-	from.sshConfig, from.parallelism = *sshConfig, *parallelism
+	from.sshConfig, from.parallelism, from.options = *sshConfig, *parallelism, *options
+	if planned == nil {
+		planned = from.options.Plan
+	}
 	if command == "apply" && flags.NArg() == 1 {
 		if isDirectory(flags.Arg(0)) {
 			return usageError(stderr, givenDirectory(flags, flags.Arg(0)))
 		}
 		if len(from.inputs) > 0 {
 			return usageError(stderr, "a saved plan already has its variables: apply takes no -var with it")
+		}
+		if from.options.RefreshOnly {
+			return usageError(stderr, "a saved plan already tells what is done: apply takes no -refresh-only with it")
 		}
 		return applySaved(from, flags.Arg(0), *wave, stdout, stderr)
 	}
@@ -111,7 +136,7 @@ func changeIn(saved *state.Store, command string, planned planner, from source, 
 	}
 	defer unlock()
 
-	changes, code := makePlan(planned, command != "apply", from, saved, stdout, stderr)
+	changes, code := makePlan(planned, command != "apply" || from.options.Recalls(), from, saved, stdout, stderr)
 	if code != ExitOK {
 		return code
 	}
@@ -131,6 +156,17 @@ func changeIn(saved *state.Store, command string, planned planner, from source, 
 	if (!changes.Empty() || exposes) && !confirmed() {
 		_ = printTo(stdout, "Nothing was changed.\n")
 		return ExitError
+	}
+	if from.options.RefreshOnly && !changes.Empty() {
+		former, err := saved.Read()
+		if err != nil {
+			return failure(stderr, err)
+		}
+		backup, err := backUp(saved, former)
+		if err != nil {
+			return failure(stderr, err)
+		}
+		defer func() { _ = printTo(stderr, backup) }()
 	}
 	count := 0
 	err = changes.Apply(func(change *plan.Change) {
