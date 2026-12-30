@@ -2036,6 +2036,7 @@ tofa show -json web.plan | jq -r '.changes[]
 | `gone_hosts` | [the hosts that leave](#hosts-that-leave), if any, by block: `block`, its address, `hosts`, their names, and `known`, how many hosts of the block the state has |
 | `choice` | [the hosts that are chosen](#some-of-the-hosts), if not all: `hosts`, their names, and `labels`, the values by name |
 | `left_out` | the addresses of what the choice leaves out, if any |
+| `replace` | the addresses that [`-replace`](#replacing-an-object) gives, if any |
 | `variables` | by name: `sensitive`; `value`, absent when it is sensitive or when the variable has none |
 | `state` | `encrypted` or `clear` when the apply changes [the form of the state](#state-in-clear), absent otherwise |
 | `configuration` | what the files declare, as in the [JSON of a configuration](#json-of-a-configuration) without its first two members, and with the modules that it calls: each one of `modules` has the same members in `module` |
@@ -2062,7 +2063,7 @@ A change has:
 | `applied` | what was last applied, only when it is not the same as `before`. The difference is the drift when `drifted` is true. What is [ignored](#arguments-that-change-by-themselves) is as it was found |
 | `replaced_for` | with `replace`, the arguments that cannot change without another object, if any |
 | `unfinished` | `true` when the creation of the object failed the last time: it is replaced |
-| `replace_reason` | `tainted` when no change needs the replacement: `tofa taint` asked for it |
+| `replace_reason` | when no change needs the replacement: `tainted` if `tofa taint` asked for it, `requested` if `-replace` did |
 | `triggered_by` | the changes that trigger an action or a replacement, if any |
 | `depends_on` | the addresses that it comes after, if any |
 
@@ -2209,6 +2210,7 @@ An entry has:
 | `actor` | the name that `TOFA_ACTOR` gave, if any |
 | `commit` | the commit of the configuration, if it is known |
 | `planned_at` | when the saved plan was made, if there was one |
+| `replace` | the addresses that `-replace` gave, if any |
 | `serial_before`, `serial` | the `serial` of the state before the command and after it |
 | `changes` | what it changed: `address`; `former`, if it had another address; `host`, if any; `action`, as in the [JSON of a plan](#json-of-a-plan), or `import`, `taint` or `untaint`; `erases`, `purged` and `restarts`, `true` when a disk that was not empty is erased, a package is deleted with its configuration files, or the machine restarts on the system that was installed; `result`, `done`, `failed` or `not made`, absent when it is not known |
 
@@ -3304,7 +3306,8 @@ tofa history -json -last=500 | jq -r '.entries[]
   `taint`, `untaint`, `init -migrate-state`, and `state mv`, `rm`, `push` and `replace-provider`. One
   that has nothing to do, or that is refused before its first change, is not.
 - The history has the addresses, the hosts, the actions and their results. It never has a value, a
-  content, the text of an error, nor the options of the command, as they may hold a secret.
+  content, the text of an error, nor the options of the command, as they may hold a secret: only the
+  addresses that `-replace` gives.
 - A `failed` change may be done in part. `not made` means that it was not started. What was
   [set aside](#machines-that-cannot-be-reached) is not a change, and is not there.
 - **It is declared, not proved.** The user, the name of the computer and the time are those that the
@@ -3367,6 +3370,22 @@ The object is replaced as with `replace_triggered_by`: it is deleted then made a
 other way around with `create_before_destroy` for an object of a provider. `prevent_destroy`
 is respected, and an object that was there before `tofa` managed it is refused. An action
 has no object: `tofa run` does it again.
+
+`-replace=ADDRESS` does the same in one command, and keeps nothing in the state: a plan that
+is refused, or only shown, leaves no trace.
+
+```bash
+tofa plan -replace='file.motd["web1"]'
+tofa apply -replace=test_server.web -replace=file.motd
+```
+
+- The address is the one of a resource, or of one instance when it has several. One that is
+  neither in the configuration nor in the state is an error, unlike with `tofu`, as is one that is
+  no longer declared or that `-host` and `-label` leave out. What is declared and not made yet is
+  made.
+- If the apply stops before the replacement, ask for it again: only `tofa taint` is kept.
+- A [saved plan](#saved-plan) keeps what it replaces, and `apply` takes no `-replace` with it. For a
+  [stack](#stacks), it needs `-unit`.
 
 ### Workspaces
 
