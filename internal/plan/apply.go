@@ -212,7 +212,8 @@ func (c *Change) follows(other *Change) bool {
 func (c *Change) changesMachine() bool { return c.object == nil || c.object.source.RunOn != nil }
 
 func (c *Change) sharesMachine(other *Change) bool {
-	if (c.checksHealth() || other.checksHealth()) && c.Host == other.Host && c.Host != "" {
+	unknown := c.object == nil && other.object == nil && (c.at.machine == nil || other.at.machine == nil)
+	if (c.checksHealth() || other.checksHealth() || unknown) && c.Host == other.Host && c.Host != "" {
 		// How to reach it may only be known during the apply.
 		return true
 	}

@@ -71,7 +71,7 @@ run "a" {
 	}
 	for _, got := range []*Config{config, again} {
 		host := got.Hosts[got.Resources["file.a"].HostName]
-		want := cty.ObjectVal(map[string]cty.Value{"connection": cty.StringVal("ssh"), "address": cty.StringVal("node1"), "user": cty.NullVal(cty.String), "port": cty.NumberIntVal(2222), "host_key": cty.NullVal(cty.List(cty.String)), "labels": cty.MapValEmpty(cty.String)})
+		want := cty.ObjectVal(map[string]cty.Value{"connection": cty.StringVal("ssh"), "address": cty.StringVal("node1"), "user": cty.NullVal(cty.String), "port": cty.NumberIntVal(2222), "host_key": cty.NullVal(cty.List(cty.String)), "labels": cty.MapValEmpty(cty.String), "start_timeout": cty.NullVal(cty.Number)})
 		if host == nil || !host.Value.RawEquals(want) {
 			t.Errorf("got the host %#v, want %#v", host, want)
 		}

@@ -22,8 +22,14 @@ type Host struct {
 	// Value is an object with every argument, null when it is not set.
 	Value cty.Value
 	Range hcl.Range
+	// After holds the addresses of the objects of providers that the machine comes after,
+	// and OnMachines those of the resources of other machines, and of the actions.
+	After, OnMachines []string
+	// Waits tells that one of them is still to be changed: the machine may be off until then.
+	Waits bool
 
 	repetition repetition
+	dependsOn  hcl.Expression
 	// maxRemoved is the limit of the block, nil without any.
 	maxRemoved hcl.Expression
 }
@@ -161,6 +167,8 @@ var hostSchema = &hcl.BodySchema{
 		{Name: "port"},
 		{Name: hostKeyName},
 		{Name: labelsName},
+		{Name: startTimeoutName},
+		{Name: "depends_on"},
 	},
 	Blocks: []hcl.BlockHeaderSchema{lifecycleHeader},
 }
@@ -256,6 +264,11 @@ func (c *Config) decodeHost(block *hcl.Block) hcl.Diagnostics {
 	maxRemoved, lifecycleDiags := decodeHostLifecycle(content.Blocks, times)
 	diags = append(diags, lifecycleDiags...)
 	host := &Host{Name: block.Labels[0], Attributes: content.Attributes, Range: block.DefRange, repetition: times, maxRemoved: maxRemoved}
+	if attribute, ok := content.Attributes["depends_on"]; ok {
+		host.dependsOn = attribute.Expr
+		// It has no value.
+		delete(host.Attributes, "depends_on")
+	}
 	if previous, ok := c.Hosts[host.Name]; ok {
 		return append(diags, duplicate(host.Address(), host.Range, previous.Range))
 	}

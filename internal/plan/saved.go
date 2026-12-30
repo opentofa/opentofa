@@ -303,7 +303,7 @@ func (c *Change) sum() (string, error) {
 	}
 	values := map[string]cty.Value{}
 	if d := c.deferred; d != nil {
-		values["deferred"] = d.target.declared.Value
+		values["deferred"], values["host"] = d.target.declared.Value, d.host
 	}
 	if o := c.object; o != nil {
 		covered.ObjectCauses, covered.Machine, covered.Asked = o.causes, o.machine, o.asked

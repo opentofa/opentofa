@@ -63,6 +63,8 @@ type Engine interface {
 	Value(resource *Resource) (cty.Value, hcl.Diagnostics)
 	// Data returns the value of a data source, given the declared one.
 	Data(source *Resource) (cty.Value, hcl.Diagnostics)
+	// Awaits tells whether what a host comes after is still to be made.
+	Awaits(host *Host) bool
 	// Judges tells whether the conditions count: not when the objects are given as
 	// they were last.
 	Judges() bool

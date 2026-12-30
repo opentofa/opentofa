@@ -58,6 +58,11 @@ type Engine struct {
 	// onMachines tells whether the resources of machines that data sources come after
 	// are still to be changed. One that was not compared yet is not there.
 	onMachines map[string]bool
+	// hosts holds, by name of host, the resources of machines that it comes after and that
+	// were not compared yet.
+	hosts map[string][]string
+	// waits holds the names of the hosts that wait for something, compared or not.
+	waits      map[string]bool
 	generation int
 	aside      asides
 	trust      trust
@@ -92,7 +97,7 @@ func NewEngine(ctx context.Context, installed Installed) *Engine {
 func newEngine(ctx context.Context, installed Installed) *Engine {
 	ctx, cancel := context.WithCancel(ctx)
 	return &Engine{context: ctx, cancel: cancel, installed: installed, running: map[string]*provider.Provider{},
-		configured: map[string]cty.Value{}, sources: map[string]*config.Source{}, objects: map[string]*object{}, made: map[string]provider.Object{}, data: map[string]*dataSource{}, onMachines: map[string]bool{}}
+		configured: map[string]cty.Value{}, sources: map[string]*config.Source{}, objects: map[string]*object{}, made: map[string]provider.Object{}, data: map[string]*dataSource{}, onMachines: map[string]bool{}, hosts: map[string][]string{}, waits: map[string]bool{}}
 }
 
 // Limit bounds what a plan does at the same time, as the one of a group.

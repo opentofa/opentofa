@@ -9,6 +9,7 @@ import (
 	"slices"
 
 	"github.com/hashicorp/hcl/v2"
+	"github.com/zclconf/go-cty/cty"
 
 	"github.com/opentofa/opentofa/internal/config"
 )
@@ -17,6 +18,8 @@ import (
 // it is compared for good once its values are known.
 type deferred struct {
 	target target
+	// host is what is declared of its host, when it is only reached during the apply.
+	host cty.Value
 	// placed tells that its object is already known and was read.
 	placed bool
 }
@@ -74,7 +77,7 @@ func (p *Plan) postpone(configuration *config.Config, t target) (*Change, error)
 		rollback:  rollbackOf(t),
 		dependsOn: t.declared.Dependencies,
 		rules:     t.declared.Rules,
-		deferred:  &deferred{target: t},
+		deferred:  &deferred{target: t, host: unreached(configuration, t)},
 	}
 	var err error
 	if t.reachable {
@@ -89,6 +92,14 @@ func (p *Plan) postpone(configuration *config.Config, t target) (*Change, error)
 		change.before, err = p.lastPlace(configuration, change.Recorded)
 	}
 	return change, err
+}
+
+// unreached returns what is declared of a host that is only reached during the apply.
+func unreached(configuration *config.Config, t target) cty.Value {
+	if host := configuration.Hosts[t.declared.HostName]; host != nil && !t.reachable {
+		return host.Value
+	}
+	return cty.NilVal
 }
 
 // settle compares a resource that was deferred, now that its values are known.
@@ -106,6 +117,11 @@ func (p *Plan) settle(change *Change, expected bool) error {
 	if err != nil {
 		return err
 	}
+	if t.reachable && change.at.machine == nil {
+		if err := p.arrive(current, change, t); err != nil {
+			return err
+		}
+	}
 	if change.deferred.placed && change.Actual == nil {
 		// The plan announced that it is made as declared, even if one came since.
 		t.kept = nil
@@ -118,6 +134,9 @@ func (p *Plan) settle(change *Change, expected bool) error {
 	}
 	if now.unanswered != nil {
 		return now.unanswered
+	}
+	if change.at.machine == nil {
+		change.at = now.at
 	}
 	if err := change.welcome(now, t.key); err != nil {
 		return err
@@ -153,6 +172,19 @@ func (p *Plan) settle(change *Change, expected bool) error {
 	return nil
 }
 
+// arrive reaches a machine that the plan did not, once what its host comes after is made. The
+// machine may still be starting.
+func (p *Plan) arrive(current *config.Config, change *Change, t target) error {
+	host := current.Hosts[t.declared.HostName]
+	p.machines.trust.meet(host.Name, t.host)
+	if patience := host.StartTimeout(); patience > 0 && !p.machines.isOpen(t.host) {
+		p.machines.expect(t.host, patience)
+		p.say("%s: waiting for %s to answer, %d seconds at most.\n", change.Address, host.Name, int(patience.Seconds()))
+	}
+	_, err := p.machines.get(t.host)
+	return err
+}
+
 // settleAction gives its values to an action that was deferred.
 func (p *Plan) settleAction(change *Change) error {
 	current, err := p.evaluate()
@@ -163,6 +195,11 @@ func (p *Plan) settleAction(change *Change) error {
 	t, err := settled(declared, diags, change.Address)
 	if err != nil {
 		return err
+	}
+	if change.at.machine == nil {
+		if err := p.arrive(current, change, t); err != nil {
+			return err
+		}
 	}
 	at, err := p.place(t.host, t.declared.Type, t.declared.Privileged.True())
 	if err != nil {

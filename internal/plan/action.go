@@ -81,7 +81,7 @@ func (p *Plan) addActions(actions []target) error {
 			change.afterRemovals = recorded.Triggers
 		}
 		if !t.known {
-			change.Desired, change.deferred = nil, &deferred{target: t}
+			change.Desired, change.deferred = nil, &deferred{target: t, host: unreached(p.configuration, t)}
 		}
 		// A machine that was not finished is not known to be well.
 		change.pending = change.pending || change.checksHealth() && p.state.UnfinishedHosts[change.Host]

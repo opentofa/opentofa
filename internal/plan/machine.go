@@ -49,6 +49,10 @@ type machines struct {
 	limited bool
 	// patience is how long to wait for a machine that undoes a change.
 	patience time.Duration
+	// starting is how long each machine may take to answer the first time, by endpoint.
+	starting map[string]time.Duration
+	// interrupted ends the wait, nil when nothing does.
+	interrupted <-chan struct{}
 
 	mutex sync.Mutex
 	open  map[string]*connection
@@ -66,6 +70,7 @@ func newMachines(connect Connect) *machines {
 func (m *machines) limit(engine *Engine) *machines {
 	if engine != nil {
 		m.aside, m.trust = &engine.aside, &engine.trust
+		m.interrupted = engine.group.Interrupted()
 		m.slots, m.waiting, m.limited = engine.group.requests, engine.group.waiting, engine.group.limited
 	}
 	return m
@@ -142,8 +147,7 @@ func (m *machines) get(host transport.Host) (*connection, error) {
 	}
 
 	c.once.Do(func() {
-		defer m.take()()
-		if c.machine, c.err = m.dial(host); c.err != nil {
+		if c.machine, c.err = m.start(host); c.err != nil {
 			m.aside.note(host, c.err)
 			c.err = fmt.Errorf("cannot reach %s: %w", host.Address, c.err)
 		}
@@ -152,6 +156,49 @@ func (m *machines) get(host transport.Host) (*connection, error) {
 		return nil, c.err
 	}
 	return c, nil
+}
+
+// expect tells how long a machine may take to answer, when it is reached for the first time.
+func (m *machines) expect(host transport.Host, patience time.Duration) {
+	m.mutex.Lock()
+	defer m.mutex.Unlock()
+	if m.starting == nil {
+		m.starting = map[string]time.Duration{}
+	}
+	m.starting[host.Endpoint()] = patience
+}
+
+// isOpen tells whether a machine was already reached, or tried.
+func (m *machines) isOpen(host transport.Host) bool {
+	m.mutex.Lock()
+	defer m.mutex.Unlock()
+	return m.open[host.Endpoint()] != nil
+}
+
+// start opens the connection to a machine, which may still be starting. Only the absence of
+// an answer is waited for: another key, or a user that is refused, is an error at once.
+func (m *machines) start(host transport.Host) (transport.Machine, error) {
+	m.mutex.Lock()
+	patience := m.starting[host.Endpoint()]
+	m.mutex.Unlock()
+	deadline := time.Now().Add(patience)
+	for {
+		release := m.take()
+		machine, err := m.dial(host)
+		release()
+		var unreachable *transport.Unreachable
+		if patience == 0 || !errors.As(err, &unreachable) {
+			return machine, err
+		}
+		if !time.Now().Before(deadline) {
+			return nil, &transport.Unreachable{Err: fmt.Errorf("it does not answer after %d seconds: %w. Look at its console, then apply again. start_timeout gives it more time", int(patience.Seconds()), err)}
+		}
+		select {
+		case <-m.interrupted:
+			return nil, errors.New("interrupted while the machine starts: apply again to go on")
+		case <-time.After(restartPause):
+		}
+	}
 }
 
 // take waits for the turn of a connection to open, and returns what ends it.
@@ -301,9 +348,10 @@ func (p place) do(request agent.Request) (*resource.Object, error) {
 }
 
 // reach tells how to reach a declared host. It is false when a value is not
-// known, or when there is no host as its key is not.
+// known, or when there is no host as its key is not. It is false too as long as the host
+// waits for something else.
 func reach(declared *config.Host) (transport.Host, bool) {
-	if declared == nil {
+	if declared == nil || declared.Waits {
 		return transport.Host{}, false
 	}
 	connection := declared.Value.GetAttr("connection")

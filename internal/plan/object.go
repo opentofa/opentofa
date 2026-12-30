@@ -368,6 +368,11 @@ func (e *Engine) waiting() bool {
 			return true
 		}
 	}
+	for _, waits := range e.waits {
+		if waits {
+			return true
+		}
+	}
 	return e.unread()
 }
 

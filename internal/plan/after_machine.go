@@ -167,13 +167,30 @@ func (e *Engine) undecidedAmong(addresses []string) []string {
 	})
 }
 
-// undecided returns the resources of machines that the data sources wait for, to be
-// compared. The caller holds the values.
+// Awaits tells whether something that a host comes after is still to be made: its machine is
+// not reached before. What is only removed does not wait.
+func (e *Engine) Awaits(host *config.Host) bool {
+	if e.saved == nil || e.recall {
+		return false
+	}
+	e.values.Lock()
+	defer e.values.Unlock()
+	undecided := e.undecidedAmong(host.OnMachines)
+	e.hosts[host.Name] = undecided
+	e.waits[host.Name] = len(undecided) > 0 || e.changing(host.After) || e.changingOnMachines(host.OnMachines)
+	return e.waits[host.Name]
+}
+
+// undecided returns the resources of machines that the data sources, and the hosts, wait for,
+// to be compared. The caller holds the values.
 func (e *Engine) undecided() []string {
 	var list []string
 	for _, source := range e.data {
 		// One that is no longer declared stays as it was: what is decided counts.
 		list = append(list, e.undecidedAmong(source.undecided)...)
+	}
+	for _, undecided := range e.hosts {
+		list = append(list, e.undecidedAmong(undecided)...)
 	}
 	slices.Sort(list)
 	return slices.Compact(list)

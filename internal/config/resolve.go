@@ -252,6 +252,10 @@ func (r *resolver) addNodes() hcl.Diagnostics {
 	hosts, resources, actions := r.Hosts, r.Resources, r.Actions
 	r.Hosts, r.Resources, r.Actions = map[string]*Host{}, map[string]*Resource{}, map[string]*Action{}
 	for _, block := range hosts {
+		after, afterDiags := linksOf(block.dependsOn, true)
+		if diags = append(diags, afterDiags...); afterDiags.HasErrors() {
+			continue
+		}
 		used := expressions(block.Attributes)
 		all := used
 		if block.maxRemoved != nil {
@@ -261,6 +265,7 @@ func (r *resolver) addNodes() hcl.Diagnostics {
 			declared:    block.Range,
 			repetition:  block.repetition,
 			expressions: all,
+			links:       after,
 			evaluate: func(known scope) (cty.Value, hcl.Diagnostics) {
 				if block.maxRemoved != nil {
 					limit, diags := evaluateMaxRemoved(known, block.maxRemoved)
@@ -278,9 +283,11 @@ func (r *resolver) addNodes() hcl.Diagnostics {
 							return cty.DynamicVal, diags
 						}
 					}
-					r.ofHost[host.Name] = union(r.dependencies(known, used), r.instancesNeed(known, block.repetition))
+					afterDiags := r.comesAfter(known, &host, after)
+					r.ofHost[host.Name] = union(r.dependencies(known, used), r.instancesNeed(known, block.repetition), host.After, host.OnMachines)
 					r.inherited[block.Address()] = union(r.inherited[block.Address()], r.ofHost[host.Name])
-					return host.evaluate(known)
+					value, diags := host.evaluate(known)
+					return value, append(afterDiags, diags...)
 				})
 			},
 		}
@@ -583,6 +590,8 @@ func (h *Host) evaluate(known scope) (cty.Value, hcl.Diagnostics) {
 		"port":       cty.NullVal(cty.Number),
 		hostKeyName:  cty.NullVal(cty.List(cty.String)),
 		labelsName:   cty.MapValEmpty(cty.String),
+
+		startTimeoutName: cty.NullVal(cty.Number),
 	}
 	for _, name := range slices.Sorted(maps.Keys(h.Attributes)) {
 		expr := h.Attributes[name].Expr
@@ -644,6 +653,8 @@ func checkHost(name string, value cty.Value, expr hcl.Expression) hcl.Diagnostic
 		problem = checkHostKey(value)
 	case name == labelsName:
 		problem = checkHostLabels(value)
+	case name == startTimeoutName:
+		problem = checkStartTimeout(value)
 	case name == "address" && (value.IsNull() || value.AsString() == ""):
 		problem = "The address of a host cannot be empty."
 	case name == "port" && !value.IsNull():
