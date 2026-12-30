@@ -3176,8 +3176,8 @@ apply it. When the configuration keeps its [state in clear](#state-in-clear), th
 file is in clear too, with the values of the sensitive variables, and `plan` tells it:
 delete it once it is applied. As anyone can write such a file, with the directory
 that it wants, `apply` and `init` refuse it unless they run in the directory of its
-configuration, or of its stack, which still has `encrypted = false`: `tofa
--chdir=web apply web.plan`.
+configuration, or of its stack, which still has `encrypted = false`. Another directory is
+chosen in the same way for both: `tofa -chdir=web plan -out=web.plan`, then `tofa -chdir=web apply web.plan`.
 
 Run `apply` in the directory where `plan` was run, or in the same
 one on another computer. A directory without any configuration is refused, and a state that is
