@@ -35,14 +35,21 @@ func TestFmt(t *testing.T) {
 	write("tests/a.hcl", "b=1\n")
 	write("units/web/main.hcl", "c=1\n")
 
-	stdout, stderr := run(t, ExitError, "", "fmt", "-check")
+	stdout, stderr := run(t, exitOtherFormat, "", "fmt", "-check")
 	wantOut(stdout, "main.hcl\ntests/a.hcl\n")
 	wantContains(t, stderr, "2 files are not in the canonical format")
 	diff := "--- main.hcl\n+++ main.hcl\n@@ -1 +1 @@\n-a=1\n+a = 1\n"
 	stdout, _ = run(t, ExitOK, "", "fmt", "-diff", "main.hcl")
+	wantOut(stdout, "main.hcl\n"+diff)
+	want("main.hcl", "a = 1\n")
+	write("main.hcl", "a=1\n")
+	stdout, _ = run(t, ExitOK, "", "fmt", "-write=false", "-list=false", "-diff", "main.hcl")
 	wantOut(stdout, diff)
-	stdout, stderr = run(t, ExitError, "", "fmt", "-check", "-diff", "main.hcl")
-	wantOut(stdout, diff)
+	want("main.hcl", "a=1\n")
+	stdout, _ = run(t, ExitOK, "", "fmt", "-write=false", "main.hcl")
+	wantOut(stdout, "main.hcl\n")
+	stdout, stderr = run(t, exitOtherFormat, "", "fmt", "-check", "-diff", "main.hcl")
+	wantOut(stdout, "main.hcl\n"+diff)
 	wantContains(t, stderr, "1 file is not in the canonical format")
 	want("main.hcl", "a=1\n")
 
@@ -71,6 +78,11 @@ func TestFmt(t *testing.T) {
 	}
 	stdout, stderr = run(t, ExitOK, "", "fmt", "-check", "-recursive")
 	wantOut(stdout+stderr, "")
+
+	write("tofa.tfvars", "a=1\n")
+	stdout, _ = run(t, ExitOK, "", "fmt", "-list=false")
+	wantOut(stdout, "")
+	want("tofa.tfvars", "a = 1\n")
 }
 
 func TestFmtLeaves(t *testing.T) {
@@ -85,7 +97,7 @@ func TestFmtLeaves(t *testing.T) {
 	if err := errors.Join(os.Chmod(path("protected.hcl"), 0o400), os.Symlink("shared.txt", path("link.hcl")), os.Symlink("missing", path("broken.hcl"))); err != nil {
 		t.Fatal(err)
 	}
-	stdout, stderr := run(t, ExitError, "", "fmt", dir)
+	stdout, stderr := run(t, exitNotFormatted, "", "fmt", dir)
 	wantContains(t, stderr, "bad.hcl line 2")
 	wantContains(t, stderr, "broken.hcl")
 	wantContains(t, stdout, path("link.hcl")+"\n"+path("main.hcl")+"\n")
@@ -116,11 +128,11 @@ func TestFmtStandardInput(t *testing.T) {
 	if stdout != "" {
 		t.Errorf("got %q, want nothing", stdout)
 	}
-	stdout, _ = run(t, ExitError, "a=1\n", "fmt", "-check", "-")
-	if stdout != "<stdin>\n" {
+	stdout, _ = run(t, exitOtherFormat, "a=1\n", "fmt", "-check", "-")
+	if stdout != "" {
 		t.Errorf("got %q", stdout)
 	}
-	stdout, stderr := run(t, ExitError, "a=\n", "fmt", "-")
+	stdout, stderr := run(t, exitNotFormatted, "a=\n", "fmt", "-")
 	if stdout != "" {
 		t.Errorf("got %q, want nothing", stdout)
 	}
@@ -136,6 +148,6 @@ func TestFmtUsage(t *testing.T) {
 		t.Errorf("got %q, want the help", stdout)
 	}
 	t.Setenv("TOFA_CACHE_DIR", configure(t, "a=1\n"))
-	_, stderr := run(t, ExitError, "", "fmt", os.Getenv("TOFA_CACHE_DIR"))
+	_, stderr := run(t, exitNotFormatted, "", "fmt", os.Getenv("TOFA_CACHE_DIR"))
 	wantContains(t, stderr, "in the cache")
 }

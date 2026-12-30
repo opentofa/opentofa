@@ -24,9 +24,19 @@ const (
 	standardInputName = "<stdin>"
 )
 
+// The exit codes that only fmt has, as with tofu.
+const (
+	// exitNotFormatted is a file that cannot be formatted.
+	exitNotFormatted = 2
+	// exitOtherFormat is what -check returns when a file is not in the canonical format.
+	exitOtherFormat = 3
+)
+
 // formatter writes files in the canonical format, or tells which ones are not.
 type formatter struct {
-	check, diff    bool
+	check, diff bool
+	// silent does not list the files, and dry does not write them.
+	silent, dry    bool
 	stdout, stderr io.Writer
 	// different counts the files that are not in the canonical format.
 	different int
@@ -39,6 +49,8 @@ func format(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	f := &formatter{stdout: stdout, stderr: stderr}
 	flags.BoolVar(&f.check, "check")
 	flags.BoolVar(&f.diff, "diff")
+	flags.add([]string{"list"}, not(&f.silent), true)
+	flags.add([]string{"write"}, not(&f.dry), true)
 	recursive := flags.Bool("recursive", false)
 	code, ok := parse(flags, args, stderr)
 	targets := flags.Args()
@@ -60,7 +72,8 @@ func format(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	for _, target := range targets {
 		found, err := config.ToFormat(target, *recursive, cache)
 		if err != nil {
-			return failure(stderr, err)
+			_ = failure(stderr, err)
+			return exitNotFormatted
 		}
 		for _, path := range found {
 			if !slices.Contains(paths, path) {
@@ -71,7 +84,7 @@ func format(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	// A file that cannot be formatted does not keep the others from it.
 	for _, path := range paths {
 		if one := f.file(path); one != ExitOK {
-			code = one
+			code = exitNotFormatted
 		}
 	}
 	return f.end(code)
@@ -79,24 +92,31 @@ func format(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 // end returns the exit code of the command, given the one of its files.
 func (f *formatter) end(code int) int {
-	if !f.check || f.different == 0 {
+	if code != ExitOK || !f.check || f.different == 0 {
 		return code
 	}
 	count := "1 file is"
 	if f.different > 1 {
 		count = fmt.Sprintf("%d files are", f.different)
 	}
-	return failure(f.stderr, errors.New(count+" not in the canonical format, which tofa fmt gives"))
+	_ = failure(f.stderr, errors.New(count+" not in the canonical format, which tofa fmt gives"))
+	return exitOtherFormat
 }
 
 func (f *formatter) standardInput(stdin io.Reader) int {
 	text, err := io.ReadAll(stdin)
 	if err != nil {
-		return failure(f.stderr, err)
+		_ = failure(f.stderr, err)
+		return exitNotFormatted
 	}
+	// The name of the standard input tells nothing.
+	f.silent = true
 	formatted, code := f.compare(standardInputName, text)
-	if code != ExitOK || f.check || f.diff {
-		return code
+	if code != ExitOK {
+		return exitNotFormatted
+	}
+	if f.check || f.diff {
+		return ExitOK
 	}
 	return printTo(f.stdout, string(formatted))
 }
@@ -114,7 +134,7 @@ func (f *formatter) file(path string) int {
 		return failure(f.stderr, err)
 	}
 	formatted, code := f.compare(path, text)
-	if code != ExitOK || f.check || f.diff || bytes.Equal(text, formatted) {
+	if code != ExitOK || f.check || f.dry || bytes.Equal(text, formatted) {
 		return code
 	}
 	if err = writable(path); err == nil {
@@ -123,7 +143,7 @@ func (f *formatter) file(path string) int {
 	if err != nil {
 		return failure(f.stderr, err)
 	}
-	return printTo(f.stdout, path+"\n")
+	return ExitOK
 }
 
 // compare formats a text and, if the options ask for it, shows what differs.
@@ -136,13 +156,14 @@ func (f *formatter) compare(path string, text []byte) ([]byte, int) {
 		return formatted, ExitOK
 	}
 	f.different++
-	switch {
-	case f.diff:
-		return formatted, printTo(f.stdout, udiff.Unified(path, path, string(text), string(formatted)))
-	case f.check:
-		return formatted, printTo(f.stdout, path+"\n")
+	shown := ""
+	if !f.silent {
+		shown = path + "\n"
 	}
-	return formatted, ExitOK
+	if f.diff {
+		shown += udiff.Unified(path, path, string(text), string(formatted))
+	}
+	return formatted, printTo(f.stdout, shown)
 }
 
 // writable returns an error for a file that is protected: replacing it would

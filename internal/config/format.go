@@ -44,7 +44,7 @@ func sameTokens(a, b []byte) bool {
 }
 
 // ToFormat returns the paths of the files to format for a path: a configuration
-// file, or those of a directory and of its tests. When it is recursive, those of
+// file or one of values, or those of a directory and of its tests. When it is recursive, those of
 // its subdirectories are there too, but for the hidden ones and the links. What
 // is in the cache belongs to others: it is left out.
 func ToFormat(path string, recursive bool, cache string) ([]string, error) {
@@ -56,16 +56,22 @@ func ToFormat(path string, recursive bool, cache string) ([]string, error) {
 		return nil, err
 	}
 	if !info.IsDir() {
-		if !isConfiguration(filepath.Base(path)) {
-			return nil, fmt.Errorf("%s is not a configuration file: its name must end with %s and not start with a dot", path, Extension)
+		if !isFormatted(filepath.Base(path)) {
+			return nil, fmt.Errorf("%s is not a configuration file: its name must end with %s or %s and not start with a dot", path, Extension, ValuesExtension)
 		}
 		return []string{path}, nil
 	}
 	paths, err := toFormatIn(path, true, recursive, cache)
 	if err == nil && len(paths) == 0 {
-		err = fmt.Errorf("the directory %s has no %s file", path, Extension)
+		err = fmt.Errorf("the directory %s has no %s nor %s file", path, Extension, ValuesExtension)
 	}
 	return paths, err
+}
+
+// isFormatted tells whether a file has a canonical format: the configuration, and the values of
+// the variables.
+func isFormatted(name string) bool {
+	return isConfiguration(name) || name[0] != '.' && filepath.Ext(name) == ValuesExtension
 }
 
 func toFormatIn(dir string, tests, recursive bool, cache string) ([]string, error) {
@@ -84,7 +90,7 @@ func toFormatIn(dir string, tests, recursive bool, cache string) ([]string, erro
 			found, err = toFormatIn(path, true, true, cache)
 		case tests && name == TestDirectory && isDirectory(path):
 			found, err = toFormatIn(path, false, false, cache)
-		case !entry.IsDir() && isConfiguration(name):
+		case !entry.IsDir() && isFormatted(name):
 			found = []string{path}
 		}
 		if err != nil {

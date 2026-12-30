@@ -279,11 +279,13 @@ func commands() []*command {
 			},
 			options: []option{
 				{"check", "", "change nothing, list the files that are not in the canonical format, and fail when there is one"},
-				{"diff", "", "change nothing and show what would change"},
+				{"diff", "", "show the differences too"},
+				{"list", isFalse, "do not list the files that are not in the canonical format"},
+				{"write", isFalse, "change nothing"},
 				{"recursive", "", "go through the subdirectories too"},
 			},
 			details: []string{
-				"Only the spaces between the words of the language change. A file with an error is left as it is, and the others are still formatted.",
+				"Only the spaces between the words of the language change. A file with an error is left as it is, and the others are still formatted: the exit code is then 2. It is 3 when -check finds a file that is not in the canonical format.",
 			},
 			examples: []example{
 				{"tofa fmt -check -recursive", "Fail in a CI when a file is not in the canonical format."},
