@@ -23,12 +23,14 @@ type command struct {
 	// with something else.
 	arguments string
 	summary   string
-	// description is made of paragraphs.
-	description []string
-	options     []option
+	// description is made of paragraphs. The details are only in the manual page.
+	description, details []string
+	options              []option
 	// refused are the options that only have an error, which tells what to do.
-	refused     []string
-	examples    []example
+	refused  []string
+	examples []example
+	// related are the names of the commands that the manual page also refers to.
+	related     []string
 	subcommands []*command
 	// run is nil for a command that only has subcommands.
 	run action

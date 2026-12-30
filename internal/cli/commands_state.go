@@ -13,10 +13,14 @@ func stateCommands() []*command {
 				"ADDRESS is the one of a resource, such as file.motd, or a host, such as host.web1, whose resources are all forgotten. Nothing is deleted: only the state changes.",
 			},
 			options: []option{unitOption},
+			details: []string{
+				"The next plan proposes to adopt or to create what is still declared. To delete it from the machine too, remove it from the configuration and apply.",
+			},
 			examples: []example{
 				{"tofa state rm host.web1", "Forget all that was on a machine that no longer exists."},
 			},
-			run: withoutInput(removeState),
+			related: []string{"destroy", "import"},
+			run:     withoutInput(removeState),
 		},
 	}
 }

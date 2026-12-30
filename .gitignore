@@ -1,6 +1,7 @@
 /.bin/
 /bin/
 /dist/
+/man/
 /lab/.terraform/
 /lab/terraform.tfvars
 .tofa/
