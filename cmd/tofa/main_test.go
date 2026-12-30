@@ -5,6 +5,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -342,5 +343,59 @@ func TestInterruptionClosesTheTunnels(t *testing.T) {
 			}
 			ssh.WantNothingLeft(t, 1)
 		})
+	}
+}
+
+// TestInterruptionOfAHealthCheck interrupts the command while a machine is not well: it ends
+// at once, and the next apply does the check.
+func TestInterruptionOfAHealthCheck(t *testing.T) {
+	bin := build(t)
+	dir, files := t.TempDir(), t.TempDir()
+	text := fmt.Sprintf(`host "me" {
+  connection = "local"
+}
+resource "file" "a" {
+  host    = host.me
+  path    = "%[1]s/a"
+  content = "1"
+}
+action "health_check" "me" {
+  host    = host.me
+  command = "touch %[1]s/tried; test -e %[1]s/well"
+  delay   = 100
+  timeout = 1000
+}
+`, files)
+	if err := os.WriteFile(filepath.Join(dir, "main.hcl"), []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tried := func() bool {
+		_, err := os.Stat(filepath.Join(files, "tried"))
+		return err == nil
+	}
+	command := exec.Command(bin, "-chdir="+dir, "apply", "-auto-approve", "-wave", "1")
+	if err := command.Start(); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(30 * time.Second); !tried(); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			_ = command.Process.Kill()
+			t.Fatal("the machine was not checked")
+		}
+	}
+	time.Sleep(200 * time.Millisecond)
+	started := time.Now()
+	if err := command.Process.Signal(os.Interrupt); err != nil {
+		t.Fatal(err)
+	}
+	if err := command.Wait(); err == nil || time.Since(started) > 30*time.Second {
+		t.Errorf("got %v after %s", err, time.Since(started))
+	}
+	if err := errors.Join(os.Remove(filepath.Join(files, "tried")), os.WriteFile(filepath.Join(files, "well"), nil, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(bin, "-chdir="+dir, "apply", "-auto-approve").CombinedOutput()
+	if err != nil || !tried() || !strings.Contains(string(out), "did not finish them: me") {
+		t.Errorf("%v: %s, want the check done and no lock left", err, out)
 	}
 }
