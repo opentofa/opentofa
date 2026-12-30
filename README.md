@@ -1941,7 +1941,7 @@ tofa show -json web.plan | jq -r '.changes[]
 | `outputs` | the outputs that change, by name |
 | `unreachable` | the machines that cannot be reached, if any: `hosts`, their names, `address` and `reason`, what `ssh` told |
 | `set_aside` | what stays as it is because of them, if any: `address`, `host` if any, `reason`, and `unreachable`, the address of the machine |
-| `waves` | with [`-wave`](#waves): `hosts`, the names of the hosts of each wave, and `max_failures`, such as `2` or `20%`, and `health_checks`, the addresses of the [health checks](#health-checks) to do |
+| `waves` | with [`-wave`](#waves), or [after waves that stopped](#after-waves-that-stopped): `hosts`, the names of the hosts of each wave, and `max_failures`, such as `2` or `20%`, and `health_checks`, the addresses of the [health checks](#health-checks) to do; `unfinished`, the hosts [that come first](#after-waves-that-stopped), and `lost`, those of them that cannot be reached |
 | `choice` | [the hosts that are chosen](#some-of-the-hosts), if not all: `hosts`, their names, and `labels`, the values by name |
 | `left_out` | the addresses of what the choice leaves out, if any |
 | `variables` | by name: `sensitive`; `value`, absent when it is sensitive or when the variable has none |
@@ -2548,6 +2548,35 @@ Waves: web1, web2, web3 | web4, web5, web6 | web7.
 - In a [stack](#stacks), the units come one after the other, and the waves are those of one
   unit. When too many machines of a wave failed, no other unit starts either.
 - A [saved plan](#saved-plan) keeps its waves and its limit: `apply` then takes no other ones.
+
+#### After waves that stopped
+
+The next `apply` goes on where the last one stopped. What is done is not done again, and the
+machines that were not finished come first:
+
+```text
+Waves: web2 | web4, web5, web6 | web7.
+  the next ones are not started when a machine of a wave fails
+  first, as the last apply did not finish them: web2
+```
+
+- A machine is **not finished** from the start of its wave until its changes and its health
+  check succeed. The state keeps the names of these hosts, and nothing else for it: they are
+  there even if the command is killed.
+- They have waves of their own, with what they need on other machines. Nothing else is changed
+  before they are well, **even without `-wave`**: one failure is then enough to stop.
+- The [health check](#health-checks) of such a machine is done again, whether or not something
+  is left to change on it. A new version of the configuration that repairs it is applied to it
+  first.
+- One that cannot be reached any more failed: a change that cuts a machine from the network
+  does not go on to the next ones. Repair it, take it out with `tofa state rm host.NAME`, or
+  allow it to fail with `-wave` and `-max-failures`.
+- With `-host` or `-label`, the plan names those that are left out, and goes on without them.
+- Ctrl-C lets the changes under way end, and stops the wait of a health check. The next waves
+  are not started, whatever `-max-failures` allows.
+- In a [stack](#stacks), each unit has its own. A saved plan starts with them too, and is refused
+  if they are no longer the same.
+- `destroy` and `run` do not start with them. A host that gets another name is no longer one of them.
 
 ### Some of the hosts
 
