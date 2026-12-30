@@ -2921,6 +2921,43 @@ esac
   another one is applied, and 1 when a unit fails, whatever the others have.
 - What is shown is the same, with `-json` and `-out` too.
 
+### Looking for drifts
+
+A timer can look for what was changed outside of `tofa`:
+
+```bash
+tofa plan -refresh-only -detailed-exitcode -json >drifts.json && code=0 || code=$?
+case $code in
+  0) echo "no drift" ;;
+  2) jq -r '.changes[] | "drift: " + .address' drifts.json ;;
+  *) # Without JSON, it is an error. With it, only some machines are missing.
+     [ -s drifts.json ] || exit 1
+     jq -r '(.unreachable[] | "unreachable: " + (.hosts | join(", "))), (.changes[] | "drift: " + .address)' drifts.json ;;
+esac
+```
+
+`-refresh-only` compares the state with what is there, whatever the files declare: a change of the
+configuration that is not applied yet is not a drift, and is not there. The three cases do not mix:
+
+| Exit code | Standard output | Meaning |
+| --- | --- | --- |
+| 0 | JSON | every machine was read, and nothing changed |
+| 2 | JSON | every machine was read, and `changes` has the drifts: `refresh` for what is not the same, `forget` for what is gone |
+| 1 | JSON | [some machines cannot be reached](#machines-that-cannot-be-reached): they are in `unreachable`, what is on them in `set_aside`, and the drifts of the others in `changes` |
+| 1 | nothing | an error, which is on the standard error |
+
+- It writes nothing, neither the state nor [its history](#history-of-the-changes), and takes no
+  lock: it neither waits for an `apply` nor stops one. While an `apply` runs, what it has just
+  changed can look like a drift: look a second time before you wake somebody up.
+- It needs the key of the state, the access to the machines, and the providers with their
+  credentials.
+- For a [stack](#stacks), the JSON has a [plan for each unit](#json-of-the-plan-of-a-stack), in
+  `.units[].plan`.
+- For the changes that are still to be applied, `tofa plan -detailed-exitcode -json` has them
+  together with the drifts that `apply` would undo: `drifted` is `true` for those.
+- `apply` puts back what is declared. To keep what was found instead, change the files, or
+  [record it](#recording-what-is-there).
+
 ### Recording what is there
 
 `tofa refresh` records in the state what is there, whatever is declared, and changes nothing
