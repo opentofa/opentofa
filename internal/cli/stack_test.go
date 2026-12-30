@@ -105,7 +105,9 @@ func TestStack(t *testing.T) {
 			overwrite(t, files+"/prod/web", "drift")
 			planFile := filepath.Join(t.TempDir(), "plan")
 			run(t, ExitOK, "", "-chdir="+prod, "plan", "-unit", "web", "-out", planFile)
-			run(t, ExitOK, "", "-chdir="+prod, "apply", planFile)
+			// A plan in clear is the one of the working directory.
+			t.Chdir(prod)
+			run(t, ExitOK, "", "apply", planFile)
 			wantText(t, files+"/prod/web", "after "+files+"/prod/network prod!")
 
 			// The other environment stays as it is.

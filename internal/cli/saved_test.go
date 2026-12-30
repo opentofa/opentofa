@@ -302,7 +302,19 @@ func TestSavedPlanInClear(t *testing.T) {
 			t.Errorf("%v shows the secret", args)
 		}
 	}
-	// Anyone can write such a file: it is not for a configuration that encrypts.
+	// Anyone can write such a file, with the directory of a state in clear: it only
+	// counts where the command runs.
+	for _, name := range []string{"dir", "home"} {
+		replaceIn(t, planFile, `"`+name+`": "."`, `"`+name+`": "`+dir+`"`)
+	}
+	t.Chdir(t.TempDir())
+	for _, args := range [][]string{{"apply", planFile}, {"init", "-plan=" + planFile}} {
+		_, stderr := run(t, ExitError, "", args...)
+		wantContains(t, stderr, "It is only applied from this directory: tofa -chdir="+dir)
+	}
+	wantAbsent(t, filepath.Join(dir, ".tofa"))
+	t.Chdir(dir)
+	// It is not for a configuration that encrypts.
 	rewrite(t, dir, strings.TrimPrefix(text, inClear))
 	for _, args := range [][]string{{"apply", planFile}, {"init", "-plan=" + planFile}} {
 		_, stderr := run(t, ExitError, "", args...)
@@ -311,8 +323,8 @@ func TestSavedPlanInClear(t *testing.T) {
 	wantAbsent(t, filepath.Join(dir, ".tofa"))
 	rewrite(t, dir, text)
 	run(t, ExitOK, "", "-chdir="+dir, "plan", "-out", planFile)
-	run(t, ExitOK, "", "-chdir="+dir, "init", "-plan="+planFile)
-	run(t, ExitOK, "", "-chdir="+dir, "apply", planFile)
+	run(t, ExitOK, "", "init", "-plan="+planFile)
+	run(t, ExitOK, "", "apply", planFile)
 	wantAbsent(t, key)
 }
 
@@ -330,7 +342,8 @@ func TestSavedPlanTellsTheFormOfTheState(t *testing.T) {
 	wantContains(t, stdout, "will be written in clear")
 	stdout, _ = run(t, ExitOK, "", "show", "-json", planFile)
 	wantContains(t, stdout, `"state":"clear"`)
-	run(t, ExitOK, "", "-chdir="+dir, "apply", planFile)
+	t.Chdir(dir)
+	run(t, ExitOK, "", "apply", planFile)
 	wantAbsent(t, filepath.Join(dir, ".tofa", "state.age"))
 }
 

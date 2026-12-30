@@ -97,31 +97,33 @@ func TestSavedPlanOfAStack(t *testing.T) {
 			if strings.Contains(stdout, `"after /`) {
 				t.Errorf("a sensitive value is in:\n%s", stdout)
 			}
-			_, stderr := run(t, ExitOK, "", "-chdir="+prod, "apply", file)
+			// A plan in clear is the one of the working directory.
+			t.Chdir(prod)
+			_, stderr := run(t, ExitOK, "", "apply", file)
 			wantContains(t, stderr, "left as they are, because they were not planned: unit.web.")
 			wantText(t, files+"/prod/network", "prod")
 			wantAbsent(t, files+"/prod/web")
 
 			stdout, _ = run(t, ExitOK, "", "-chdir="+prod, "plan", "-json", "-out", file)
 			wantPlanned(t, stdout, "network:; web: create")
-			run(t, ExitOK, "", "-chdir="+prod, "apply", file)
+			run(t, ExitOK, "", "apply", file)
 			wantText(t, files+"/prod/web", "after "+files+"/prod/network prod!")
 			// It is done once.
-			_, stderr = run(t, ExitError, "", "-chdir="+prod, "apply", file)
+			_, stderr = run(t, ExitError, "", "apply", file)
 			wantContains(t, stderr, "the state of unit.web changed since the plan was made")
 
 			// The outputs that the web reads change with the network.
 			changeStack(t, prod, `text = "prod"`, `text = "new"`)
 			stdout, _ = run(t, ExitOK, "", "-chdir="+prod, "plan", "-json", "-out", file)
 			wantPlanned(t, stdout, "network: update; web: it reads what the plan of unit.network changes (text)")
-			run(t, ExitOK, "", "-chdir="+prod, "apply", file)
+			run(t, ExitOK, "", "apply", file)
 			wantText(t, files+"/prod/network", "new")
 			wantText(t, files+"/prod/web", "after "+files+"/prod/network prod!")
 
 			run(t, ExitOK, "", "-chdir="+prod, "plan", "-destroy", "-out", file)
 			stdout, _ = run(t, ExitOK, "", "show", "-json", file)
 			wantPlanned(t, stdout, "web: delete; network: delete")
-			run(t, ExitOK, "", "-chdir="+prod, "apply", file)
+			run(t, ExitOK, "", "apply", file)
 			wantAbsent(t, files+"/prod/network")
 			wantAbsent(t, files+"/prod/web")
 			stdout, _ = run(t, ExitOK, "", "-chdir="+prod, "plan", "-destroy", "-json")
@@ -187,11 +189,21 @@ func TestSavedPlanOfAStackIsTrusted(t *testing.T) {
 	parent, files := environments(t, func(string) string { return inClear })
 	prod, file := filepath.Join(parent, "prod"), filepath.Join(t.TempDir(), "plan")
 	run(t, ExitOK, "", "-chdir="+prod, "plan", "-out", file)
-	stdout, _ := run(t, ExitOK, "", "-chdir="+prod, "init", "-plan="+file)
+	// Anyone can write such a file, with the directory of a stack in clear: it only
+	// counts where the command runs.
+	replaceIn(t, file, `".tofa/`, `"`+prod+"/.tofa/")
+	t.Chdir(t.TempDir())
+	for _, args := range [][]string{{"apply", file}, {"init", "-plan=" + file}} {
+		_, stderr := run(t, ExitError, "", args...)
+		wantContains(t, stderr, "It is only applied from this directory: tofa -chdir="+prod)
+	}
+	wantAbsent(t, files+"/prod/network")
+	t.Chdir(prod)
+	stdout, _ := run(t, ExitOK, "", "init", "-plan="+file)
 	wantContains(t, stdout, "It has no plan to install anything for.")
-	run(t, ExitUsage, "", "-chdir="+prod, "init", "-upgrade", "-plan="+file)
-	run(t, ExitUsage, "", "-chdir="+prod, "apply", "-unit", "network", file)
-	run(t, ExitUsage, "", "-chdir="+prod, "apply", "-var", "a=b", file)
+	run(t, ExitUsage, "", "init", "-upgrade", "-plan="+file)
+	run(t, ExitUsage, "", "apply", "-unit", "network", file)
+	run(t, ExitUsage, "", "apply", "-var", "a=b", file)
 	changeStack(t, prod, "encrypted = false", "encrypted = true")
 	for _, args := range [][]string{{"apply", file}, {"init", "-plan=" + file}} {
 		_, stderr := run(t, ExitError, "", args...)

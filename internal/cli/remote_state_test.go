@@ -136,7 +136,9 @@ func TestRemoteStateOfAUnit(t *testing.T) {
 			if strings.Contains(shown, "hunter2") {
 				t.Errorf("got a secret in:\n%s", shown)
 			}
-			run(t, ExitOK, "", "-chdir="+live, "apply", planFile)
+			// A plan in clear is the one of the working directory.
+			t.Chdir(live)
+			run(t, ExitOK, "", "apply", planFile)
 			wantText(t, files+"/token", "hunter2")
 
 			stdout, _ = run(t, ExitOK, "", "-chdir="+live, "destroy", "-auto-approve")

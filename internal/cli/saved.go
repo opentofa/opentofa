@@ -6,6 +6,7 @@ package cli
 import (
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 
 	"github.com/opentofa/opentofa/internal/config"
@@ -51,7 +52,8 @@ func readPlan(path string) (*plan.Saved, *plan.SavedStack, string, error) {
 }
 
 // readTrustedPlan reads a plan to do what it says. Only the owners of the key can
-// write an encrypted one. Anyone can write one in clear: it is refused unless its
+// write an encrypted one. Anyone can write one in clear, with the directory that
+// it wants: it is refused unless it is the plan of the working directory, whose
 // configuration keeps its state in clear.
 func readTrustedPlan(path string) (*plan.Saved, *plan.SavedStack, string, error) {
 	saved, stack, key, err := readPlan(path)
@@ -79,9 +81,13 @@ func readTrustedPlan(path string) (*plan.Saved, *plan.SavedStack, string, error)
 }
 
 // keepsInClear tells whether the configuration of a plan, or its stack, keeps the
-// state in clear now.
+// state in clear now. The plan names this directory itself: it only counts when it
+// is the working directory, which the plan did not choose.
 func keepsInClear(saved *plan.Saved) (bool, error) {
 	if dir := saved.Configuration.Dir; !ofStack(saved) {
+		if err := isWorkingDirectory(dir); err != nil {
+			return false, err
+		}
 		from := newSource(dir)
 		from.isBase = true
 		at, err := placeOf(from)
@@ -101,11 +107,35 @@ func ofStack(saved *plan.Saved) bool {
 func stackOfHome(home string) string { return filepath.Dir(filepath.Dir(filepath.Dir(home))) }
 
 func stackKeepsInClear(home string) (bool, error) {
+	if err := isWorkingDirectory(stackOfHome(home)); err != nil {
+		return false, err
+	}
 	stack, diags := config.ReadStack(stackOfHome(home))
 	if diags.HasErrors() {
 		return false, &configurationError{Diagnostics: diags, files: stack.Files}
 	}
 	return stack != nil && stack.Clear, nil
+}
+
+// isWorkingDirectory refuses a plan in clear whose directory is not the working
+// directory.
+func isWorkingDirectory(dir string) error {
+	here, err := os.Getwd()
+	if err == nil {
+		here, err = filepath.EvalSymlinks(here)
+	}
+	if err != nil {
+		return err
+	}
+	there, err := filepath.Abs(dir)
+	if err == nil {
+		there, err = filepath.EvalSymlinks(there)
+	}
+	if err != nil || there != here {
+		advice := "tofa -chdir=" + harmless(dir)
+		return fmt.Errorf("the plan is not encrypted: anyone may have written it, with the directory that it names, %s. It is only applied from this directory: %s", harmless(dir), advice)
+	}
+	return nil
 }
 
 // applySaved makes the changes of the plan of a file, which was read before: it
