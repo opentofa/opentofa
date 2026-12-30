@@ -113,3 +113,27 @@ func TestProvidersMirror(t *testing.T) {
 	}
 	run(t, ExitUsage, "", "providers", "mirror")
 }
+
+// The signature of a release of GitHub is checked for these commands too.
+func TestProvidersLockFromGitHub(t *testing.T) {
+	server, key := attach(t)
+	const declared = "providers { test = { source = \"github.com/org/demo\" } }\n"
+	dir := configure(t, declared)
+	for _, command := range [][]string{{"providers", "lock"}, {"providers", "mirror", t.TempDir()}} {
+		_, stderr := run(t, ExitError, "", append([]string{"-chdir", dir}, command...)...)
+		wantContains(t, stderr, "no key is trusted for github.com/org/demo")
+	}
+	stdout, _ := run(t, ExitOK, "", "-chdir", dir, "providers", "lock", "-allow-unsigned", "github.com/org/demo", "github.com/org/demo")
+	wantContains(t, stdout, "NOT VERIFIED")
+
+	overwrite(t, filepath.Join(dir, "org.asc"), key.Text())
+	overwrite(t, filepath.Join(dir, "main.hcl"), declared+"trust \"github.com/org/demo\" {\n  keys = [\"./org.asc\"]\n}\n")
+	if err := os.Remove(filepath.Join(dir, ".tofa.lock.hcl")); err != nil {
+		t.Fatal(err)
+	}
+	stdout, _ = run(t, ExitOK, "", "-chdir", dir, "providers", "lock", "github.com/org/demo")
+	wantContains(t, stdout, "github.com/org/demo//test 1.0.0: checked, signed by "+key.Fingerprint())
+	if server.GotCredentials() {
+		t.Error("a request had credentials")
+	}
+}

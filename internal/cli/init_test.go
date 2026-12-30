@@ -142,3 +142,84 @@ func TestInitOptions(t *testing.T) {
 	stdout, _ = run(t, ExitOK, "", "-chdir="+configure(t, `providers { test = { source = "./program" } }`), "init")
 	wantContains(t, stdout, "no published provider")
 }
+
+// attach gives the provider of the tests to a repository of GitHub whose name does not tell
+// the one of the provider.
+func attach(t *testing.T) (*registrytest.Server, *registrytest.Key) {
+	t.Helper()
+	server, release := publish(t)
+	release.Name = "test"
+	server.Attach("org/demo", "v1.0.0", server.Files(release))
+	registryTransport = server.GitHub()
+	return server, release.Key
+}
+
+func TestInitFromGitHub(t *testing.T) {
+	server, key := attach(t)
+	const declared = "providers {\n  test = { source = \"github.com/org/demo\", version = \"~> 1.0\" }\n}\n"
+	dir := configure(t, declared+`provider "test" { dir = "`+t.TempDir()+`" }
+resource "test_thing" "a" { name = "a" }
+`)
+	_, stderr := run(t, ExitError, "", "-chdir="+dir, "plan")
+	wantContains(t, stderr, "is not installed: run tofa init")
+	server.Asked()
+	_, stderr = run(t, ExitError, "", "-chdir="+dir, "init")
+	wantContains(t, stderr, "trust \"github.com/org/demo\" {")
+	wantContains(t, stderr, key.Fingerprint())
+	wantContains(t, stderr, "tofa init -allow-unsigned=github.com/org/demo\n")
+
+	if err := os.WriteFile(filepath.Join(dir, "org.asc"), []byte(key.Text()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "trust.hcl"), []byte("trust \"github.com/org\" {\n  keys = [\"./org.asc\"]\n}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stdout, _ := run(t, ExitOK, "", "-chdir="+dir, "init")
+	wantContains(t, stdout, "github.com/org/demo//test 1.0.0: installed, signed by "+key.Fingerprint())
+	server.Asked()
+	saved := filepath.Join(t.TempDir(), "plan")
+	run(t, ExitOK, "", "-chdir="+dir, "plan", "-out", saved)
+	if asked := server.Asked(); len(asked) > 0 {
+		t.Errorf("got %q, want no request", asked)
+	}
+	// Another computer has the plan, without the configuration nor the keys.
+	t.Setenv(registry.CacheVariable, t.TempDir())
+	if err := os.Remove(filepath.Join(dir, "org.asc")); err != nil {
+		t.Fatal(err)
+	}
+	stdout, _ = run(t, ExitOK, "", "-chdir="+dir, "init", "-plan="+saved)
+	wantContains(t, stdout, "installed, with the hashes that are locked")
+	stdout, _ = run(t, ExitOK, "", "-chdir="+dir, "apply", saved)
+	wantContains(t, stdout, "test_thing.a: create done")
+	if server.GotCredentials() {
+		t.Error("a request had credentials")
+	}
+
+	// The name of the repository accepts it without a key.
+	stdout, _ = run(t, ExitOK, "", "-chdir="+configure(t, declared), "init", "-allow-unsigned", "github.com/org/demo")
+	wantContains(t, stdout, "NOT VERIFIED")
+	_, stderr = run(t, ExitError, "", "-chdir="+configure(t, declared), "init", "-allow-unsigned", "github.com/org/other")
+	wantContains(t, stderr, "the configuration does not use github.com/org/other")
+}
+
+// The keys of a stack count for all its units.
+func TestInitFromGitHubInAStack(t *testing.T) {
+	_, key := attach(t)
+	dir := t.TempDir()
+	for path, text := range map[string]string{
+		"stack.hcl":     "unit \"app\" { source = \"./app\" }\ntrust \"github.com/org/demo\" {\n  keys = [\"./org.asc\"]\n}\n",
+		"org.asc":       key.Text(),
+		"app/main.hcl":  "providers { test = { source = \"github.com/org/demo\" } }\nmodule \"m\" { source = \"./m\" }\n",
+		"app/m/all.hcl": "providers { test = { source = \"github.com/org/demo\", version = \"< 2\" } }\n",
+	} {
+		path = filepath.Join(dir, path)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stdout, _ := run(t, ExitOK, "", "-chdir="+dir, "init")
+	wantContains(t, stdout, "github.com/org/demo//test 1.0.0: installed, signed by ")
+}
