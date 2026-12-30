@@ -231,14 +231,33 @@ func removeState(args []string, stdout, stderr io.Writer) int {
 		return usageError(stderr, "state rm needs the addresses of what to stop managing")
 	}
 	return editState(from, *trial, stdout, stderr, func(_ *state.Store, recorded *state.State) (string, error) {
-		addresses, err := named(recorded, flags.Args())
+		// The next apply starts with these machines, even without any resource left.
+		var hosts, names []string
+		for _, name := range flags.Args() {
+			host, ok := strings.CutPrefix(name, "host.")
+			unfinished := ok && recorded.UnfinishedHosts[host]
+			if unfinished && !slices.Contains(hosts, host) {
+				hosts = append(hosts, host)
+			}
+			if !unfinished || len(recorded.Named(name)) > 0 {
+				names = append(names, name)
+			}
+		}
+		addresses, err := named(recorded, names)
+		if err != nil {
+			return "", err
+		}
 		text := ""
 		for _, address := range addresses {
 			delete(recorded.Resources, address)
 			delete(recorded.Objects, address)
 			text += address + ": " + did(*trial, "forgotten, nothing else was changed", "would be forgotten") + "\n"
 		}
-		return text, err
+		for _, host := range hosts {
+			delete(recorded.UnfinishedHosts, host)
+			text += "host." + host + ": the next apply " + did(*trial, "no longer starts", "would no longer start") + " with it\n"
+		}
+		return text, nil
 	})
 }
 

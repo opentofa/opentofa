@@ -97,7 +97,7 @@ func stateCommands() []*command {
 			options: []option{trialOption, unitOption},
 			details: []string{
 				"The state that was there is copied in .tofa/backups first. A resource that is still declared is created by the next apply, or adopted if it is already right. To do the same for everyone who uses the configuration, declare a removed block.",
-				"To delete it from the machine too, remove it from the configuration and apply.",
+				"To delete it from the machine too, remove it from the configuration and apply. When waves stopped on a host, the next apply no longer starts with it.",
 			},
 			examples: []example{
 				{"tofa state rm module.web", "Stop managing all that a module has."},
