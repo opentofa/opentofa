@@ -1188,7 +1188,8 @@ resource "file" "password" {
 ```
 
 - `source` is the address of a published provider, installed by
-  [`tofa init`](#installation-of-the-providers), or the path of a program, from the
+  [`tofa init`](#installation-of-the-providers) from a registry or from the
+  [releases of a repository of GitHub](#providers-of-github), or the path of a program, from the
   directory of the file, which starts with `./` or `../`. Only run a provider
   that you trust: it is a program that runs on this computer, as you.
 - `version` tells which versions of a published provider fit: `3.7.2`, or
@@ -1504,6 +1505,55 @@ tofa providers schema                         # what they manage, as JSON
   them without any network. The remote modules are not in it.
 - `schema` starts each provider on this computer, without any configuration. Its
   `provider_schemas` has the names of `tofu providers schema -json`.
+
+### Providers of GitHub
+
+A provider can come straight from the releases of a repository of GitHub, without any
+registry. The keys of a `trust` block, the same as [for modules](#trusted-keys), tell
+who may sign it:
+
+```hcl
+trust "github.com/org" {
+  keys = ["./keys/org.asc"]
+}
+
+providers {
+  demo = { source = "github.com/org/tofu-demo", version = "~> 1.0" }
+}
+```
+
+```console
+$ tofa init
+github.com/org/tofu-demo//demo 1.0.0: downloading
+github.com/org/tofu-demo//demo 1.0.0: installed, signed by E3E6E43D84CB852EADB0051D0C0AF313E5FD9F80
+The versions are in .tofa.lock.hcl: commit this file.
+```
+
+- The name of the provider is `NAME` when the repository is called
+  `terraform-provider-NAME`. For another repository, it is the name that the `providers`
+  block gives it, `demo` here, or the one that follows `//` in the source.
+- The tag of a release is its version, such as `v1.2.3` or `1.2.3`. The release has the files that
+  GoReleaser makes for a registry: `terraform-provider-NAME_VERSION_OS_ARCH.zip` for each
+  platform, `terraform-provider-NAME_VERSION_SHA256SUMS`, and the detached OpenPGP
+  signature of the latter, `terraform-provider-NAME_VERSION_SHA256SUMS.sig`. The other
+  releases do not count: a repository can also have modules. The mark "pre-release" of
+  GitHub does not count either, only a version such as `1.0.0-rc1`.
+- `init` checks the signature of the sums, then the sum of the archive. It refuses a
+  key that is not declared or that was revoked, an altered file, and a release whose files are no
+  longer those of the lock file, even when its owner signed them again.
+- Without a key, or without a signature, `init` shows which key signed and what to
+  write. `tofa init -allow-unsigned=github.com/org/tofu-demo` accepts the version without
+  any proof of who made it, and the lock file remembers it. An SSH key of a `trust` block
+  signs modules, not releases.
+- `init` asks again, without any network, whether the key of the lock file is still
+  trusted. The other commands only compare the files with the lock file.
+- `tofa` has no account on GitHub and sends no credential, not even a token given to
+  `tofa login`: it does not reach a private repository. GitHub answers 60 requests an hour to an address without account. Only
+  the choice of a version makes some, one for each hundred releases, among the 1000 newest: what
+  is locked is downloaded without them.
+- `tofa providers lock` and `tofa providers mirror` check the signatures in the same way.
+- `init` of a [saved plan](#saved-plan) has no key: it only installs files that have the hashes of
+  the plan.
 
 ## Tests of a configuration
 
