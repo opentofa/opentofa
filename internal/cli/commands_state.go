@@ -3,6 +3,8 @@
 
 package cli
 
+var trialOption = option{"dry-run", "", "only tell what would be done"}
+
 // stateCommands returns the subcommands of state.
 func stateCommands() []*command {
 	return []*command{
@@ -55,19 +57,12 @@ func stateCommands() []*command {
 			run:     pushState,
 		},
 		{
-			name: "state rm", arguments: "[options] ADDRESS",
-			summary: "stop managing a resource or a host, without reaching the machine",
+			name: "state rm", arguments: "[options] ADDRESS...",
+			summary: "stop managing resources, without reaching the machines",
 			description: []string{
-				"ADDRESS is the one of a resource, such as file.motd, or a host, such as host.web1, whose resources are all forgotten. Nothing is deleted: only the state changes.",
+				"Each ADDRESS is one that state list knows: a resource with its instances, such as file.motd, a module or a host, such as host.web1. Nothing is deleted: only the state changes.",
 			},
-			options: []option{unitOption},
-			details: []string{
-				"The next plan proposes to adopt or to create what is still declared. To delete it from the machine too, remove it from the configuration and apply.",
-			},
-			examples: []example{
-				{"tofa state rm host.web1", "Forget all that was on a machine that no longer exists."},
-			},
-			related: []string{"destroy", "import"},
+			options: []option{trialOption, unitOption},
 			run:     withoutInput(removeState),
 		},
 		{

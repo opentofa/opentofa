@@ -16,7 +16,7 @@ func TestDirectoryAsAnArgument(t *testing.T) {
 	makeDirectories(t, dir, "a b")
 	arguments := map[string][]string{
 		"discover": {"web1"}, "force-unlock": {"a"}, "import": {"file.a", "b"}, "run": {"action.command.a"},
-		"state push": {"file"}, "state rm": {"file.a"}, "state show": {"file.a"},
+		"state push": {"file"}, "state show": {"file.a"},
 	}
 	takePaths := map[string]bool{"fmt": true, "validate": true}
 	for _, one := range allCommands() {
@@ -37,7 +37,7 @@ func TestDirectoryAsAnArgument(t *testing.T) {
 		{[]string{"-chdir=live", "plan", ".."}, "To work on ..: tofa plan\n"},
 		{[]string{"plan", "-out", "a.plan", dir, "-json"}, "tofa -chdir=live/web plan -out a.plan -json\n"},
 		{[]string{"state", "list", "file.a", dir}, "tofa -chdir=live/web state list file.a\n"},
-		{[]string{"state", "rm", "file.a", dir}, "tofa -chdir=live/web state rm file.a\n"},
+		{[]string{"state", "rm", dir}, "tofa -chdir=live/web state rm\n"},
 		{[]string{"apply", "-var", "a=hunter2", "-var=b=hunter2", "--var=c=hunter2", dir}, "apply -var a=... -var=b=... -var=c=...\n"},
 	} {
 		_, stderr := run(t, ExitUsage, "", tt.args...)

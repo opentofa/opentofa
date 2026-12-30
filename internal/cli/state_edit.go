@@ -182,26 +182,33 @@ func editState(from source, trial bool, stdout, stderr io.Writer, edit func(*sta
 // errDeclined tells that a change was not confirmed.
 var errDeclined = errors.New("not confirmed")
 
-// removeState removes a resource, or those of a host, from the state without reaching any
-// machine.
+func did(trial bool, done, would string) string {
+	if trial {
+		return would
+	}
+	return done
+}
+
+// removeState stops managing what some names mean, without reaching any machine.
 func removeState(args []string, stdout, stderr io.Writer) int {
-	name, from, code, ok := parseNamed(newFlags("state rm"), args, "state rm needs the address of a resource, such as file.motd, or a host, such as host.web1", stderr)
+	flags := newFlags("state rm")
+	trial := flags.Bool("dry-run", false)
+	from, code, ok := parseAddresses(flags, args, stderr)
 	if !ok {
 		return code
 	}
-	return editState(from, false, stdout, stderr, func(_ *state.Store, recorded *state.State) (string, error) {
-		forgotten := ""
-		for _, address := range recorded.Addresses() {
-			if resource := recorded.Resources[address]; name == address || resource != nil && name == "host."+resource.Host {
-				delete(recorded.Resources, address)
-				delete(recorded.Objects, address)
-				forgotten += address + ": forgotten, nothing else was changed\n"
-			}
+	if flags.NArg() == 0 {
+		return usageError(stderr, "state rm needs the addresses of what to stop managing")
+	}
+	return editState(from, *trial, stdout, stderr, func(_ *state.Store, recorded *state.State) (string, error) {
+		addresses, err := named(recorded, flags.Args())
+		text := ""
+		for _, address := range addresses {
+			delete(recorded.Resources, address)
+			delete(recorded.Objects, address)
+			text += address + ": " + did(*trial, "forgotten, nothing else was changed", "would be forgotten") + "\n"
 		}
-		if forgotten == "" {
-			return "", fmt.Errorf("nothing in the state is %s or is on it", name)
-		}
-		return forgotten, nil
+		return text, err
 	})
 }
 
