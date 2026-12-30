@@ -35,7 +35,7 @@ var examples = []struct {
 	{"service", map[string][2]string{"name": {"a", "b"}, "running": {"true", "false"}, "enabled": {"true", "false"}, stopOnDelete: {"true", "false"}}},
 	{"symlink", map[string][2]string{"path": {"/a", "/b"}, "target": {"a", "b"}}},
 	{"sysctl", map[string][2]string{"name": {"a.a", "b.b"}, "value": {"1", "2"}}},
-	{"system", map[string][2]string{"disk": {"/dev/disk/by-id/a", "/dev/disk/by-id/b"}, "hostname": {"a", "b"}, "authorized_keys": {"ssh-ed25519 AAAA a", "ssh-ed25519 BBBB b"}, "mirror": {"http://a", "http://b"}, "security_mirror": {"http://a", "http://b"}}},
+	{"system", map[string][2]string{"disk": {"/dev/disk/by-id/a", "/dev/disk/by-id/b"}, "hostname": {"a", "b"}, "authorized_keys": {"ssh-ed25519 AAAA a", "ssh-ed25519 BBBB b"}, "mirror": {"http://a", "http://b"}, "security_mirror": {"http://a", "http://b"}, "restart_timeout": {"60", "120"}}},
 	{"user", map[string][2]string{"name": {"a", "b"}, "uid": {"1", "2"}, "group": {"a", "b"}, "groups": {"a", "b"}, "home": {"/a", "/b"},
 		"shell": {"/a", "/b"}, "comment": {"a", "b"}, "create_home": {"true", "false"}, "system": {"true", "false"}}},
 }

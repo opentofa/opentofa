@@ -72,6 +72,7 @@ echo "99 34 $number / $on rw - ext4 $from rw" >>"$WORK/mountinfo"` + "\n",
 		"umount": failing + `for on; do :; done
 grep -v " $on[ /]" "$WORK/mountinfo" >"$FAKE/mounts"; cat "$FAKE/mounts" >"$WORK/mountinfo"
 [ ! -L "$on" ] || { rm "$on"; mkdir "$on"; }` + "\n",
+		"systemd-run": failing + "fail systemd-run\n",
 		"dpkg-query": `echo "installed dpkg amd64 1
 installed firmware-realtek all 1
 removed firmware-gone all 1"` + "\n",
@@ -217,8 +218,8 @@ func TestSystemIsInstalledOnce(t *testing.T) {
 
 	s.forgetLog()
 	found, err := s.read(made)
-	if err != nil || !found.Satisfies(s.wanted()) || found.Attributes[systemID] != made[systemID] || found.Attributes[hostKey] != made[hostKey] {
-		t.Errorf("got %+v (%v), want the system that was installed", found, err)
+	if err != nil || found.Attributes[isRunning] != "false" || (System{}).Runs(found.Attributes) || found.Attributes[systemID] != made[systemID] || found.Attributes[hostKey] != made[hostKey] {
+		t.Errorf("got %+v (%v), want the system that was installed and does not run", found, err)
 	}
 	// Its result did not reach the state.
 	if again, err := s.read(nil); err != nil || !again.Equal(found) {
@@ -260,6 +261,10 @@ func TestInstalledSystemIsRecognised(t *testing.T) {
 	if err != nil || !found.Satisfies(s.wanted()) {
 		t.Fatalf("got %+v (%v), want the system", found, err)
 	}
+	if !(System{}).Runs(found.Attributes) {
+		t.Errorf("got %v, want a system that runs", found.Attributes)
+	}
+	made[isRunning] = "true"
 	for name, value := range made {
 		if found.Attributes[name] != value {
 			t.Errorf("%s: got %q, want %q", name, found.Attributes[name], value)
@@ -485,5 +490,83 @@ func TestReasonOf(t *testing.T) {
 		if got := reasonOf(text); got != want {
 			t.Errorf("%q: got %q, want %q", text, got, want)
 		}
+	}
+}
+
+func TestRestartRunsTheInstalledSystem(t *testing.T) {
+	s := newFakeSystem(t)
+	made := s.installed()
+	s.forgetLog()
+	restart := func() error { return System{}.Restart("/", s.with(made)) }
+	s.check(restart())
+	s.unmounted()
+	if log := s.log(); !strings.HasSuffix(log, "systemd-run --quiet --collect --on-active=2 --timer-property=AccuracySec=100ms systemctl reboot\n") || !strings.Contains(log, "ro,noload") {
+		t.Errorf("got %s, want a restart once the system was read", log)
+	}
+	refused := func(name, want string, spoil func()) {
+		t.Helper()
+		s.forgetLog()
+		spoil()
+		if err := restart(); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: got %v, want %q", name, err, want)
+		}
+		if log := s.log(); strings.Contains(log, "systemd-run") {
+			t.Errorf("%s: the machine restarts: %s", name, log)
+		}
+	}
+	id := made[systemID]
+	refused("another system", "does not have the system of the state", func() { made[systemID] = "other" })
+	refused("no system", "does not have the system of the state", func() { delete(made, systemID) })
+	made[systemID] = id
+	unfinished := filepath.Join(s.root, unfinishedFile)
+	refused("not finished", "does not have the system of the state", func() { write(t, unfinished, "") })
+	s.check(os.Remove(unfinished))
+	broken := filepath.Join(s.fake, "fail.systemd-run")
+	write(t, broken, "")
+	if err := restart(); err == nil || !strings.Contains(err.Error(), "systemd-run is broken") {
+		t.Errorf("got %v, want the error of the program", err)
+	}
+	s.check(os.Remove(broken))
+	unlock, err := lockInstallation()
+	s.check(err)
+	refused("installation under way", "still going on", func() {})
+	unlock()
+	table := s.known["disk.table_uuid"]
+	refused("another disk", "are not those that the type disk made", func() { s.known["disk.table_uuid"] = "other" })
+	s.known["disk.table_uuid"] = table
+	if err := (System{}).Restart(t.TempDir(), s.with(made)); err == nil {
+		t.Error("a machine is restarted from a directory")
+	}
+	refused("installed system", "does not run the live system", s.start)
+}
+
+func TestLiveSystemThatIsStartedAgain(t *testing.T) {
+	s := newFakeSystem(t)
+	made := s.installed()
+	made[isRunning] = "true"
+	s.forgetLog()
+	for name, wanted := range map[string]*Object{"declared": s.wanted(), "in the state only": nil} {
+		if found, err := (System{}).ReadKnown("/", debian, wanted, s.with(made)); err == nil || !strings.Contains(err.Error(), "started again") {
+			t.Errorf("%s: got %+v (%v), want an error", name, found, err)
+		}
+	}
+	if log := s.log(); log != "" {
+		t.Errorf("got %s, want nothing done", log)
+	}
+}
+
+func TestNothingElseIsManagedOnTheLiveSystem(t *testing.T) {
+	s := newFakeSystem(t)
+	for kind, refused := range map[any]bool{File{}: true, Service{}: true, Command{}: true, Disk{}: false, System{}: false} {
+		if err := CheckLasting("/", kind); (err != nil) != refused {
+			t.Errorf("%T: got %v, want refused: %v", kind, err, refused)
+		}
+	}
+	if err := CheckLasting(t.TempDir(), File{}); err != nil {
+		t.Error(err)
+	}
+	s.start()
+	if err := CheckLasting("/", File{}); err != nil {
+		t.Errorf("installed system: %v", err)
 	}
 }
