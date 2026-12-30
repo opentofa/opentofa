@@ -26,6 +26,15 @@ type Schema struct {
 type Block struct {
 	Attributes map[string]*Attribute
 	Blocks     map[string]*NestedBlock
+	Text
+}
+
+// Text is what a provider tells to whoever reads its schema.
+type Text struct {
+	Description string
+	// Markdown tells that the description is written in Markdown.
+	Markdown   bool
+	Deprecated bool
 }
 
 // Attribute is a value of a block. It is declared, computed by the provider,
@@ -39,6 +48,7 @@ type Attribute struct {
 	// its own description, nil otherwise. They are written as values, not as
 	// blocks.
 	Nested *NestedBlock
+	Text
 }
 
 // Nesting tells how many times a block is declared inside another one, and
@@ -104,10 +114,12 @@ type attribute interface {
 	GetOptional() bool
 	GetComputed() bool
 	GetSensitive() bool
+	GetDescription() string
+	GetDeprecated() bool
 }
 
-func readAttribute(from attribute, nested *NestedBlock) (*Attribute, error) {
-	one := &Attribute{Nested: nested, Required: from.GetRequired(), Optional: from.GetOptional(), Computed: from.GetComputed(), Sensitive: from.GetSensitive()}
+func readAttribute(from attribute, markdown bool, nested *NestedBlock) (*Attribute, error) {
+	one := &Attribute{Text: Text{from.GetDescription(), markdown, from.GetDeprecated()}, Nested: nested, Required: from.GetRequired(), Optional: from.GetOptional(), Computed: from.GetComputed(), Sensitive: from.GetSensitive()}
 	if nested != nil {
 		one.Type = nested.valueType()
 		return one, nil
@@ -154,9 +166,10 @@ func readSchema5(from *tfplugin5.Schema) (*Schema, error) {
 
 func readBlock5(from *tfplugin5.Schema_Block) (*Block, error) {
 	block := newBlock()
+	block.Text = Text{from.GetDescription(), from.GetDescriptionKind() == tfplugin5.StringKind_MARKDOWN, from.GetDeprecated()}
 	for _, one := range from.GetAttributes() {
 		var err error
-		if block.Attributes[one.Name], err = readAttribute(one, nil); err != nil {
+		if block.Attributes[one.Name], err = readAttribute(one, one.DescriptionKind == tfplugin5.StringKind_MARKDOWN, nil); err != nil {
 			return nil, err
 		}
 	}
@@ -182,6 +195,7 @@ func readSchema6(from *tfplugin6.Schema) (*Schema, error) {
 
 func readBlock6(from *tfplugin6.Schema_Block) (*Block, error) {
 	block := newBlock()
+	block.Text = Text{from.GetDescription(), from.GetDescriptionKind() == tfplugin6.StringKind_MARKDOWN, from.GetDeprecated()}
 	if err := block.addAttributes6(from.GetAttributes()); err != nil {
 		return nil, err
 	}
@@ -211,7 +225,7 @@ func (b *Block) addAttributes6(from []*tfplugin6.Schema_Attribute) error {
 			}
 		}
 		var err error
-		if b.Attributes[one.Name], err = readAttribute(one, nested); err != nil {
+		if b.Attributes[one.Name], err = readAttribute(one, one.DescriptionKind == tfplugin6.StringKind_MARKDOWN, nested); err != nil {
 			return err
 		}
 	}
