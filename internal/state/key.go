@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"filippo.io/age"
 )
@@ -76,16 +77,27 @@ func createKey(path string) (err error) {
 	return file.Sync()
 }
 
+// creating keeps two states of this command from both creating the key.
+var creating sync.Mutex
+
+// readOrCreateKeys returns the keys, and creates one when there is none.
+func (s *Store) readOrCreateKeys() (*keys, error) {
+	creating.Lock()
+	defer creating.Unlock()
+	read, err := readKeys(s.keyFile)
+	if !errors.Is(err, fs.ErrNotExist) {
+		return read, err
+	}
+	if err := createKey(s.keyFile); err != nil {
+		return nil, err
+	}
+	s.KeyCreated = true
+	return readKeys(s.keyFile)
+}
+
 func (s *Store) encrypt(text []byte) ([]byte, error) {
 	if s.keys == nil {
-		read, err := readKeys(s.keyFile)
-		if errors.Is(err, fs.ErrNotExist) {
-			if err := createKey(s.keyFile); err != nil {
-				return nil, err
-			}
-			s.KeyCreated = true
-			read, err = readKeys(s.keyFile)
-		}
+		read, err := s.readOrCreateKeys()
 		if err != nil {
 			return nil, err
 		}
