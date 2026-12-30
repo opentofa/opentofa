@@ -201,6 +201,8 @@ type Plan struct {
 	// replaced holds, by change, what is set aside and that replace_triggered_by of its
 	// lifecycle asks to replace for it.
 	replaced map[string][]string
+	// alone tells that the plan only does one action, whatever has changed.
+	alone bool
 	// madeAt is when the plan was first described or saved.
 	madeAt time.Time
 }

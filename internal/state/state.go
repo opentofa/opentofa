@@ -54,6 +54,9 @@ type State struct {
 	// Undo holds, by action that can be undone, what undoes the changes made
 	// since it was last done, the oldest first.
 	Undo map[string][]Undo `json:"undo,omitempty"`
+	// UnfinishedHosts holds the names of the hosts that an apply in waves started to change
+	// and that are not yet known to be well: the next one starts with them.
+	UnfinishedHosts map[string]bool `json:"unfinished_hosts,omitempty"`
 	// Outputs holds the outputs of the last apply by name.
 	Outputs map[string]*Output `json:"outputs,omitempty"`
 }

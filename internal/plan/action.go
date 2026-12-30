@@ -83,6 +83,8 @@ func (p *Plan) addActions(actions []target) error {
 		if !t.known {
 			change.Desired, change.deferred = nil, &deferred{target: t}
 		}
+		// A machine that was not finished is not known to be well.
+		change.pending = change.pending || change.checksHealth() && p.state.UnfinishedHosts[change.Host]
 		p.findCauses(change)
 		if change.pending || len(change.causes)+len(change.removals) > 0 {
 			change.Action = Run
@@ -296,7 +298,7 @@ func RunAction(address string) func(*config.Config, *state.Store, Connect) (*Pla
 		if err != nil {
 			return nil, append(diags, failure("Cannot read the state", err, nil))
 		}
-		plan := &Plan{state: recorded, store: store, machines: newMachines(connect).limit(engineOf(configuration)), configuration: configuration, engine: engineOf(configuration)}
+		plan := &Plan{state: recorded, store: store, machines: newMachines(connect).limit(engineOf(configuration)), configuration: configuration, engine: engineOf(configuration), alone: true}
 		if err := plan.addActions(actions[i : i+1]); err != nil {
 			_ = plan.machines.close()
 			return nil, append(diags, failure("Unreachable host", err, actions[i].declared.Range.Ptr()))

@@ -6,6 +6,7 @@ package plan
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -51,16 +52,25 @@ type gates struct {
 	cause  int
 	// notes tell which machines failed.
 	notes []error
+	// hosts holds the names of the hosts that each wave changes. They are known before
+	// the first change: the next waves may be waiting for their values.
+	hosts [][]string
+	// failing holds the machines that failed in the last wave that ended.
+	failing map[*connection]bool
 }
 
 func newGates(p *Plan, r *rollout, made *progress) *gates {
-	g := &gates{plan: p, rollout: r, progress: made, left: make([]int, 2*len(r.machines)), cause: -1}
+	g := &gates{plan: p, rollout: r, progress: made, left: make([]int, 2*len(r.machines)), hosts: make([][]string, len(r.machines)), cause: -1}
 	for range g.left {
 		g.open = append(g.open, make(chan struct{}))
 	}
-	for i := range r.of {
+	for i, change := range p.Changes {
 		g.left[g.stage(i)]++
+		if change.Action != None && change.object == nil && change.Host != "" {
+			g.hosts[r.of[i]] = append(g.hosts[r.of[i]], change.Host)
+		}
 	}
+	g.start(0)
 	close(g.open[0])
 	g.advance()
 	return g
@@ -97,6 +107,7 @@ func (g *gates) advance() {
 	for g.current < len(g.left) && g.left[g.current] == 0 {
 		if g.current%2 == 1 {
 			g.judge(g.current / 2)
+			g.start(g.current/2 + 1)
 		}
 		if g.current++; g.current < len(g.left) {
 			close(g.open[g.current])
@@ -109,7 +120,7 @@ func (g *gates) judge(wave int) {
 	if g.halted || !g.rollout.inWaves() {
 		return
 	}
-	machines := map[*connection]bool{}
+	g.failing = map[*connection]bool{}
 	var failed []string
 	elsewhere := ""
 	for i, change := range g.plan.Changes {
@@ -123,12 +134,14 @@ func (g *gates) judge(wave int) {
 		switch machine := change.at.machine; {
 		case machine == nil && err != nil && elsewhere == "":
 			elsewhere = change.Address
-		case machine != nil && !machines[machine]:
-			machines[machine] = true
+		case machine != nil && !g.failing[machine]:
+			g.failing[machine] = true
 			failed = append(failed, change.Host)
 		}
 	}
-	size := len(g.rollout.machines[wave])
+	lost := g.rollout.lostIn(wave)
+	failed = append(failed, lost...)
+	size := len(g.rollout.machines[wave]) + len(lost)
 	interrupted := g.plan.engine != nil && g.plan.engine.group.IsInterrupted()
 	enough := elsewhere == "" && g.rollout.limit.allows(len(failed), size)
 	g.halted = interrupted || !enough
@@ -143,9 +156,89 @@ func (g *gates) judge(wave int) {
 	case len(failed) > 0:
 		g.notes = append(g.notes, fmt.Errorf("%s: %d of its %d machines failed, as at most %s may%s: %s", where, len(failed), size, g.rollout.limit, nextAre("started", last), strings.Join(failed, ", ")))
 	}
+	if g.halted && len(lost) > 0 && !interrupted {
+		g.notes = append(g.notes, fmt.Errorf("the last apply did not finish these machines, which cannot be reached any more: %s. Repair them, take them out with tofa state rm host.NAME, or allow them to fail with -wave and -max-failures", strings.Join(lost, ", ")))
+	}
 	if !g.halted {
 		g.cause = -1
 	}
+}
+
+// start keeps in the state that the machines of a wave are being changed, before they are,
+// and that those of the wave before it that did not fail are done. An interruption, whatever
+// it is, then leaves what the next apply starts with.
+func (g *gates) start(wave int) {
+	if g.halted || !g.rollout.inWaves() || wave >= len(g.rollout.machines) || g.plan.options.Destroy || g.plan.options.RefreshOnly || g.plan.alone {
+		return
+	}
+	p := g.plan
+	p.mutex.Lock()
+	defer p.mutex.Unlock()
+	hosts := maps.Clone(p.state.UnfinishedHosts)
+	if hosts == nil {
+		hosts = map[string]bool{}
+	}
+	for i, change := range p.Changes {
+		if g.rollout.of[i] == wave-1 && !g.failing[change.at.machine] {
+			delete(hosts, change.Host)
+		}
+	}
+	for _, name := range g.hosts[wave] {
+		hosts[name] = true
+	}
+	if maps.Equal(hosts, p.state.UnfinishedHosts) {
+		return
+	}
+	p.state.UnfinishedHosts = hosts
+	if err := p.store.Write(p.state); err != nil {
+		g.halted, g.cause = true, -1
+		g.notes = append(g.notes, fmt.Errorf("no wave can start: %w", err))
+	}
+}
+
+// finish takes out of the state the hosts that nothing is left to do for. Those that the plan
+// does not look at stay.
+func (p *Plan) finish(made *progress) error {
+	if len(p.state.UnfinishedHosts) == 0 || p.alone || p.options.RefreshOnly {
+		return nil
+	}
+	kept := map[string]bool{}
+	for _, name := range p.unfinishedLeft() {
+		kept[name] = true
+	}
+	for _, machine := range p.away {
+		for _, host := range machine.Hosts {
+			kept[strings.TrimPrefix(host, "host.")] = true
+		}
+	}
+	for i, change := range p.Changes {
+		if made.errs[i] != nil || made.stopped[i] && change.Action != None {
+			kept[change.Host] = true
+		}
+	}
+	p.mutex.Lock()
+	defer p.mutex.Unlock()
+	before := len(p.state.UnfinishedHosts)
+	maps.DeleteFunc(p.state.UnfinishedHosts, func(name string, _ bool) bool { return !kept[name] })
+	if len(p.state.UnfinishedHosts) == before {
+		return nil
+	}
+	return p.store.Write(p.state)
+}
+
+// unfinishedLeft returns the names of the hosts that the last rollout did not finish and that
+// the choice leaves out.
+func (p *Plan) unfinishedLeft() []string {
+	if p.options.Choice == nil || p.engine == nil {
+		return nil
+	}
+	var names []string
+	for _, name := range slices.Sorted(maps.Keys(p.state.UnfinishedHosts)) {
+		if host := p.configuration.Hosts[name]; host == nil && !p.options.Choice.named(name) || host != nil && !p.engine.picks(host) {
+			names = append(names, name)
+		}
+	}
+	return names
 }
 
 func nextAre(done string, last bool) string {

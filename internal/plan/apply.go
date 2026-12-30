@@ -135,6 +135,9 @@ func (p *Plan) Apply(done func(*Change)) error {
 	}
 	errs = append(errs, p.judgeRest(errors.Join(errs...) != nil)...)
 	errs = append(errs, gates.failures()...)
+	if err := p.finish(made); err != nil {
+		errs = append(errs, err)
+	}
 	if len(left) > 0 {
 		errs = append(errs, fmt.Errorf("changes not made because of a machine that cannot be reached any more: %d\n%s", len(left), strings.Join(left, "\n")))
 	}
