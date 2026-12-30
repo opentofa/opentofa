@@ -14,6 +14,7 @@ opentofa is the project, `tofa` its command.
 tofa init                            # install the published providers and the remote modules
 tofa init -platform=linux_arm64      # also for a machine that runs one of them
 tofa get                             # install the remote modules only
+tofa providers                       # show which module needs which provider
 tofa validate                        # check the configuration of a directory; -json too
 tofa test                            # run the tests of a configuration or a module
 tofa docs                            # show the documentation of a module, in Markdown or JSON
@@ -1454,6 +1455,21 @@ cache needs no network, not even for `init`.
 
 Only the providers that speak the version 5 or 6 of the protocol can be used. `init`
 refuses the others, and names the newest version that fits, if there is one.
+
+`tofa providers` shows which module needs which provider, and has three subcommands:
+
+```bash
+tofa providers lock -platform=darwin_arm64   # lock them for other computers too
+tofa providers mirror /media/usb/tofa         # copy them, for a computer without a network
+tofa providers schema                         # what they manage, as JSON
+```
+
+- `lock` downloads and checks the providers, adds the hashes of the given platforms to
+  `.tofa.lock.hcl`, and keeps nothing else. With addresses, it does so for these ones.
+- `mirror` puts them in a directory, where `TOFA_CACHE_DIR=/media/usb/tofa tofa init` finds
+  them without any network. The remote modules are not in it.
+- `schema` starts each provider on this computer, without any configuration. Its
+  `provider_schemas` has the names of `tofu providers schema -json`.
 
 ## Tests of a configuration
 

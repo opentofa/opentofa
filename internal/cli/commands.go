@@ -305,6 +305,7 @@ func commands() []*command {
 			},
 			options: []option{unitOption},
 			refused: []string{"var"},
+			related: []string{"init", "version"},
 			run:     withoutInput(showProviders),
 			subcommands: []*command{
 				{
@@ -314,6 +315,13 @@ func commands() []*command {
 						"Each PROVIDER is an address such as hashicorp/random; all of them without any. The providers are downloaded and checked, then thrown away: init installs them.",
 					},
 					options: []option{platformsOption, unsignedOption, unitOption},
+					details: []string{
+						"init adds the hash of the platform it runs on, so the lock file changes when the first person with another computer runs it. This command adds them all at once. It downloads each provider again, whatever the cache has.",
+					},
+					examples: []example{
+						{"tofa providers lock -platform=linux_amd64 -platform=darwin_arm64", "Lock the providers for the computers of a team."},
+					},
+					related: []string{"init", "providers mirror"},
 					run:     withoutInput(lockProviders),
 				},
 				{
@@ -323,6 +331,13 @@ func commands() []*command {
 						"TARGET gets them as the cache of tofa has them: with TOFA_CACHE_DIR=TARGET, init takes them there. Their hashes are added to .tofa.lock.hcl.",
 					},
 					options: []option{platformsOption, unsignedOption, unitOption},
+					details: []string{
+						"The remote modules are not copied: get installs them. The directories of TARGET/providers are HOST/NAMESPACE/TYPE/VERSION/OS_ARCH, those of an unpacked filesystem mirror of tofu.",
+					},
+					examples: []example{
+						{"tofa providers mirror -platform=linux_amd64 /media/usb/tofa", "Take the providers to a computer that has no network."},
+					},
+					related: []string{"init", "providers lock"},
 					run:     withoutInput(mirrorProviders),
 				},
 				{
@@ -333,6 +348,10 @@ func commands() []*command {
 					},
 					options: []option{{"json", "", "write JSON, as without it"}, unitOption},
 					refused: []string{"var"},
+					details: []string{
+						"provider_schemas has the providers by address, or by path for a program, with the names of tofu providers schema -json.",
+					},
+					related: []string{"providers", "docs"},
 					run:     withoutInput(showSchemas),
 				},
 			},
