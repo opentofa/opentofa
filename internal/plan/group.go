@@ -32,6 +32,8 @@ type Group struct {
 	// while they are there.
 	requests, changes chan struct{}
 	limited           bool
+	// waiting has room for the connections that are being opened.
+	waiting chan struct{}
 
 	signals chan os.Signal
 	// pipes gets the signals of the writes that nobody reads, which only fail
@@ -57,7 +59,7 @@ type Group struct {
 // NewGroup returns a group, which must be closed after its engines.
 func NewGroup() *Group {
 	g := &Group{
-		requests: make(chan struct{}, maxParallel), changes: make(chan struct{}, maxParallel),
+		requests: make(chan struct{}, maxParallel), changes: make(chan struct{}, maxParallel), waiting: make(chan struct{}, maxWaiting),
 		signals: make(chan os.Signal, 1), pipes: make(chan os.Signal, 1), handled: make(chan struct{}), interrupted: make(chan struct{}),
 		engines: map[*Engine]bool{}, machines: map[string]*sync.Mutex{},
 	}

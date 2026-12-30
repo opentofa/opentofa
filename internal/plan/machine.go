@@ -29,11 +29,21 @@ type Connect func(transport.Host) (transport.Machine, error)
 // the same time, unless there is a limit.
 const maxParallel = 10
 
+// maxWaiting is the number of connections that wait for an answer at the same time. One
+// that has none after answerDelay no longer counts among those above: machines that are
+// off would otherwise take the place of the others, one timeout after the other.
+const maxWaiting = 64
+
+// answerDelay is a variable for the tests.
+var answerDelay = 2 * time.Second
+
 // machines holds a connection to each machine that was needed. Several
 // goroutines can use it.
 type machines struct {
 	connect Connect
 	slots   chan struct{}
+	// waiting has room for the connections that are being opened, answered or not.
+	waiting chan struct{}
 	// limited tells that a request takes a slot too.
 	limited bool
 	// patience is how long to wait for a machine that undoes a change.
@@ -44,13 +54,13 @@ type machines struct {
 }
 
 func newMachines(connect Connect) *machines {
-	return &machines{connect: connect, slots: make(chan struct{}, maxParallel), patience: 30 * time.Second, open: map[string]*connection{}}
+	return &machines{connect: connect, slots: make(chan struct{}, maxParallel), waiting: make(chan struct{}, maxWaiting), patience: 30 * time.Second, open: map[string]*connection{}}
 }
 
 // limit applies the limit of the group of an engine, which may be nil.
 func (m *machines) limit(engine *Engine) *machines {
 	if engine != nil {
-		m.slots, m.limited = engine.group.requests, engine.group.limited
+		m.slots, m.waiting, m.limited = engine.group.requests, engine.group.waiting, engine.group.limited
 	}
 	return m
 }
@@ -109,8 +119,7 @@ func (m *machines) get(host transport.Host) (*connection, error) {
 	}
 
 	c.once.Do(func() {
-		m.slots <- struct{}{}
-		defer func() { <-m.slots }()
+		defer m.take()()
 		if c.machine, c.err = m.connect(host); c.err != nil {
 			c.err = fmt.Errorf("cannot reach %s: %w", host.Address, c.err)
 		}
@@ -119,6 +128,19 @@ func (m *machines) get(host transport.Host) (*connection, error) {
 		return nil, c.err
 	}
 	return c, nil
+}
+
+// take waits for the turn of a connection to open, and returns what ends it.
+func (m *machines) take() (release func()) {
+	m.waiting <- struct{}{}
+	m.slots <- struct{}{}
+	leave := sync.OnceFunc(func() { <-m.slots })
+	timer := time.AfterFunc(answerDelay, leave)
+	return func() {
+		timer.Stop()
+		leave()
+		<-m.waiting
+	}
 }
 
 // close ends the connections. Nothing else uses them any more.
