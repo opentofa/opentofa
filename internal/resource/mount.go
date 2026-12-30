@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -111,6 +112,10 @@ func (m Mount) Write(root string, object *Object) error {
 	if err != nil {
 		return err
 	}
+	point, err := mountPoint(root, a["path"])
+	if err != nil {
+		return err
+	}
 	before, err := os.ReadFile(fstab)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
@@ -124,7 +129,15 @@ func (m Mount) Write(root string, object *Object) error {
 			return errors.Join(err, writeFstab(root, string(before)))
 		}
 	}
-	if _, err := output(root, "mount", "--", a["path"]); err != nil {
+	_, err = output(root, "mount", "--", a["path"])
+	if err == nil && point != "" {
+		// A link may have come since: whatever it led to is freed.
+		if mounted, unknown := isMounted(point); unknown != nil || !mounted {
+			_, undone := output(root, "umount", "--", a["path"])
+			err = errors.Join(errors.New("it was mounted somewhere else, where a link led"), unknown, undone)
+		}
+	}
+	if err != nil {
 		err = errors.Join(err, writeFstab(root, string(before)))
 		if existing != nil && existing.Attributes["mounted"] == "true" && existing.Attributes["source"] != "" {
 			_, back := output(root, "mount", "--", a["path"])
@@ -133,6 +146,33 @@ func (m Mount) Write(root string, object *Object) error {
 		return fmt.Errorf("%s is not mounted, and %s is as before: %w", a["path"], fstab, err)
 	}
 	return nil
+}
+
+// mountPoint refuses a path with a link that someone else than root can change: a file
+// system must not be mounted where its owner chooses. It returns where the file system
+// will be, empty when only root can change it.
+func mountPoint(root, path string) (string, error) {
+	directory, name, err := place(root, path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil // The command tells it.
+	}
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = directory.Close() }()
+	if info, err := directory.Stat("."); err != nil || onlyOurs(info) {
+		return "", err
+	}
+	for part := name; part != "."; part = filepath.Dir(part) {
+		info, err := directory.Lstat(part)
+		if err != nil {
+			return "", ignoreMissing(err)
+		}
+		if info.Mode()&fs.ModeSymlink != 0 {
+			return "", fmt.Errorf("%s goes through a link that someone else than root can change: nothing was mounted", path)
+		}
+	}
+	return filepath.Join(directory.Name(), name), nil
 }
 
 // withoutMount returns the lines of fstab without those of a path.

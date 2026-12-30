@@ -400,6 +400,49 @@ func TestKeysOfAnotherAccount(t *testing.T) {
 	wantContent(t, keys, "ssh-ed25519 BBBB\nssh-ed25519 AAAA\n")
 }
 
+func TestMountInTheDirectoryOfAnotherAccount(t *testing.T) {
+	table, info := fstab, mountInfo
+	t.Cleanup(func() { fstab, mountInfo = table, info })
+	work := t.TempDir()
+	fstab, mountInfo = filepath.Join(work, "fstab"), filepath.Join(work, "mountinfo")
+	write(t, fstab, "")
+	write(t, mountInfo, "")
+	t.Setenv("INFO", mountInfo)
+	// Like the kernel, it tells where the links lead.
+	dir := fakeCommands(t, map[string]string{
+		"mount": `[ -z "$SWAP" ] || { rmdir "$2"; ln -s "$SWAP" "$2"; }
+echo "1 1 0:1 / $(readlink -f "$2") rw" >"$INFO"; echo mount >>"$FAKE/log"
+`,
+		"umount":    `: >"$INFO"; echo umount >>"$FAKE/log"` + "\n",
+		"systemctl": "\n",
+	})
+	open, closed := shared(t)
+	link(t, closed, filepath.Join(open, "link"))
+	if err := os.Mkdir(filepath.Join(open, "data"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	disk := func(name string) *Object {
+		return Mount{}.Object(map[string]string{"path": filepath.Join(open, name), "source": "/dev/vdb", "type": "ext4"})
+	}
+	if err := (Mount{}).Write("/", disk("link")); err == nil || !strings.Contains(err.Error(), "someone else than root") {
+		t.Errorf("got %v, want the link to be refused", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "log")); err == nil {
+		t.Error("something was mounted")
+	}
+	if err := (Mount{}).Write("/", disk("data")); err != nil {
+		t.Error(err)
+	}
+	// The link comes at the last moment.
+	write(t, mountInfo, "")
+	t.Setenv("SWAP", closed)
+	if err := (Mount{}).Write("/", disk("data")); err == nil || !strings.Contains(err.Error(), "somewhere else") {
+		t.Errorf("got %v, want it to be told", err)
+	}
+	wantContent(t, filepath.Join(dir, "log"), "mount\nmount\numount\n")
+	wantContent(t, mountInfo, "")
+}
+
 func wantContent(t *testing.T, path, want string) {
 	t.Helper()
 	if got, err := os.ReadFile(path); err != nil || string(got) != want {
