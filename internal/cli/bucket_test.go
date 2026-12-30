@@ -111,20 +111,20 @@ func TestPushAndUnlock(t *testing.T) {
 	if id == nil {
 		t.Fatalf("got %q, want how to unlock", stderr)
 	}
-	run(t, ExitError, "", "-chdir="+other, "force-unlock", "another")
-	run(t, ExitOK, "", "-chdir="+other, "force-unlock", id[1])
+	run(t, ExitError, "", "-chdir="+other, "force-unlock", "-force", "another")
+	run(t, ExitOK, "", "-chdir="+other, "force-unlock", "-force", id[1])
 
 	run(t, ExitOK, "", "-chdir="+dir, "push")
 	stdout, _ := run(t, ExitOK, "", "-chdir="+other, "plan")
 	wantContains(t, stdout, "No changes")
 	run(t, ExitError, "", "-chdir="+dir, "push")
-	run(t, ExitUsage, "", "force-unlock")
-	run(t, ExitUsage, "", "force-unlock", "a", dir, "b")
+	run(t, ExitUsage, "", "force-unlock", "-force")
+	run(t, ExitUsage, "", "force-unlock", "-force", "a", dir, "b")
 }
 
 func TestLocalStateHasNothingToPushOrUnlock(t *testing.T) {
 	dir, _ := managed(t)
-	for _, args := range [][]string{{"-chdir=" + dir, "push"}, {"-chdir=" + dir, "force-unlock", "a"}} {
+	for _, args := range [][]string{{"-chdir=" + dir, "push"}, {"-chdir=" + dir, "force-unlock", "-force", "a"}} {
 		_, stderr := run(t, ExitError, "", args...)
 		wantContains(t, stderr, "on this computer")
 	}

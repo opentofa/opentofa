@@ -97,7 +97,7 @@ func changeOne(command string, planned planner, from source, wave int, confirmed
 		return failure(stderr, err)
 	}
 	defer func() { warnNewKey(stderr, saved, key) }()
-	ask := func() bool { return confirmed || confirm(stdin, stdout) }
+	ask := func() bool { return confirmed || confirm(stdin, stdout, "Type yes to apply these changes:") }
 	return changeIn(saved, command, planned, from, wave, ask, stdout, stderr)
 }
 
@@ -158,8 +158,8 @@ func changeIn(saved *state.Store, command string, planned planner, from source, 
 }
 
 // confirm asks whether to go on; only yes is a yes.
-func confirm(stdin io.Reader, stdout io.Writer) bool {
-	if printTo(stdout, paint(stdout, bold, "Type yes to apply these changes:")+" ") != ExitOK {
+func confirm(stdin io.Reader, stdout io.Writer, question string) bool {
+	if printTo(stdout, paint(stdout, bold, question)+" ") != ExitOK {
 		return false
 	}
 	answer, _ := bufio.NewReader(stdin).ReadString('\n')

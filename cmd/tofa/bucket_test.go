@@ -134,7 +134,7 @@ func TestKilledCommandLeavesItsLock(t *testing.T) {
 	if err == nil || !strings.Contains(string(out), want) || id == nil {
 		t.Fatalf("got %v: %s, want who holds the lock and how to remove it", err, out)
 	}
-	for _, args := range [][]string{{"force-unlock", string(id[1])}, {"apply", "-auto-approve"}} {
+	for _, args := range [][]string{{"force-unlock", "-force", string(id[1])}, {"apply", "-auto-approve"}} {
 		if out, err := exec.Command(bin, append([]string{"-chdir=" + dirs[1]}, args...)...).CombinedOutput(); err != nil {
 			t.Errorf("%v: %v: %s", args, err, out)
 		}

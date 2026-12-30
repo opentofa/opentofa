@@ -2179,7 +2179,7 @@ sums, only the number, the sizes and the dates of the objects.
 **The lock.** `apply`, `destroy`, `run` and `state rm` lock the state. Another
 command is told who holds the lock and since when. A command that is
 interrupted frees its lock; one that is killed leaves it, and `tofa force-unlock ID`
-removes it. Check first that the command no longer runs: one that has lost its
+removes it, once confirmed or with `-force`. Check first that the command no longer runs: one that has lost its
 lock stops before its next change, and never replaces the state of another.
 
 The lock needs a server that checks the conditions of the writes

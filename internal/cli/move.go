@@ -11,6 +11,28 @@ import (
 	"github.com/opentofa/opentofa/internal/state"
 )
 
+// forceUnlock removes the lock of a command that no longer runs, once it is confirmed.
+func forceUnlock(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	flags := newFlags("force-unlock")
+	force := flags.Bool("force", false)
+	name, from, code, ok := parseNamed(flags, args, "force-unlock needs the ID of the lock, which the command that finds it shows", stderr)
+	if !ok {
+		return code
+	}
+	if !*force && !confirm(stdin, stdout, "Another command may be changing the state. Type yes to remove its lock:") {
+		_ = printTo(stdout, "The state is still locked.\n")
+		return ExitError
+	}
+	saved, err := storeOf(from)
+	if err != nil {
+		return failure(stderr, err)
+	}
+	if err := saved.Unlock(name); err != nil {
+		return failure(stderr, err)
+	}
+	return printTo(stdout, "The state is unlocked.\n")
+}
+
 // push sends the state that a former command could not send to its bucket.
 func push(args []string, stdout, stderr io.Writer) int {
 	from, code, ok := parseSource(newFlags("push"), args, stderr)
@@ -52,20 +74,4 @@ func migrateState(from source, stdout, stderr io.Writer) int {
 		how = ", in clear: whoever can read it reads its secrets"
 	}
 	return printTo(stdout, fmt.Sprintf("The state was %s. It is now where the configuration keeps it%s.\n", former, how))
-}
-
-// forceUnlock removes the lock of a command that no longer runs.
-func forceUnlock(args []string, stdout, stderr io.Writer) int {
-	name, from, code, ok := parseNamed(newFlags("force-unlock"), args, "force-unlock needs the ID of the lock, which the command that finds it shows", stderr)
-	if !ok {
-		return code
-	}
-	saved, err := storeOf(from)
-	if err != nil {
-		return failure(stderr, err)
-	}
-	if err := saved.Unlock(name); err != nil {
-		return failure(stderr, err)
-	}
-	return printTo(stdout, "The state is unlocked.\n")
 }
