@@ -316,6 +316,10 @@ func commands() []*command {
 				"It is apply -refresh-only -auto-approve: what changed outside of tofa is no longer told as a drift, and what is gone is no longer managed until the next apply makes it again. Nothing changes but the state. plan -refresh-only shows it first.",
 			},
 			options: []option{varOption, unitOption, sshOption, parallelismOption},
+			details: []string{
+				"The state that was there is copied in .tofa/backups first. The outputs stay those of the last apply. A content that was found is not kept, only its sum. plan and apply do not need this command: they read what is there each time.",
+			},
+			related: []string{"plan", "apply", "state push"},
 			run:     withoutInput(refresh),
 		},
 		{

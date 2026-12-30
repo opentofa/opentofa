@@ -39,6 +39,7 @@ tofa state push FILE                 # replace the whole state
 tofa state mv FROM TO                # give another address to what is managed
 tofa state replace-provider FROM TO  # follow the new name of a provider
 tofa state rm ADDRESS...             # stop managing resources, a module or a host
+tofa refresh                         # record what is there in the state, and change nothing else
 tofa taint ADDRESS                   # make the next apply replace an object
 tofa untaint ADDRESS                 # keep it after all
 tofa import ADDRESS ID               # start managing an object that exists
@@ -2021,6 +2022,23 @@ nothing. `apply` shows the same plan and asks before making the changes.
   [stack](#stacks) always come one after the other.
 - `apply` refuses to touch a resource that changed since the plan was shown,
   and checks each one after its change.
+
+### Recording what is there
+
+`tofa refresh` records in the state what is there, whatever is declared, and changes nothing
+else. What was changed outside of tofa is no longer told as a drift, and what is gone is no
+longer managed. The next `plan` still compares it with the declaration: `apply` puts back
+what is declared.
+
+```bash
+tofa plan -refresh-only    # show what would be recorded
+tofa apply -refresh-only   # record it, once confirmed
+tofa refresh                # record it without asking
+```
+
+The content that was found is not kept, only its sum: it was never applied. The former state is
+[copied](#copying-the-state) first. The outputs stay those of the last `apply`, unlike those of
+`tofu refresh`. A `plan` reads what is there each time, so it does not need it.
 
 ### Graph
 
