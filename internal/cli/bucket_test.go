@@ -112,10 +112,16 @@ func TestPushAndUnlock(t *testing.T) {
 		t.Fatalf("got %q, want how to unlock", stderr)
 	}
 	run(t, ExitError, "", "-chdir="+other, "force-unlock", "-force", "another")
-	run(t, ExitOK, "", "-chdir="+other, "force-unlock", "-force", id[1])
+	stdout, _ := run(t, ExitError, "no\n", "-chdir="+other, "force-unlock", id[1])
+	wantContains(t, stdout, "The state is still locked.")
+	run(t, ExitError, "", "-chdir="+other, "apply", "-auto-approve")
+	run(t, ExitError, "", "-chdir="+other, "force-unlock", "-force", "another")
+	run(t, ExitOK, "yes\n", "-chdir="+other, "force-unlock", id[1])
+	_, stderr = run(t, ExitError, "", "-chdir="+other, "force-unlock", "-force", id[1])
+	wantContains(t, stderr, "is not locked")
 
 	run(t, ExitOK, "", "-chdir="+dir, "push")
-	stdout, _ := run(t, ExitOK, "", "-chdir="+other, "plan")
+	stdout, _ = run(t, ExitOK, "", "-chdir="+other, "plan")
 	wantContains(t, stdout, "No changes")
 	run(t, ExitError, "", "-chdir="+dir, "push")
 	run(t, ExitUsage, "", "force-unlock", "-force")
