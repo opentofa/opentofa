@@ -542,16 +542,16 @@ func (p *Plan) unexplained() []*Change {
 
 // formerOwner returns the resource of the state, under any other address, that
 // manages the object of a declared one.
-func (p *Plan) formerOwner(configuration *config.Config, t target) (string, *state.Resource) {
+func (p *Plan) formerOwner(configuration *config.Config, t target) (former string, owner *state.Resource) {
 	key := t.kind.Key()
-	for _, address := range slices.Sorted(maps.Keys(p.state.Resources)) {
-		recorded := p.state.Resources[address]
-		if address != t.declared.Address() && recorded.Type == t.declared.Type && recorded.Attributes[key] == t.key &&
+	for address, recorded := range p.state.Resources {
+		// The first one by address, without sorting them all for each resource.
+		if (owner == nil || address < former) && recorded.Attributes[key] == t.key && recorded.Type == t.declared.Type && address != t.declared.Address() &&
 			lastHost(configuration, recorded).Endpoint() == t.host.Endpoint() {
-			return address, recorded
+			former, owner = address, recorded
 		}
 	}
-	return "", nil
+	return former, owner
 }
 
 // cameWithAnother tells whether an object came with one of the resources of
