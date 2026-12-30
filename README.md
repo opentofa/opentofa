@@ -11,45 +11,46 @@ opentofa is the project, `tofa` its command.
 ## Usage
 
 ```bash
-tofa init                         # install the published providers and the remote modules
-tofa init -platform=linux_arm64   # also for a machine that runs one of them
-tofa get                          # install the remote modules only
-tofa validate                     # check the configuration of a directory; -json too
-tofa test                         # run the tests of a configuration or a module
-tofa docs                         # show the documentation of a module, in Markdown or JSON
-tofa graph                        # show what waits for what, in the DOT language
-tofa fmt [PATH...]                # write the files in the canonical format
-tofa plan                         # show the changes to make
-tofa apply                        # show the changes, then make them once confirmed
-tofa apply -auto-approve          # make them without asking
-tofa plan -out=FILE               # save the plan
-tofa plan -json                   # show the changes to another program
-tofa show FILE                    # show a saved plan
-tofa apply FILE                   # make its changes, without asking
-tofa destroy                      # remove all that is managed, once confirmed
-tofa apply -wave=N                # change N machines, then the next ones
-tofa apply -parallelism=N         # do at most N operations at the same time
-tofa run ACTION                   # do an action, once confirmed
-tofa show -json                   # show what is managed, as JSON
-tofa state list                   # list the addresses of what is managed
-tofa state show ADDRESS           # show what the state has about one of them
-tofa state pull                   # write the whole state, as it is kept
-tofa state push FILE              # replace the whole state
-tofa state mv FROM TO             # give another address to what is managed
-tofa state rm ADDRESS...          # stop managing resources, a module or a host
-tofa import ADDRESS ID            # start managing an object that exists
-tofa discover HOST -package=NAME  # write what declares a package as it is
-tofa init -migrate-state          # move the state to where the configuration keeps it
-tofa push                         # send a state that a former command could not send
-tofa force-unlock ID              # remove the lock of a command that was killed
-tofa plan -var NAME=VALUE         # give a value to a variable
-tofa plan -unit=NAME              # of a stack, work on one unit only
-tofa plan -ssh-config=FILE        # give a configuration file to ssh
-tofa plan -no-color               # show no color, with any command
-tofa -chdir=DIR plan              # go to a directory first, with any command
-tofa version                      # show the version, and those of the providers; -json too
-tofa -help                        # show the commands
-tofa plan -help                   # show the options of a command, any of them
+tofa init                            # install the published providers and the remote modules
+tofa init -platform=linux_arm64      # also for a machine that runs one of them
+tofa get                             # install the remote modules only
+tofa validate                        # check the configuration of a directory; -json too
+tofa test                            # run the tests of a configuration or a module
+tofa docs                            # show the documentation of a module, in Markdown or JSON
+tofa graph                           # show what waits for what, in the DOT language
+tofa fmt [PATH...]                   # write the files in the canonical format
+tofa plan                            # show the changes to make
+tofa apply                           # show the changes, then make them once confirmed
+tofa apply -auto-approve             # make them without asking
+tofa plan -out=FILE                  # save the plan
+tofa plan -json                      # show the changes to another program
+tofa show FILE                       # show a saved plan
+tofa apply FILE                      # make its changes, without asking
+tofa destroy                         # remove all that is managed, once confirmed
+tofa apply -wave=N                   # change N machines, then the next ones
+tofa apply -parallelism=N            # do at most N operations at the same time
+tofa run ACTION                      # do an action, once confirmed
+tofa show -json                      # show what is managed, as JSON
+tofa state list                      # list the addresses of what is managed
+tofa state show ADDRESS              # show what the state has about one of them
+tofa state pull                      # write the whole state, as it is kept
+tofa state push FILE                 # replace the whole state
+tofa state mv FROM TO                # give another address to what is managed
+tofa state replace-provider FROM TO  # follow the new name of a provider
+tofa state rm ADDRESS...             # stop managing resources, a module or a host
+tofa import ADDRESS ID               # start managing an object that exists
+tofa discover HOST -package=NAME     # write what declares a package as it is
+tofa init -migrate-state             # move the state to where the configuration keeps it
+tofa push                            # send a state that a former command could not send
+tofa force-unlock ID                 # remove the lock of a command that was killed
+tofa plan -var NAME=VALUE            # give a value to a variable
+tofa plan -unit=NAME                 # of a stack, work on one unit only
+tofa plan -ssh-config=FILE           # give a configuration file to ssh
+tofa plan -no-color                  # show no color, with any command
+tofa -chdir=DIR plan                 # go to a directory first, with any command
+tofa version                         # show the version, and those of the providers; -json too
+tofa -help                           # show the commands
+tofa plan -help                      # show the options of a command, any of them
 ```
 
 ## Configuration
@@ -2167,6 +2168,11 @@ tofa state mv file.motd file.welcome
 tofa state mv file.motd 'file.motd["web1"]'
 tofa state mv module.web module.site
 ```
+
+`tofa state replace-provider FROM TO` gives the objects of a provider to another one, once
+confirmed. The state has the names of the `providers` block, such as `random`, where the one
+of `tofu` has addresses: when only the address of a provider changes, change the block and
+run `tofa init`.
 
 ### State in clear
 

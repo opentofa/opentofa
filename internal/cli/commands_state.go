@@ -80,7 +80,13 @@ func stateCommands() []*command {
 				"FROM and TO are the names that the configuration gives to the providers, such as random, and not their addresses: the state only has the names.",
 			},
 			options: []option{approveOption, unitOption},
-			run:     replaceProvider,
+			details: []string{
+				"The state that was there is copied in .tofa/backups first. The new provider must have the types of the former one. The address of a provider, such as registry.opentofu.org/hashicorp/random, is only in the configuration and in .tofa.lock.hcl: a change there needs tofa init, and nothing in the state.",
+			},
+			examples: []example{
+				{"tofa state replace-provider random chance", "Follow the new name of a provider."},
+			},
+			run: replaceProvider,
 		},
 		{
 			name: "state rm", arguments: "[options] ADDRESS...",
