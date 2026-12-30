@@ -36,6 +36,7 @@ type objects struct {
 	tolerant bool
 	away     []Away
 	choice   *Choice
+	replaced []string
 }
 
 func newObjects(t *testing.T) *objects {
@@ -68,6 +69,7 @@ func (o *objects) planned(planner func(*config.Config, *state.Store, Connect) (*
 		engine.SetAside(o.away)
 	}
 	engine.Choose(o.choice, false)
+	engine.Replace(o.replaced)
 	configuration, diags := engine.Load(func() (*config.Config, hcl.Diagnostics) { return config.Load(o.configuration, nil, engine) })
 	if diags.HasErrors() {
 		engine.Close()

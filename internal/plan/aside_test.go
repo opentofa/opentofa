@@ -34,7 +34,9 @@ type fleet struct {
 	asked map[string]int
 	// choice is the one of the next plans, and labels are those of the machines, in HCL.
 	choice *Choice
-	labels map[string]string
+	// replaced holds the addresses that they are asked to replace.
+	replaced []string
+	labels   map[string]string
 	// limit is the number of changes at the same time, 0 for the usual one.
 	limit int
 }
@@ -77,6 +79,7 @@ func (f *fleet) planned(planner func(*config.Config, *state.Store, Connect) (*Pl
 	engine := NewEngine(f.Context(), nil)
 	engine.SetAside(away)
 	engine.Choose(f.choice, false)
+	engine.Replace(f.replaced)
 	engine.Limit(f.limit)
 	configuration.Engine = engine
 	f.asked = map[string]int{}
