@@ -122,3 +122,56 @@ func TestOnlyTheBlocksThatLoseAHost(t *testing.T) {
 		t.Errorf("got %v, want %v", got, want)
 	}
 }
+
+func TestTooManyHostsLeave(t *testing.T) {
+	names := []string{"a", "b", "c", "d", "e"}
+	for _, tt := range []struct {
+		limit   string
+		left    int
+		refused bool
+	}{
+		{"0", 4, true},
+		{"1", 4, false},
+		{"1", 3, true},
+		{`"20%"`, 4, false},
+		{`"20%"`, 3, true},
+		{`"19%"`, 4, true},
+		{"4", 0, true},
+		{`"99%"`, 0, true},
+		{`"100%"`, 0, false},
+	} {
+		t.Run(fmt.Sprintf("%s for %d", tt.limit, tt.left), func(t *testing.T) {
+			f := newInventory(t, names...)
+			f.made(names...)
+			blocks := inventory("lifecycle { max_removed = "+tt.limit+" }", names[:tt.left]...)
+			if tt.refused {
+				f.refuses("max_removed allows "+strings.Trim(tt.limit, `"`)+": ", blocks...)
+			} else if _, diags := f.planned(New, nil, blocks...); diags.HasErrors() {
+				t.Error(diags)
+			}
+			if saved := f.saved(); len(saved.Resources) != len(names) {
+				t.Errorf("got %d resources", len(saved.Resources))
+			}
+		})
+	}
+}
+
+func TestMaxRemovedOfOtherPlans(t *testing.T) {
+	f := newInventory(t, "a", "b")
+	f.made("a", "b")
+	const none = "lifecycle { max_removed = 0 }"
+	// The same machines under other names stay.
+	f.expect([]string{`file.motd["x"]: rename`, `file.motd["y"]: rename`}, nil, inventory(none, "x=a", "y=b")...)
+	// What must be known is asked for once a host leaves.
+	later := append(inventory("lifecycle { max_removed = var.later }", "a"), "variable \"later\" { type = number }\n")
+	f.refuses("max_removed is not known yet", later...)
+	// To destroy is to take all of them away.
+	if _, diags := f.planned(Destroy, nil, inventory(none)...); diags.HasErrors() {
+		t.Error(diags)
+	}
+	// What a choice leaves out does not leave.
+	f.choice = only("m")
+	f.refuses("max_removed allows 0", inventory(none, "a")...)
+	f.choice = only(`m["a"]`)
+	f.expect(nil, nil, inventory(none, "a")...)
+}
