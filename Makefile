@@ -6,13 +6,15 @@ GO ?= go
 BIN := $(CURDIR)/.bin
 export PATH := $(BIN):$(PATH)
 # Each development tool is pinned in its own module under tools/.
-GOLANGCI_LINT = $(GO) tool -modfile=tools/golangci-lint/go.mod golangci-lint
+GOLANGCI_LINT = $(GO) tool -modfile=$(CURDIR)/tools/golangci-lint/go.mod golangci-lint
 BUF = $(GO) tool -modfile=tools/buf/go.mod buf
 GORELEASER = $(GO) tool -modfile=tools/goreleaser/go.mod goreleaser
+# This one is written here: it is tested and checked like the command.
+LICENSES := tools/licenses
 # Where the command embeds the agents from.
 AGENTS := internal/transport/agents
 
-.PHONY: help prepare agents build man completions generate test format format-check lint snapshot lab-up lab-down lab-status lab-plan lab-apply lab-remove lab-destroy
+.PHONY: help prepare agents build licenses man completions generate test format format-check lint snapshot lab-up lab-down lab-status lab-plan lab-apply lab-remove lab-destroy
 .DEFAULT_GOAL := help
 
 help: ## Show the targets.
@@ -32,6 +34,9 @@ agents: ## Build the agents that the command embeds.
 build: agents ## Build the command into bin/tofa.
 	$(GO) build -trimpath -o bin/tofa ./cmd/tofa
 
+licenses: ## Build bin/licenses, which writes the licences of the code of others in a program.
+	$(GO) -C $(LICENSES) build -trimpath -o $(CURDIR)/bin/licenses .
+
 man: ## Write the manual pages into man/.
 	$(GO) run ./internal/cli/man man
 
@@ -46,16 +51,21 @@ generate: ## Generate the code of the protocol of the providers.
 
 test: ## Run the unit and functional tests.
 	$(GO) test -race -count=1 ./...
+	$(GO) -C $(LICENSES) test -race -count=1 ./...
 
 format: ## Format the sources with gofmt and goimports.
 	$(GOLANGCI_LINT) fmt
+	cd $(LICENSES) && $(GOLANGCI_LINT) fmt
 
 format-check: ## Check the formatting without modifying files.
 	$(GOLANGCI_LINT) fmt --diff
+	cd $(LICENSES) && $(GOLANGCI_LINT) fmt --diff
 
 lint: ## Analyse the sources with golangci-lint and check that go.mod is tidy.
 	$(GOLANGCI_LINT) run
+	cd $(LICENSES) && $(GOLANGCI_LINT) run
 	$(GO) mod tidy -diff
+	$(GO) -C $(LICENSES) mod tidy -diff
 
 snapshot: ## Build the release archives of every platform into dist/.
 	$(GORELEASER) release --snapshot --clean
