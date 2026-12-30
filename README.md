@@ -1395,7 +1395,7 @@ lock file. `tofa get -update` is `tofa init -upgrade` for the modules.
 A remote module only sees its repository. Its files, its templates and the
 modules that it calls with `./` or `../` are read there, not next to its caller; it
 can call other remote modules. It names no provider by a path, and reads no
-state from a directory of this computer. In a repository, a symbolic link becomes a
+state of another configuration. In a repository, a symbolic link becomes a
 copy of what it leads to; a repository with a link that leads outside or to nothing is
 refused. Submodules are left out, and the files of Git LFS are not downloaded.
 
