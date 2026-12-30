@@ -197,6 +197,21 @@ func commands() []*command {
 		},
 
 		{
+			name: "get", arguments: "[options]",
+			summary: "install the remote modules of a configuration, without its providers",
+			description: []string{
+				aboutStack,
+				"It is the part of init that needs no registry. The versions are written in .tofa.lock.hcl.",
+			},
+			options: []option{
+				{"update", "", "choose the newest versions that fit, instead of the locked ones"},
+				{"allow-unsigned", "NAME", "accept the modules of this repository without a signature; can be repeated"},
+				unitOption,
+			},
+			refused: []string{"var"},
+			run:     withoutInput(getModules),
+		},
+		{
 			name: "graph", arguments: "[options]",
 			summary: "show what waits for what, in the DOT language of Graphviz",
 			description: []string{

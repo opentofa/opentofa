@@ -32,39 +32,75 @@ var errReported = errors.New("the configuration has mistakes")
 // initialize installs the published providers and the remote modules of the
 // configuration of a directory. No other command downloads them.
 func initialize(args []string, stdout, stderr io.Writer) int {
+	var asked installation
 	flags := newFlags("init")
-	upgrade := flags.Bool("upgrade", false)
-	var unsigned []string
+	flags.BoolVar(&asked.upgrade, "upgrade")
 	flags.Func("allow-unsigned", func(text string) error {
-		unsigned = append(unsigned, text)
+		asked.unsigned = append(asked.unsigned, text)
 		_, err := registry.ParseAddress(text)
 		if _, nameErr := module.ParseName(text); err != nil && nameErr != nil {
 			return fmt.Errorf("%w, nor the name of a repository of modules, such as github.com/org/modules", err)
 		}
 		return nil
 	})
-	var machines []registry.Platform
 	flags.Func("platform", func(text string) error {
 		platform, err := registry.ParsePlatform(text)
-		machines = append(machines, platform)
+		asked.machines = append(asked.machines, platform)
 		return err
 	})
-	migrate := flags.Bool("migrate-state", false)
+	flags.BoolVar(&asked.migrate, "migrate-state")
 	path := flags.String("plan")
 	from, code, ok := parseSource(flags, args, stderr)
 	if !ok {
 		return code
 	}
 	if flags.isGiven("plan") {
-		return installPlan(from, *path, *upgrade, *migrate, unsigned, machines, stdout, stderr)
+		return asked.installPlan(from, *path, stdout, stderr)
 	}
 	if len(from.inputs) > 0 {
 		return usageError(stderr, "init has no -var: it needs no value")
 	}
+	return asked.each(from, stdout, stderr)
+}
+
+// getModules installs the remote modules of a configuration, and leaves its providers.
+func getModules(args []string, stdout, stderr io.Writer) int {
+	asked := installation{onlyModules: true}
+	flags := newFlags("get")
+	flags.BoolVar(&asked.upgrade, "update")
+	flags.Func("allow-unsigned", func(text string) error {
+		asked.unsigned = append(asked.unsigned, text)
+		_, err := module.ParseName(text)
+		return err
+	})
+	from, code, ok := parseSource(flags, args, stderr)
+	if !ok {
+		return code
+	}
+	if len(from.inputs) > 0 {
+		return usageError(stderr, "get has no -var: it needs no value")
+	}
+	return asked.each(from, stdout, stderr)
+}
+
+// installation is what to install, and how.
+type installation struct {
+	upgrade bool
+	// migrate moves the state first.
+	migrate bool
+	// unsigned are the names of what is accepted without a signature.
+	unsigned []string
+	// machines are the other platforms of the providers that run on a machine.
+	machines    []registry.Platform
+	onlyModules bool
+}
+
+// each installs what a configuration, or each unit of a stack, needs.
+func (a *installation) each(from source, stdout, stderr io.Writer) int {
 	// Several units can have the same configuration.
 	done := map[string]bool{}
 	return eachUnit(from, false, stdout, stderr, func(from source) int {
-		if *migrate {
+		if a.migrate {
 			if code := migrateState(from, stdout, stderr); code != ExitOK {
 				return code
 			}
@@ -73,29 +109,29 @@ func initialize(args []string, stdout, stderr io.Writer) int {
 			return printTo(stdout, "Same configuration as a former unit.\n")
 		}
 		done[from.dir] = true
-		return install(from, *upgrade, unsigned, machines, nil, stdout, stderr)
+		return a.install(from, nil, stdout, stderr)
 	})
 }
 
 // installPlan installs the providers of a saved plan.
-func installPlan(from source, path string, upgrade, migrate bool, unsigned []string, machines []registry.Platform, stdout, stderr io.Writer) int {
-	if upgrade {
+func (a *installation) installPlan(from source, path string, stdout, stderr io.Writer) int {
+	if a.upgrade {
 		return usageError(stderr, "a saved plan has its own versions: init takes no -upgrade with it")
 	}
-	if migrate {
+	if a.migrate {
 		return usageError(stderr, "a saved plan has its own place for the state: init takes no -migrate-state with it")
 	}
 	saved, _, err := readTrustedPlan(path)
 	if err != nil {
 		return failure(stderr, err)
 	}
-	return install(from, false, unsigned, machines, saved, stdout, stderr)
+	return a.install(from, saved, stdout, stderr)
 }
 
 // install installs the published providers and the remote modules of a
 // configuration, or the providers of a saved plan, which holds its modules.
 // Those that run on a machine are installed for the platforms of the machines too.
-func install(from source, upgrade bool, unsigned []string, machines []registry.Platform, saved *plan.Saved, stdout, stderr io.Writer) int {
+func (a *installation) install(from source, saved *plan.Saved, stdout, stderr io.Writer) int {
 	read := func(remote config.Modules) (*config.Requirements, hcl.Diagnostics) {
 		return config.ReadRequirements(from.dir, from.stack, remote)
 	}
@@ -126,13 +162,21 @@ func install(from source, upgrade bool, unsigned []string, machines []registry.P
 	installed, onMachine := 0, false
 	err = registry.Update(ctx, dir, func(locked *registry.Locked) (err error) {
 		remote := module.NewInstaller(ctx, locked.Modules, say)
-		remote.Upgrade, remote.Unsigned = upgrade, repositories(unsigned)
+		remote.Upgrade, remote.Unsigned = a.upgrade, repositories(a.unsigned)
 		required, diags := read(remote)
 		if report(stderr, &config.Config{Files: required.Files}, diags) != ExitOK {
 			return errReported
 		}
-		installer := &registry.Installer{Cache: cache, Platform: registry.ThisPlatform, Machines: machines, Upgrade: upgrade, Transport: registryTransport, Say: say}
-		if installer.Unsigned, err = providers(unsigned, remote, required.List); err != nil {
+		if a.onlyModules {
+			if _, err := providers(a.unsigned, remote, nil); err != nil {
+				return err
+			}
+			locked.Modules = remote.Locks()
+			installed = len(locked.Modules)
+			return nil
+		}
+		installer := &registry.Installer{Cache: cache, Platform: registry.ThisPlatform, Machines: a.machines, Upgrade: a.upgrade, Transport: registryTransport, Say: say}
+		if installer.Unsigned, err = providers(a.unsigned, remote, required.List); err != nil {
 			return err
 		}
 		if locked.Providers, err = installer.Install(ctx, required.List, locked.Providers); err != nil {
@@ -148,10 +192,12 @@ func install(from source, upgrade bool, unsigned []string, machines []registry.P
 		return ExitError
 	case err != nil:
 		return failure(stderr, err)
+	case installed == 0 && a.onlyModules:
+		return printTo(stdout, "The configuration has no remote module to install.\n")
 	case installed == 0:
 		return printTo(stdout, "The configuration has no published provider and no remote module to install.\n")
 	}
-	if len(machines) > 0 && !onMachine {
+	if len(a.machines) > 0 && !onMachine {
 		if code := printTo(stdout, "No published provider runs on a machine: -platform changed nothing.\n"); code != ExitOK {
 			return code
 		}
