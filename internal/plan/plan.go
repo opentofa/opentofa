@@ -159,6 +159,9 @@ type Plan struct {
 	// WaveSize is the number of machines to change before the next ones, which
 	// wait for their success. Without it, no machine waits for another.
 	WaveSize int
+	// MaxFailures is how many machines of a wave may fail before the next ones are not
+	// changed.
+	MaxFailures Limit
 
 	// mutex protects the state while the changes are made.
 	mutex sync.Mutex

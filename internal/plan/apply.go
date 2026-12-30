@@ -20,11 +20,13 @@ import (
 // Apply makes the changes, and calls done after each one, one call at a time.
 // The changes of a machine are made one by one, in order, while the machines
 // go on at the same time. A failure stops the rest of its machine and what
-// depends on it, and the next waves. The state is saved after each change: it always holds those
+// depends on it. The next waves only start when no more machines of a wave failed than what
+// is allowed. The state is saved after each change: it always holds those
 // already made. The outputs are saved when all went well. The store must be
 // locked since before the plan was made.
 func (p *Plan) Apply(done func(*Change)) error {
-	previous, err := p.order()
+	waves := p.rollOut(p.WaveSize)
+	previous, err := p.order(waves)
 	if err != nil {
 		return err
 	}
@@ -40,11 +42,12 @@ func (p *Plan) Apply(done func(*Change)) error {
 		return err
 	}
 	n := len(p.Changes)
-	errs, stopped, finished := make([]error, n), make([]bool, n), make([]chan struct{}, n)
+	// behind holds, for a change that is not made, the one before it that stopped it.
+	made := &progress{errs: make([]error, n), stopped: make([]bool, n), behind: make([]int, n)}
+	errs, stopped, behind := made.errs, made.stopped, made.behind
+	finished := make([]chan struct{}, n)
 	// touched holds the changes that may have changed what depends on them.
 	touched, expected := make([]bool, n), make([]bool, n)
-	// behind holds, for a change that is not made, the one before it that stopped it.
-	behind := make([]int, n)
 	triggered := func(i, before int) bool {
 		return p.Changes[i].operation != nil && p.Changes[i].causedBy(p.Changes[before])
 	}
@@ -56,7 +59,9 @@ func (p *Plan) Apply(done func(*Change)) error {
 	if p.engine != nil {
 		slots = p.engine.group.changes
 	}
+	gates := newGates(p, waves, made)
 	each(n, func(i int) {
+		defer gates.leave(i)
 		defer close(finished[i])
 		for _, before := range previous[i] {
 			<-finished[before]
@@ -73,7 +78,14 @@ func (p *Plan) Apply(done func(*Change)) error {
 			}
 			p.Changes[i].afterPurge = p.Changes[i].afterPurge || p.Changes[before].purges() && p.Changes[i].sharesMachine(p.Changes[before])
 		}
+		start, cause := gates.enter(i)
 		if stopped[i] {
+			return
+		}
+		if !start {
+			if stopped[i], behind[i] = true, i; cause >= 0 {
+				behind[i] = cause
+			}
 			return
 		}
 		slots <- struct{}{}
@@ -83,7 +95,7 @@ func (p *Plan) Apply(done func(*Change)) error {
 			stopped[i], behind[i] = true, i
 			return
 		}
-		change, start := p.Changes[i], time.Now()
+		change, began := p.Changes[i], time.Now()
 		expected[i] = touched[i]
 		host := change.Host
 		if change.object != nil {
@@ -96,7 +108,7 @@ func (p *Plan) Apply(done func(*Change)) error {
 			return
 		}
 		if change.Action != None || err != nil {
-			logging.Info("change applied", "address", change.Address, "action", string(change.Action), "host", host, "failed", err != nil, logging.Since(start))
+			logging.Info("change applied", "address", change.Address, "action", string(change.Action), "host", host, "failed", err != nil, logging.Since(began))
 		}
 		if err != nil {
 			errs[i] = fmt.Errorf("%s: %w", change.Address, err)
@@ -122,6 +134,7 @@ func (p *Plan) Apply(done func(*Change)) error {
 		skipped++
 	}
 	errs = append(errs, p.judgeRest(errors.Join(errs...) != nil)...)
+	errs = append(errs, gates.failures()...)
 	if len(left) > 0 {
 		errs = append(errs, fmt.Errorf("changes not made because of a machine that cannot be reached any more: %d\n%s", len(left), strings.Join(left, "\n")))
 	}

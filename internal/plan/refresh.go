@@ -24,6 +24,10 @@ type Options struct {
 	Destroy bool `json:"destroy,omitempty"`
 	// Choice tells which hosts count, nil for all.
 	Choice *Choice `json:"choice,omitempty"`
+	// Wave is the number of machines to change before the next ones, 0 for all together,
+	// and MaxFailures how many of them may fail.
+	Wave        int   `json:"wave,omitempty"`
+	MaxFailures Limit `json:"max_failures,omitzero"`
 }
 
 // Recalls tells that the objects of the providers are taken as the state has them, as

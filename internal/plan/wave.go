@@ -6,84 +6,160 @@ package plan
 import (
 	"fmt"
 	"slices"
+	"strings"
 )
+
+// rollout is the order in which a plan changes the machines: in waves.
+type rollout struct {
+	// size is the number of machines of a wave, 0 without waves, and limit tells how many
+	// of them may fail.
+	size  int
+	limit Limit
+	// of is the wave of each change. Every change is in the first one without waves.
+	of []int
+	// machines holds the machines that each wave changes, in the order of their first change.
+	machines [][]*connection
+	// names are those of the hosts of the machines.
+	names map[*connection]string
+}
+
+// Roll has the machines changed in waves of a size, 0 for all of them together. The next
+// wave does not start once more machines than the limit failed in one. It refuses waves
+// that the dependencies do not allow.
+func (p *Plan) Roll(size int, limit Limit) error {
+	p.WaveSize, p.MaxFailures = size, limit
+	p.options.Wave, p.options.MaxFailures = size, limit
+	r := p.rollOut(size)
+	if !r.inWaves() {
+		return nil
+	}
+	_, err := p.order(r)
+	return err
+}
 
 // Waves returns the names of the hosts to change, in groups of a size. The
 // order is the one of their first change.
-func (p *Plan) Waves(size int) [][]string {
-	var hosts []string
-	seen := map[*connection]bool{}
-	for _, change := range p.Changes {
-		if change.at.machine != nil && change.Action != None && !seen[change.at.machine] {
-			seen[change.at.machine] = true
-			hosts = append(hosts, change.Host)
+func (p *Plan) Waves(size int) [][]string { return p.rollOut(size).hosts() }
+
+// inWaves tells whether a wave waits for another one.
+func (r *rollout) inWaves() bool { return r.size > 0 }
+
+// hosts returns the names of the hosts of each wave.
+func (r *rollout) hosts() [][]string {
+	var waves [][]string
+	for _, machines := range r.machines {
+		var names []string
+		for _, machine := range machines {
+			names = append(names, r.names[machine])
+		}
+		if len(names) > 0 {
+			waves = append(waves, names)
 		}
 	}
-	return slices.Collect(slices.Chunk(hosts, size))
+	return waves
 }
 
-// waves returns the wave of each change: it waits for the end of the previous
-// ones. Every change is in the first wave when there is no size.
-func (p *Plan) waves() []int {
-	list := make([]int, len(p.Changes))
-	if p.WaveSize <= 0 {
-		return list
+// rollOut puts the changes in waves: each one waits for the end of the previous ones.
+func (p *Plan) rollOut(size int) *rollout {
+	r := &rollout{size: size, limit: p.MaxFailures, of: make([]int, len(p.Changes)), names: map[*connection]string{}}
+	var line []*connection
+	for _, change := range p.Changes {
+		if machine := change.at.machine; machine != nil && change.Action != None && r.names[machine] == "" {
+			r.names[machine] = change.Host
+			line = append(line, machine)
+		}
+	}
+	if !r.inWaves() {
+		r.machines = [][]*connection{line}
+		return r
 	}
 	order := map[*connection]int{}
-	for _, change := range p.Changes {
-		if _, ok := order[change.at.machine]; !ok && change.at.machine != nil && change.Action != None {
-			order[change.at.machine] = len(order)
+	count := 1
+	for machines := range slices.Chunk(line, size) {
+		for _, machine := range machines {
+			order[machine] = count - 1
 		}
+		count++
 	}
 	late := false
 	for i, change := range p.Changes {
-		if change.object != nil {
-			// It is on no machine: it comes once what it needs is there.
-			for j, other := range p.Changes[:i] {
-				if change.follows(other) {
-					list[i] = max(list[i], list[j])
-				}
-			}
+		wave, listed := order[change.at.machine]
+		if change.Previous != nil {
+			wave = max(wave, order[change.before.machine])
+		}
+		r.of[i] = wave
+		if late = late || change.former != ""; !late && listed {
 			continue
 		}
-		// A machine without change is not in the map, and does not wait.
-		list[i] = order[change.at.machine] / p.WaveSize
-		if change.Previous != nil {
-			list[i] = max(list[i], order[change.before.machine]/p.WaveSize)
-		}
-		if late = late || change.former != ""; late {
-			// It is deleted after the new one, which may be in a later wave.
-			for j, other := range p.Changes[:i] {
-				if change.follows(other) || change.sharesMachine(other) {
-					list[i] = max(list[i], list[j])
-				}
+		// It is on no machine, or on one without any change: it comes once what it needs is
+		// there. A former object is deleted after the new one, which may be in a later wave.
+		for j, other := range p.Changes[:i] {
+			if change.follows(other) || change.object == nil && change.sharesMachine(other) {
+				r.of[i] = max(r.of[i], r.of[j])
 			}
 		}
 	}
-	return list
+	r.machines = make([][]*connection, slices.Max(append(r.of, 0))+1)
+	for i, change := range p.Changes {
+		if wave := r.of[i]; change.at.machine != nil && change.Action != None && !slices.Contains(r.machines[wave], change.at.machine) {
+			r.machines[wave] = append(r.machines[wave], change.at.machine)
+		}
+	}
+	return r
 }
 
 // order returns the changes each change waits for: those of its machine and
-// its dependencies that come before it in the plan, and those of the previous
-// waves. No change ever waits for itself, as none waits for a later wave.
-func (p *Plan) order() ([][]int, error) {
-	waves := p.waves()
+// its dependencies that come before it in the plan. No change ever waits for one of a
+// later wave.
+func (p *Plan) order(r *rollout) ([][]int, error) {
 	previous := make([][]int, len(p.Changes))
 	for _, change := range p.Changes {
-		if p.WaveSize > 0 && change.object == nil && change.at.machine == nil {
+		if r.size > 0 && change.object == nil && change.at.machine == nil {
 			return nil, fmt.Errorf("the host of %s is only known during the apply: it cannot be in a wave", change.Address)
 		}
 	}
 	for i, change := range p.Changes {
-		for j, other := range p.Changes {
-			related := j < i && (change.sharesMachine(other) || change.follows(other))
-			if related && waves[j] > waves[i] {
+		for j, other := range p.Changes[:i] {
+			if !change.sharesMachine(other) && !change.follows(other) {
+				continue
+			}
+			if r.of[j] > r.of[i] {
 				return nil, fmt.Errorf("%s needs %s, whose host is in a later wave: use larger waves", change.Address, other.Address)
 			}
-			if related || waves[j] < waves[i] {
-				previous[i] = append(previous[i], j)
-			}
+			previous[i] = append(previous[i], j)
 		}
 	}
 	return previous, nil
+}
+
+// showWaves tells in which order the machines are changed, and what stops it.
+func (p *Plan) showWaves(text *strings.Builder) {
+	r := p.rollOut(p.WaveSize)
+	if !r.inWaves() || p.Empty() {
+		return
+	}
+	var waves []string
+	for _, hosts := range r.hosts() {
+		waves = append(waves, strings.Join(hosts, ", "))
+	}
+	if len(waves) == 0 {
+		return
+	}
+	fmt.Fprintf(text, "Waves: %s.\n  the next ones are not started %s\n\n", strings.Join(waves, " | "), r.limit.text())
+}
+
+// wavesDescription is the order of the changes for other programs.
+type wavesDescription struct {
+	// Hosts holds the names of the hosts of each wave.
+	Hosts [][]string `json:"hosts"`
+	// MaxFailures is the number of machines of a wave that may fail, or their share.
+	MaxFailures string `json:"max_failures"`
+}
+
+func (p *Plan) describeWaves() *wavesDescription {
+	r := p.rollOut(p.WaveSize)
+	if !r.inWaves() {
+		return nil
+	}
+	return &wavesDescription{Hosts: append([][]string{}, r.hosts()...), MaxFailures: r.limit.String()}
 }
