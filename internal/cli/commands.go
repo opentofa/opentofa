@@ -289,6 +289,22 @@ func commands() []*command {
 				},
 			},
 		},
+		{
+			name: "login", arguments: "[options] HOST",
+			summary: "keep the token of a registry of providers",
+			description: []string{
+				"HOST is the one of the registry, such as registry.example.org. The token is typed, without being shown, or read from the standard input. It is only sent to this host, over HTTPS.",
+			},
+			run: login,
+		},
+		{
+			name: "logout", arguments: "[options] HOST",
+			summary: "forget the token of a registry of providers",
+			description: []string{
+				"The token is removed from this computer only: it is still valid until the registry revokes it.",
+			},
+			run: withoutInput(logout),
+		},
 
 		{
 			name: "output", arguments: "[options] [NAME]",

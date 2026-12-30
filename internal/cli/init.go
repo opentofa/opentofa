@@ -162,6 +162,10 @@ func (a *installation) install(from source, saved *plan.Saved, stdout, stderr io
 	if err != nil {
 		return failure(stderr, err)
 	}
+	tokens, err := registryTokens()
+	if err != nil {
+		return failure(stderr, err)
+	}
 	// An interruption removes what is half downloaded.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
@@ -184,11 +188,11 @@ func (a *installation) install(from source, saved *plan.Saved, stdout, stderr io
 		}
 		if a.cache != "" {
 			// The remote modules must be installed: they can need providers.
-			locked.Providers, err = a.installEach(ctx, required.List, locked.Providers, say)
+			locked.Providers, err = a.installEach(ctx, required.List, locked.Providers, tokens, say)
 			installed = len(required.List)
 			return err
 		}
-		installer := &registry.Installer{Cache: cache, Platform: registry.ThisPlatform, Machines: a.machines, Upgrade: a.upgrade, Transport: registryTransport, Say: say}
+		installer := &registry.Installer{Cache: cache, Platform: registry.ThisPlatform, Machines: a.machines, Upgrade: a.upgrade, Transport: registryTransport, Tokens: tokens, Say: say}
 		if installer.Unsigned, err = providers(a.unsigned, remote, required.List); err != nil {
 			return err
 		}

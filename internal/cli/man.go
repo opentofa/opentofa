@@ -15,6 +15,7 @@ func variables() []option {
 	return []option{
 		{"TOFA_VAR_NAME", "", "The value of the variable NAME of the configuration, unless -var gives one. Prefer it for a secret: the other users of the computer can see the options of a command."},
 		{"TOFA_KEY_FILE", "", "The file of the key of the states, instead of tofa/key.txt in the configuration directory of the user."},
+		{"TOFA_CREDENTIALS_FILE", "", "The file of the tokens of the registries, instead of tofa/credentials.json in the configuration directory of the user."},
 		{"TOFA_CACHE_DIR", "", "The directory of the installed providers and modules, instead of tofa in the cache directory of the user."},
 		{"TOFA_LOG", "", "The level of the logs: trace, debug, info, warn, error or off, the default."},
 		{"TOFA_LOG_CORE", "", "The level of the logs of tofa itself, instead of the one of TOFA_LOG."},
@@ -33,6 +34,7 @@ func keptFiles() []option {
 		{".tofa/", "", "The state, next to the configuration, encrypted unless the configuration tells otherwise. Do not commit it."},
 		{".tofa.lock.hcl", "", "The versions of the providers and of the remote modules. Commit it."},
 		{"~/.config/tofa/key.txt", "", "The key of the states, which the first apply creates. Without it, they cannot be read: keep a copy."},
+		{"~/.config/tofa/credentials.json", "", "The tokens that login keeps, in clear and for their user only."},
 		{"~/.cache/tofa/", "", "The installed providers and modules."},
 	}
 }

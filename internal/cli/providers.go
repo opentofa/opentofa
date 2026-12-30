@@ -190,7 +190,7 @@ func (a *installation) flags(name string) *flagSet {
 
 // installEach installs providers for each platform, this one by default, and returns the
 // locks with their hashes. Those of the other providers stay as they are.
-func (a *installation) installEach(ctx context.Context, required []registry.Requirement, before registry.Locks, say func(string)) (registry.Locks, error) {
+func (a *installation) installEach(ctx context.Context, required []registry.Requirement, before registry.Locks, tokens registry.Tokens, say func(string)) (registry.Locks, error) {
 	for _, address := range a.only {
 		if !slices.ContainsFunc(required, func(one registry.Requirement) bool { return one.Address == address }) {
 			return nil, fmt.Errorf("the configuration does not use %s", address.Short())
@@ -207,7 +207,7 @@ func (a *installation) installEach(ctx context.Context, required []registry.Requ
 	if after == nil {
 		after = registry.Locks{}
 	}
-	installer := &registry.Installer{Cache: a.cache, Transport: registryTransport, Say: func(text string) {
+	installer := &registry.Installer{Cache: a.cache, Transport: registryTransport, Tokens: tokens, Say: func(text string) {
 		say(strings.Replace(text, ": installed, ", ": "+a.done+", ", 1))
 	}}
 	for _, text := range a.unsigned {
