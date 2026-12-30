@@ -4,14 +4,12 @@
 package resource
 
 import (
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
-	"time"
 )
 
 // Symlink is a symbolic link.
@@ -31,7 +29,15 @@ func (Symlink) Object(arguments map[string]string) *Object { return declared(arg
 // Read returns the link at a path, nil when there is none.
 func (Symlink) Read(root, path string) (*Object, error) {
 	link := filepath.Join(root, path)
-	info, err := os.Lstat(link)
+	directory, name, err := place(root, path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = directory.Close() }()
+	info, err := directory.Lstat(name)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -41,19 +47,23 @@ func (Symlink) Read(root, path string) (*Object, error) {
 	if info.Mode()&fs.ModeSymlink == 0 {
 		return nil, fmt.Errorf("%s exists and is not a symbolic link", link)
 	}
-	target, err := os.Readlink(link)
+	target, err := directory.Readlink(name)
 	return &Object{Attributes: map[string]string{"path": path, "target": target}}, err
 }
 
 // Write makes the link, or replaces it at once.
 func (Symlink) Write(root string, object *Object) error {
-	path := filepath.Join(root, object.Attributes["path"])
-	temporary := filepath.Join(filepath.Dir(path), ".tofa-"+strconv.FormatInt(time.Now().UnixNano(), 36))
-	if err := os.Symlink(object.Attributes["target"], temporary); err != nil {
+	directory, name, err := place(root, object.Attributes["path"])
+	if err != nil {
 		return err
 	}
-	if err := os.Rename(temporary, path); err != nil {
-		return errors.Join(err, os.Remove(temporary))
+	defer func() { _ = directory.Close() }()
+	temporary := filepath.Join(filepath.Dir(name), ".tofa-"+rand.Text())
+	if err := directory.Symlink(object.Attributes["target"], temporary); err != nil {
+		return err
+	}
+	if err := directory.Rename(temporary, name); err != nil {
+		return errors.Join(err, directory.Remove(temporary))
 	}
 	return nil
 }

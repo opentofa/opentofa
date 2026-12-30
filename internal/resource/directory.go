@@ -46,7 +46,15 @@ func (Directory) Object(arguments map[string]string) *Object {
 // Read returns the directory at a path, nil when there is none.
 func (Directory) Read(root, path string) (*Object, error) {
 	target := filepath.Join(root, path)
-	info, err := os.Lstat(target)
+	parent, name, err := place(root, path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = parent.Close() }()
+	info, err := parent.Lstat(name)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -63,16 +71,20 @@ func (Directory) Read(root, path string) (*Object, error) {
 // Write makes the directory, whose parent must exist, or changes its owner
 // and its permissions.
 func (Directory) Write(root string, object *Object) error {
-	path := filepath.Join(root, object.Attributes["path"])
 	mode, err := parseMode(object.Attributes["mode"])
 	if err != nil {
 		return err
 	}
-	// Nobody else enters before it has its owner.
-	if err := os.Mkdir(path, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+	parent, name, err := place(root, object.Attributes["path"])
+	if err != nil {
 		return err
 	}
-	directory, err := os.OpenFile(path, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW, 0)
+	defer func() { _ = parent.Close() }()
+	// Nobody else enters before it has its owner.
+	if err := parent.Mkdir(name, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	directory, err := parent.OpenFile(name, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW, 0)
 	if err != nil {
 		return err
 	}
@@ -88,7 +100,15 @@ func (Directory) Removable(adopted bool) bool { return !adopted }
 
 // Delete removes the directory when it is empty.
 func (Directory) Delete(root, path string) error {
-	err := os.Remove(filepath.Join(root, path))
+	parent, name, err := place(root, path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer func() { _ = parent.Close() }()
+	err = parent.Remove(name)
 	if errors.Is(err, syscall.ENOTEMPTY) {
 		return fmt.Errorf("%s is not empty: nothing was done", path)
 	}

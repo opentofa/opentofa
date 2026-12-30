@@ -4,8 +4,10 @@
 package resource
 
 import (
+	"crypto/rand"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -75,7 +77,15 @@ func (File) Object(arguments map[string]string) *Object {
 // Read returns the file at a path, nil when there is none.
 func (File) Read(root, path string) (*Object, error) {
 	target := filepath.Join(root, path)
-	info, err := os.Lstat(target)
+	directory, name, err := place(root, path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = directory.Close() }()
+	info, err := directory.Lstat(name)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -85,7 +95,19 @@ func (File) Read(root, path string) (*Object, error) {
 	if !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("%s exists and is not a regular file", target)
 	}
-	content, err := os.ReadFile(target)
+	// It may have become something else since: it is what was opened that is read.
+	file, err := directory.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = file.Close() }()
+	if info, err = file.Stat(); err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s exists and is not a regular file", target)
+	}
+	content, err := io.ReadAll(file)
 	if err != nil {
 		return nil, err
 	}
@@ -104,25 +126,30 @@ func (File) Write(root string, object *Object) error {
 
 // replaceFile fills a new file and puts it in place of the one of an object.
 func replaceFile(root string, object *Object, fill func(*os.File) error) (err error) {
-	path := filepath.Join(root, object.Attributes["path"])
 	mode, err := strconv.ParseUint(object.Attributes["mode"], 8, 32)
 	if err != nil {
 		return err
 	}
-	temporary, err := os.CreateTemp(filepath.Dir(path), ".tofa-*")
+	directory, name, err := place(root, object.Attributes["path"])
+	if err != nil {
+		return err
+	}
+	defer func() { _ = directory.Close() }()
+	draft := filepath.Join(filepath.Dir(name), ".tofa-"+rand.Text())
+	temporary, err := directory.OpenFile(draft, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}
 	defer func() {
 		if err != nil {
 			_ = temporary.Close()
-			_ = os.Remove(temporary.Name())
+			_ = directory.Remove(draft)
 		}
 	}()
 	if err = fill(temporary); err != nil {
 		return err
 	}
-	if err = keepOwner(path, temporary); err != nil {
+	if err = keepOwner(directory, name, temporary); err != nil {
 		return err
 	}
 	if err = chown(root, object.Attributes, temporary.Chown); err != nil {
@@ -138,12 +165,12 @@ func replaceFile(root string, object *Object, fill func(*os.File) error) (err er
 		return err
 	}
 	if validate := object.Options["validate"]; validate != "" {
-		inside := filepath.Join(filepath.Dir(object.Attributes["path"]), filepath.Base(temporary.Name()))
+		inside := filepath.Join(filepath.Dir(object.Attributes["path"]), filepath.Base(draft))
 		if _, err = output(root, "sh", "-c", strings.ReplaceAll(validate, "%s", quote(inside))); err != nil {
 			return fmt.Errorf("the new file is refused and %s did not change: %w", object.Attributes["path"], err)
 		}
 	}
-	return os.Rename(temporary.Name(), path)
+	return directory.Rename(draft, name)
 }
 
 // quote writes a text as one word of a shell.
@@ -154,15 +181,23 @@ func (File) Removable(bool) bool { return true }
 
 // Delete removes the file at a path.
 func (File) Delete(root, path string) error {
-	if err := os.Remove(filepath.Join(root, path)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	directory, name, err := place(root, path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer func() { _ = directory.Close() }()
+	if err := directory.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	return nil
 }
 
 // keepOwner gives a new file the owner and the group of the one it replaces.
-func keepOwner(path string, file *os.File) error {
-	info, err := os.Lstat(path)
+func keepOwner(directory *os.Root, name string, file *os.File) error {
+	info, err := directory.Lstat(name)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
