@@ -175,12 +175,16 @@ type place struct {
 	files map[string]bool
 	// matches is what is ignored in the texts of the object, nil for nothing.
 	matches *resource.Matches
+	// wanted and known are what a type that recognises its objects needs to read one: the
+	// declared object, and what the state has of it.
+	wanted *resource.Object
+	known  map[string]string
 }
 
 // read returns an object, with those of the ones it brought that are still
 // there.
 func (p place) read(key string, brought map[string]string) (*resource.Object, error) {
-	object, err := p.do(agent.Request{Operation: agent.Read, Key: key, Brought: slices.Sorted(maps.Keys(brought)), Erased: p.matches.OfContent()})
+	object, err := p.do(agent.Request{Operation: agent.Read, Key: key, Brought: slices.Sorted(maps.Keys(brought)), Erased: p.matches.OfContent(), Object: p.wanted, Known: p.known})
 	if object != nil {
 		object.Content = p.own(object.Content)
 	}
@@ -196,11 +200,15 @@ func (p place) own(content []byte) []byte {
 	return resource.WithoutFiles(content, p.files)
 }
 
-// write creates or changes an object, and returns what came with it.
-func (p place) write(object *resource.Object) (brought map[string]string, err error) {
+// write creates or changes an object, and returns what came with it. What recognises
+// the object is kept for the next reading.
+func (p *place) write(object *resource.Object) (brought map[string]string, err error) {
 	result, err := p.do(agent.Request{Operation: agent.Write, Object: object})
 	if result == nil {
 		return nil, err
+	}
+	if result.Attributes != nil {
+		p.known = result.Attributes
 	}
 	return result.Brought, err
 }
@@ -292,6 +300,7 @@ func (p *Plan) lastPlace(configuration *config.Config, recorded *state.Resource)
 	last, err := p.place(lastHost(configuration, recorded), recorded.Type, recorded.Privileged)
 	if kind, ok := resource.Lookup(recorded.Type); ok && err == nil {
 		last.matches, err = resource.Match(kind, recorded.Matches)
+		last.recognise(kind, nil, recorded)
 	}
 	return last, err
 }

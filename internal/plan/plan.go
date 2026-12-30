@@ -390,6 +390,8 @@ func (p *Plan) compare(configuration *config.Config, t target, claimed map[strin
 			change.Former, change.Recorded = former, owner
 		}
 	}
+	at.recognise(t.kind, t.object, change.Recorded)
+	change.at = at
 	if r := change.Recorded; r != nil && r.Attributes[t.kind.Key()] == key && lastHost(configuration, r).Endpoint() == t.host.Endpoint() {
 		change.brought, change.keptFrom = r.Brought, r
 	}

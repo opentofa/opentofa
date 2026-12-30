@@ -45,8 +45,12 @@ type Request struct {
 	Type      string    `json:"type"`
 	// Key identifies the object to read or to delete, or the guard.
 	Key string `json:"key,omitempty"`
-	// Object is the object to write.
+	// Object is the object to write, or the declared one for a type that reads its object
+	// as it is declared.
 	Object *resource.Object `json:"object,omitempty"`
+	// Known holds what the state has of the object to read, for a type that recognises
+	// it by that.
+	Known map[string]string `json:"known,omitempty"`
 	// Options are those of the object to delete, or of the one that brought what to
 	// prune.
 	Options map[string]string `json:"options,omitempty"`
@@ -67,7 +71,7 @@ type Request struct {
 // Response is the result of a request.
 type Response struct {
 	// Object is the object that was read, nil when it is absent. After a write
-	// or a prune, it only tells what came with the object or what is left. The
+	// or a prune, it only tells what came with the object, what recognises it, or what is left. The
 	// content of the one of a survey is read by ReadSurvey.
 	Object *resource.Object `json:"object,omitempty"`
 	Error  string           `json:"error,omitempty"`
@@ -99,10 +103,14 @@ func Execute(root string, request Request) (*resource.Object, error) {
 		return nil, fmt.Errorf("unknown resource type %q", request.Type)
 	}
 	bringer, brings := kind.(resource.Bringer)
+	recogniser, recognises := kind.(resource.Recogniser)
 	switch request.Operation {
 	case Read:
 		if brings {
 			return bringer.ReadWith(root, request.Key, request.Brought)
+		}
+		if recognises {
+			return recogniser.ReadKnown(root, request.Key, request.Object, request.Known)
 		}
 		if comparer, compares := kind.(resource.Comparer); compares {
 			eraser, err := resource.NewEraser(request.Erased)
@@ -118,6 +126,13 @@ func Execute(root string, request Request) (*resource.Object, error) {
 		}
 		if brings {
 			return writeAndCompare(root, bringer, request.Object)
+		}
+		if recognises {
+			known, err := recogniser.WriteKnown(root, request.Object)
+			if err != nil {
+				return nil, err
+			}
+			return &resource.Object{Attributes: known}, nil
 		}
 		return nil, kind.Write(root, request.Object)
 	case Delete:
