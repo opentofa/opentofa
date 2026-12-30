@@ -1281,8 +1281,13 @@ resource "file" "license" {
   does not keep it. When it depends on what a provider makes, it is read during
   the apply, as soon as that is made: its value is `(known after apply)` until
   then.
-- With `depends_on`, it is read after the changes of these resources. They must be
-  those of a provider: a data source cannot wait for a change on a machine.
+- It is also read after the changes of the resources of a machine, and of the actions,
+  that `depends_on` or its arguments name, such as the file that it reads or the service
+  that answers it. When none of them changes, the plan reads it. Only those that are named
+  count, not what they depend on in their turn; a module counts as all that it has.
+- When such a data source configures a provider that already has objects, a change of
+  what it comes after stops the plan: the provider is needed to read them. Put these
+  objects in another unit of a [stack](#stacks).
 - `validate` and `test` do not read it: its value is not known there.
 - `destroy` and `run` go on, with a warning, when it can no longer be read.
 
