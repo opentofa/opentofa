@@ -55,6 +55,8 @@ type Saved struct {
 	Sealed bool `json:"-"`
 	// State is the sum of the state.
 	State string `json:"state"`
+	// Options tell which plan was made.
+	Options Options `json:"options,omitzero"`
 	// Locks are the versions of the providers.
 	Locks registry.Locks `json:"locks,omitempty"`
 	// Remote holds the outputs of the other configurations, by place.
@@ -80,7 +82,7 @@ func (p *Plan) Save(home, sum string, locks registry.Locks) (*Saved, error) {
 		return nil, err
 	}
 	saved := &Saved{Kind: savedKind, Format: savedFormat, MadeAt: p.date(),
-		Configuration: configuration, Home: home, Bucket: p.store.Bucket(), Clear: p.store.IsInClear(), State: sum, Locks: locks}
+		Configuration: configuration, Home: home, Bucket: p.store.Bucket(), Clear: p.store.IsInClear(), State: sum, Options: p.options, Locks: locks}
 	if p.engine != nil {
 		saved.Remote = p.engine.remote.saved
 	}

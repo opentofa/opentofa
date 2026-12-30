@@ -156,6 +156,9 @@ func (p *Plan) apply(change *Change, expected bool, done func(*Change)) error {
 			return err
 		}
 	}
+	if change.onlyRecords {
+		return p.recordFound(change, done)
+	}
 	if change.Action == Run {
 		return p.operate(change, done)
 	}

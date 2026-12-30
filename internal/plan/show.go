@@ -40,6 +40,9 @@ func (p *Plan) Show(w io.Writer) error {
 }
 
 func (p *Plan) summary() string {
+	if p.Empty() && p.options.RefreshOnly {
+		return "No changes: the state has what is there.\n"
+	}
 	if p.Empty() {
 		return "No changes: the machines match the configuration.\n"
 	}
@@ -69,7 +72,9 @@ func (c *Change) show(text *strings.Builder) {
 		action = "to check"
 	}
 	fmt.Fprintf(text, "%s on %s: %s\n", c.Address, c.Host, action)
-	if c.unanswered != nil {
+	if c.unanswered != nil && c.onlyRecords {
+		fmt.Fprintf(text, "  %s\n  the state stays as it is\n", printable(c.unanswered.Error()))
+	} else if c.unanswered != nil {
 		fmt.Fprintf(text, "  %s\n  the apply looks again, and only does it if it is not done\n", printable(c.unanswered.Error()))
 	}
 	if c.Former != "" {
@@ -145,6 +150,8 @@ func (c *Change) show(text *strings.Builder) {
 		text.WriteString("  only the state changes\n")
 	case Refresh:
 		switch {
+		case c.onlyRecords:
+			text.WriteString("  only the state changes\n")
 		case c.operation != nil && c.onDelete:
 			c.showDifference(text, nil, c.Desired)
 			fmt.Fprintf(text, "  for the removal of %s: only the state changes now\n", strings.Join(c.operation.Triggers, ", "))

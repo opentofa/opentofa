@@ -147,6 +147,8 @@ type Change struct {
 	object *object
 	// deferred is set when some values are only known during the apply.
 	deferred *deferred
+	// onlyRecords tells that the state gets what was found, and nothing else changes.
+	onlyRecords bool
 }
 
 // Plan is a list of changes, in the order they are applied.
@@ -180,6 +182,8 @@ type Plan struct {
 	evaluating sync.Mutex
 	current    *config.Config
 	generation int
+	// options are those that the plan was made with.
+	options Options
 	// madeAt is when the plan was first described or saved.
 	madeAt time.Time
 }
