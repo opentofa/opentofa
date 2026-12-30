@@ -228,6 +228,24 @@ func commands() []*command {
 			related: []string{"state rm", "discover"},
 			run:     withoutInput(importObject),
 		},
+		{
+			name:    "metadata",
+			summary: "show what tofa knows, for other programs",
+			description: []string{
+				"Each subcommand writes JSON.",
+			},
+			subcommands: []*command{
+				{
+					name: "metadata functions", arguments: "[options]",
+					summary: "show the functions that the expressions can call, as JSON",
+					description: []string{
+						"Each function has the types of its parameters and of its result. dynamic is any type.",
+					},
+					options: []option{{"json", "", "write JSON, as without it"}},
+					run:     withoutInput(showFunctions),
+				},
+			},
+		},
 
 		{
 			name: "output", arguments: "[options] [NAME]",
