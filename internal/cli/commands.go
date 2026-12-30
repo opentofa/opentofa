@@ -14,6 +14,7 @@ var (
 	platformsOption   = option{"platform", "OS_ARCH", "get the providers for this platform, such as linux_arm64, instead of this one; can be repeated"}
 	unsignedOption    = option{"allow-unsigned", "NAME", "accept this provider without a signature; can be repeated"}
 	approveOption     = option{"auto-approve", "", "make the changes without asking"}
+	detailedOption    = option{"detailed-exitcode", "", "exit with 2 when there are changes to make, 0 when there are none and 1 for any error, even one in the command line"}
 )
 
 // aboutStack tells what the commands do on a stack.
@@ -82,16 +83,19 @@ func commands() []*command {
 				{"destroy", "", "show what destroy removes, instead of the changes to make"},
 				{"out", "FILE", "save the plan in a file, encrypted as the state is, to apply it later"},
 				{"json", "", "write the plan as JSON, without the sensitive values"},
+				detailedOption,
 			},
 			details: []string{
 				"A resource that changed outside of tofa is shown with its drift: what was last applied and what was found. A sensitive value is never shown.",
 				"A saved plan holds the configuration and the values of the variables. It is refused by apply once the state or a machine has changed.",
 				"The saved plan of a stack holds the plan of each unit. A unit that reads what the plan of another one changes is left out, and needs another plan after the apply.",
+				"With -detailed-exitcode, an output that changes counts as a change, as does all that apply would only write in the state, and a unit of a stack that cannot be planned yet.",
 			},
 			examples: []example{
 				{"tofa plan -var domain=example.org", "Give a value to the variable domain."},
 				{"tofa plan -out=web.plan", "Save the plan, for tofa show and tofa apply."},
 				{"tofa plan -destroy -out=removal.plan", "Save the removal of all that is managed, to review it before tofa apply."},
+				{"tofa plan -detailed-exitcode", "Tell a CI by the exit code whether there is something to do."},
 			},
 			related: []string{"apply", "show"},
 			run:     withoutInput(showPlan),

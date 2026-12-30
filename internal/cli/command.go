@@ -46,6 +46,9 @@ const (
 	helpAsked = -1 - iota
 	// misused asks for its usage, after the error.
 	misused
+	// changesFound asks for ExitChanges, which only Run writes: nothing else can take it
+	// for ExitUsage.
+	changesFound
 )
 
 // option is an option of a command. Its value is empty when it takes none.

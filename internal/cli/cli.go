@@ -17,6 +17,9 @@ const (
 	ExitOK    = 0
 	ExitError = 1
 	ExitUsage = 2
+	// ExitChanges is only the one of plan -detailed-exitcode, with which a mistake in
+	// the command line gives ExitError instead of ExitUsage.
+	ExitChanges = 2
 )
 
 // global is what comes before the name of the command, then the command.

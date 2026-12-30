@@ -91,6 +91,9 @@ func (p *stackPlanner) plan(from source, stdout, stderr io.Writer) int {
 	without := func(reason string) int {
 		unit.Reason = reason
 		p.keep(unit, nil)
+		if reason != "" {
+			from.tellChanges()
+		}
 		return printTo(stdout, paintPlan(stdout, unit.Text()))
 	}
 	if from.options.Destroy && !applied(recorded) {

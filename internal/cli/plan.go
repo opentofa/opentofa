@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/hashicorp/hcl/v2"
 
@@ -28,6 +29,7 @@ func showPlan(args []string, stdout, stderr io.Writer) int {
 	asJSON := flags.Bool("json", false)
 	options := addOptions(flags)
 	flags.BoolVar(&options.Destroy, "destroy")
+	detailed := flags.Bool(detailedOption.name, false)
 	from, code, ok := parseSource(flags, args, stderr)
 	if !ok {
 		return code
@@ -35,8 +37,16 @@ func showPlan(args []string, stdout, stderr io.Writer) int {
 	if options.Destroy && options.RefreshOnly {
 		return usageError(stderr, "plan takes either -destroy or -refresh-only")
 	}
-	from.options = *options
+	from.options, from.changing = *options, &atomic.Bool{}
 	from.sshConfig, from.parallelism, from.out, from.asJSON = *sshConfig, *parallelism, *out, *asJSON
+	if code := showPlans(from, stdout, stderr); code != ExitOK || !*detailed || !from.changing.Load() {
+		return code
+	}
+	return changesFound
+}
+
+// showPlans shows the plan of a configuration, or those of the units of a stack.
+func showPlans(from source, stdout, stderr io.Writer) int {
 	if from.out != "" || from.asJSON {
 		list, stack, err := open(from)
 		if err != nil {
@@ -69,6 +79,7 @@ func planOne(from source, stdout, stderr io.Writer, changing *sync.Map) int {
 	var missing *errNotApplied
 	if err := from.fill(); errors.As(err, &missing) && from.out == "" && !from.asJSON {
 		changing.Store(from.unit.Name, true)
+		from.tellChanges()
 		return printTo(stdout, paint(stdout, yellow, "Not planned:")+" "+missing.Error()+".\n")
 	} else if err != nil {
 		return failure(stderr, err)
@@ -196,6 +207,10 @@ func makePlan(planned planner, recall bool, from source, store *state.Store, std
 	if err != nil {
 		_ = changes.Close()
 		return nil, failure(stderr, err)
+	}
+	// A state that only changes its form is written by the apply too.
+	if !changes.Empty() || store.Converts() {
+		from.tellChanges()
 	}
 	return changes, ExitOK
 }

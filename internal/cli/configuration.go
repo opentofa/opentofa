@@ -10,6 +10,7 @@ import (
 	"maps"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"unicode"
 
 	"github.com/hashicorp/hcl/v2"
@@ -60,6 +61,8 @@ type source struct {
 	trial *trial
 	// keep gets the plan as it is kept in a file, nil when nobody wants it.
 	keep func(saved *plan.Saved)
+	// changing is set to true when a plan has changes to make, unless it is nil.
+	changing *atomic.Bool
 	// asJSON tells to show the plan as JSON, and nothing else on the output.
 	asJSON bool
 }
@@ -130,6 +133,13 @@ func parseNamed(flags *flagSet, args []string, missing string, stderr io.Writer)
 	flags.StringVar(&from.unitName, "unit")
 	code, ok = parseArguments(flags, args, 1, 1, missing, stderr)
 	return flags.Arg(0), from, code, ok
+}
+
+// tellChanges keeps that there are changes to make, for the exit code.
+func (s source) tellChanges() {
+	if s.changing != nil {
+		s.changing.Store(true)
+	}
 }
 
 func newSource(dir string) source { return source{dir: dir} }
