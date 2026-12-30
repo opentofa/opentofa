@@ -3169,8 +3169,10 @@ asks nothing. It takes no `-var`.
 The file is encrypted with the key of the state, which is needed to show it and to
 apply it. When the configuration keeps its [state in clear](#state-in-clear), the
 file is in clear too, with the values of the sensitive variables, and `plan` tells it:
-delete it once it is applied. As anyone can write such a file, `apply` and `init`
-refuse it unless the configuration in its directory still has `encrypted = false`.
+delete it once it is applied. As anyone can write such a file, with the directory
+that it wants, `apply` and `init` refuse it unless they run in the directory of its
+configuration, or of its stack, which still has `encrypted = false`: `tofa
+-chdir=web apply web.plan`.
 
 Run `apply` in the directory where `plan` was run, or in the same
 one on another computer. A directory without any configuration is refused, and a state that is
