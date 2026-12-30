@@ -127,3 +127,28 @@ func TestStackMistakes(t *testing.T) {
 		t.Errorf("got %v", diags)
 	}
 }
+
+// TestReadsOfAUnit tells which outputs a unit takes from the others.
+func TestReadsOfAUnit(t *testing.T) {
+	for _, tt := range []struct {
+		name, arguments string
+		names           []string
+		all             bool
+	}{
+		{"named outputs", `inputs = { a = unit.a.x, b = "${unit.a.list[0]} ${unit.a.x}" }`, []string{"list", "x"}, false},
+		{"all the outputs", `inputs = { a = unit.a }`, []string{""}, true},
+		{"an index", `inputs = { a = unit.a["x"] }`, []string{""}, true},
+		{"only the order", `depends_on = [unit.a]`, nil, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			stack, diags := ReadStack(stackOf(t, "unit \"a\" { source = \"../unit\" }\nunit \"b\" {\n  source = \"../unit\"\n  "+tt.arguments+"\n}\n"))
+			if diags.HasErrors() {
+				t.Fatal(diags)
+			}
+			unit := stack.Units["b"]
+			if names, all := unit.Reads("a"); !slices.Equal(names, tt.names) || all != tt.all || !slices.Equal(unit.Dependencies, []string{"a"}) {
+				t.Errorf("got %q, all: %t, after %q", names, all, unit.Dependencies)
+			}
+		})
+	}
+}
