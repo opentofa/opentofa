@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -319,6 +320,84 @@ func onlyCommands(t *testing.T, names ...string) {
 		}
 	}
 	t.Setenv("PATH", dir)
+}
+
+func TestKeyOfAHomeInTheDirectoryOfAnotherAccount(t *testing.T) {
+	root, _ := home(t)
+	object := AuthorizedKey{}.Object(map[string]string{"user": "me", "key": "ssh-ed25519 AAAA"})
+	if err := os.Mkdir(filepath.Join(root, "secret"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(root, "home", "me")); err != nil {
+		t.Fatal(err)
+	}
+	link(t, "../secret", filepath.Join(root, "home", "me"))
+	// This link is the one of root.
+	if err := (AuthorizedKey{}).Write(root, object); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(filepath.Join(root, "secret", ".ssh")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(filepath.Join(root, "home"), 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if err := (AuthorizedKey{}).Write(root, object); err == nil {
+		t.Error("the link of another account was followed")
+	}
+	wantOnly(t, filepath.Join(root, "secret"))
+}
+
+// TestKeysOfAnotherAccount has the keys of a user lead to a file that the user cannot
+// read, which would become one of the user.
+func TestKeysOfAnotherAccount(t *testing.T) {
+	root, keys := home(t)
+	write(t, filepath.Join(root, "etc", "passwd"), "me:x:"+strconv.Itoa(os.Getuid()+1)+":"+strconv.Itoa(os.Getgid()+1)+"::/home/me:/bin/sh\n")
+	if err := os.Mkdir(filepath.Dir(keys), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	object := AuthorizedKey{}.Object(map[string]string{"user": "me", "key": "ssh-ed25519 AAAA"})
+	secret := filepath.Join(root, "home", "me", "secret")
+	write(t, secret, "secret\n")
+	for name, put := range map[string]func() error{
+		"link":        func() error { return os.Symlink("../secret", keys) },
+		"second name": func() error { return os.Link(secret, keys) },
+		"open link":   func() error { return errors.Join(os.Chmod(secret, 0o644), os.Symlink("../secret", keys)) },
+	} {
+		if err := errors.Join(os.Chmod(secret, 0o600), put()); err != nil {
+			t.Fatal(err)
+		}
+		if err := (AuthorizedKey{}).Write(root, object); err == nil || !strings.Contains(err.Error(), "of another account") {
+			t.Errorf("%s: got %v, want the file to be refused", name, err)
+		}
+		if err := os.Remove(keys); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Its directory can also be a link, to one where the user does not enter.
+	closed := filepath.Join(root, "home", "me", "closed")
+	if err := errors.Join(os.Mkdir(closed, 0o700), os.Remove(filepath.Dir(keys)), os.Symlink("closed", filepath.Dir(keys))); err != nil {
+		t.Fatal(err)
+	}
+	write(t, keys, "secret\n")
+	if err := os.Chmod(keys, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := (AuthorizedKey{}).Write(root, object); err == nil || !strings.Contains(err.Error(), "of another account") {
+		t.Errorf("got %v, want the file to be refused", err)
+	}
+	if err := errors.Join(os.Remove(filepath.Dir(keys)), os.Mkdir(filepath.Dir(keys), 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	// The user can read this one, that root wrote.
+	write(t, keys, "ssh-ed25519 BBBB\n")
+	if err := os.Chmod(keys, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := (AuthorizedKey{}).Write(root, object); err != nil {
+		t.Error(err)
+	}
+	wantContent(t, keys, "ssh-ed25519 BBBB\nssh-ed25519 AAAA\n")
 }
 
 func wantContent(t *testing.T, path, want string) {

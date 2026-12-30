@@ -10,10 +10,12 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
+	"syscall"
 )
 
 var validPublicKey = regexp.MustCompile(`^(ssh-[a-z0-9-]+|ecdsa-sha2-[a-z0-9-]+|sk-[a-z0-9-]+@openssh\.com) [A-Za-z0-9+/]+={0,3}( .*)?$`)
@@ -69,7 +71,7 @@ func cutKey(line, key string) (options, comment string, found bool) {
 // Read returns a key, nil when the user does not have it.
 func (AuthorizedKey) Read(root, id string) (*Object, error) {
 	user, key, _ := strings.Cut(id, " ")
-	home, _, err := openHome(root, user)
+	home, fields, err := openHome(root, user)
 	if errors.Is(err, errNoAccount) || errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -77,11 +79,11 @@ func (AuthorizedKey) Read(root, id string) (*Object, error) {
 		return nil, err
 	}
 	defer func() { _ = home.Close() }()
-	text, err := home.ReadFile(authorizedKeys)
+	text, err := readKeys(home, fields)
 	if err != nil {
 		return nil, ignoreMissing(err)
 	}
-	for line := range strings.Lines(string(text)) {
+	for line := range strings.Lines(text) {
 		if options, comment, found := cutKey(line, key); found {
 			return &Object{Attributes: map[string]string{"id": id, "options": options, "comment": comment}}, nil
 		}
@@ -101,8 +103,41 @@ func openHome(root, user string) (*os.Root, []string, error) {
 	if len(fields) < 6 {
 		return nil, nil, fmt.Errorf("%s: %w", user, errNoAccount)
 	}
-	home, err := os.OpenRoot(filepath.Join(root, fields[5]))
+	directory, name, err := placeOf(root, fields[5])
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { _ = directory.Close() }()
+	home, err := directory.OpenRoot(name)
 	return home, fields, err
+}
+
+// readKeys returns what the file of the keys of a user holds. The user can make it a
+// link, or a link of the kernel, to a file of someone else in the same home: its
+// content would then become the one of a file of the user.
+func readKeys(home *os.Root, fields []string) (string, error) {
+	file, err := stillRegular(home.OpenFile(authorizedKeys, os.O_RDONLY|syscall.O_NONBLOCK, 0))
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = file.Close() }()
+	info, err := file.Stat()
+	if err != nil {
+		return "", err
+	}
+	if stat, ok := info.Sys().(*syscall.Stat_t); ok && strconv.Itoa(int(stat.Uid)) != fields[2] {
+		readable := info.Mode()&0o004 != 0 || info.Mode()&0o040 != 0 && strconv.Itoa(int(stat.Gid)) == fields[3]
+		for name, kind := range map[string]fs.FileMode{path.Dir(authorizedKeys): fs.ModeDir, authorizedKeys: 0} {
+			if found, err := home.Lstat(name); err != nil || found.Mode().Type() != kind || kind == 0 && !os.SameFile(found, info) {
+				readable = false
+			}
+		}
+		if !readable {
+			return "", fmt.Errorf("%s, in the home of %s, leads to a file of another account: nothing was done", authorizedKeys, fields[0])
+		}
+	}
+	text, err := io.ReadAll(file)
+	return string(text), err
 }
 
 // Write adds the key, or changes its options and its comment.
@@ -134,22 +169,18 @@ func changeKeys(root, user, key, with string) (err error) {
 		return file.Chown(uid, gid)
 	}
 	if err := home.Mkdir(".ssh", 0o700); err == nil {
-		directory, err := home.Open(".ssh")
-		if err != nil {
-			return err
-		}
-		if err := errors.Join(own(directory), directory.Close()); err != nil {
+		if err := ownEmpty(home, ".ssh", own); err != nil {
 			return err
 		}
 	} else if !errors.Is(err, fs.ErrExist) {
 		return err
 	}
-	text, err := home.ReadFile(authorizedKeys)
+	text, err := readKeys(home, fields)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	var keys strings.Builder
-	for line := range strings.Lines(string(text)) {
+	for line := range strings.Lines(text) {
 		if _, _, found := cutKey(line, key); found {
 			keys.WriteString(with)
 			with = ""
@@ -179,6 +210,20 @@ func changeKeys(root, user, key, with string) (err error) {
 		return err
 	}
 	return nil
+}
+
+// ownEmpty gives its owner to a directory that was just made. The user can already
+// have put another one there, which stays as it is.
+func ownEmpty(home *os.Root, name string, own func(*os.File) error) (err error) {
+	directory, err := openDirectory(home, name)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, directory.Close()) }()
+	if _, err := directory.Readdirnames(1); !errors.Is(err, io.EOF) {
+		return errors.Join(err, errReplaced)
+	}
+	return own(directory)
 }
 
 // Removable is always true: a key that is no longer declared opens nothing.
