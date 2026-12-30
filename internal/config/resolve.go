@@ -254,6 +254,11 @@ func (r *resolver) addNodes() hcl.Diagnostics {
 					host := *block
 					host.Name += one.suffix
 					r.Hosts[host.Name] = &host
+					if r.machines != nil {
+						if diags := host.moveTo(r.machines); diags.HasErrors() {
+							return cty.DynamicVal, diags
+						}
+					}
 					r.inherited[block.Address()] = union(r.inherited[block.Address()], r.dependencies(known, used))
 					return host.evaluate(known)
 				})

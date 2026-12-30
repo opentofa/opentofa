@@ -65,6 +65,10 @@ type Config struct {
 	state *hcl.Range
 	// resolver is the one that evaluated the configuration.
 	resolver *resolver
+	// machines are those of the hosts of a test, by name, nil when it is not one that
+	// is applied. again then evaluates it again.
+	machines map[string]Machine
+	again    func() (*Config, hcl.Diagnostics)
 }
 
 // Load reads the configuration files of a directory, without its

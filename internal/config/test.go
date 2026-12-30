@@ -27,7 +27,7 @@ type Tests struct {
 }
 
 // Test gives values to a configuration and checks what comes out of it. No
-// machine is reached.
+// machine is reached, unless the test is loaded for some.
 type Test struct {
 	Name string
 	// File is the path of the file, from the directory of the tests.
@@ -44,6 +44,8 @@ type Test struct {
 	// expected is a part of the error that the configuration must have, empty
 	// when it must have none.
 	expected string
+	// applied tells that the test can be applied on machines.
+	applied bool
 }
 
 var testFileSchema = &hcl.BodySchema{
@@ -55,7 +57,7 @@ var testFileSchema = &hcl.BodySchema{
 }
 
 var runSchema = &hcl.BodySchema{
-	Attributes: []hcl.AttributeSchema{{Name: "expect_error"}},
+	Attributes: []hcl.AttributeSchema{{Name: "expect_error"}, {Name: "apply"}},
 	Blocks:     []hcl.BlockHeaderSchema{{Type: "variables"}, {Type: "assert"}},
 }
 
@@ -152,6 +154,22 @@ func decodeTest(block *hcl.Block, shared hcl.Attributes) (*Test, hcl.Diagnostics
 			test.expected = value.AsString()
 		}
 	}
+	if attribute, ok := content.Attributes["apply"]; ok {
+		value, valueDiags := attribute.Expr.Value(nil)
+		if !valueDiags.HasErrors() {
+			value, valueDiags = convertTo(value, cty.Bool, attribute.Expr)
+		}
+		switch {
+		case valueDiags.HasErrors():
+			diags = append(diags, valueDiags...)
+		case value.IsNull():
+			diags = append(diags, invalid(attribute.Expr, "This is true or false.")...)
+		case value.True() && content.Attributes["expect_error"] != nil:
+			diags = append(diags, invalid(attribute.Expr, "A configuration with an error is not applied: use expect_error or apply, not both.")...)
+		default:
+			test.applied = value.True()
+		}
+	}
 	return test, diags
 }
 
@@ -198,58 +216,101 @@ func (t *Test) Run(engine Engine, check func(*Config) hcl.Diagnostics) hcl.Diagn
 	return append(hcl.Diagnostics{missing}, diags...)
 }
 
-// run calls the configuration as a module, from one that only has the hosts of
-// the test.
+// run evaluates the configuration, then checks it.
 func (t *Test) run(engine Engine, check func(*Config) hcl.Diagnostics) hcl.Diagnostics {
+	tested, diags := t.evaluate(engine, nil)
+	if diags.HasErrors() {
+		return diags
+	}
+	if diags = append(diags, check(tested)...); diags.HasErrors() {
+		return diags
+	}
+	return append(diags, t.Judge(tested)...)
+}
+
+// evaluate calls the configuration as a module, from one that only has the hosts of
+// the test. The machines, by name of host, are nil when none is reached.
+func (t *Test) evaluate(engine Engine, machines map[string]Machine) (*Config, hcl.Diagnostics) {
 	from := &Config{dir: t.dir, parser: t.parser, Files: t.parser.Files(), Hosts: map[string]*Host{}}
 	var diags hcl.Diagnostics
 	for _, block := range t.hosts {
 		diags = append(diags, from.decodeHost(block)...)
 	}
 	if diags.HasErrors() {
-		return diags
+		return from, diags
 	}
+	if machines != nil {
+		// The other hosts of the file need no machine.
+		used := hostsIn(from.Hosts, expressions(t.variables))
+		maps.DeleteFunc(from.Hosts, func(name string, _ *Host) bool { return !used[name] })
+		from.machines = machines
+	}
+	tested := from
 	r := newResolver(from, caller{engine: engine, sources: map[string]*Source{}, external: map[string]bool{}})
 	r.nodes["run "+t.Name] = node{
 		declared:    t.Range,
 		expressions: expressions(t.variables),
 		evaluate: func(known scope) (cty.Value, hcl.Diagnostics) {
-			return cty.DynamicVal, t.call(r, known, check)
+			for _, host := range r.Hosts {
+				if machines != nil && host.Value == cty.NilVal {
+					// Its error is already there.
+					return cty.DynamicVal, nil
+				}
+			}
+			var diags hcl.Diagnostics
+			tested, diags = t.call(r, known, machines)
+			return cty.DynamicVal, diags
 		},
 	}
-	return r.run()
+	diags = r.run()
+	return tested, diags
 }
 
-func (t *Test) call(r *resolver, known scope, check func(*Config) hcl.Diagnostics) hcl.Diagnostics {
+func (t *Test) call(r *resolver, known scope, machines map[string]Machine) (*Config, hcl.Diagnostics) {
 	tested, diags := read(t.parser, t.dir)
 	if diags.HasErrors() {
-		return diags
+		return tested, diags
 	}
 	t.parser.begin(t.dir, tested.trust)
 	given := caller{hosts: map[string]string{}, inherited: map[string][]string{}, behind: map[string][]string{}, engine: r.engine, sources: r.sources, external: r.external}
 	block := &Module{Name: t.Name, Attributes: t.variables, Range: t.Range}
 	if diags = append(diags, r.give(block, tested, given, known)...); diags.HasErrors() {
-		return diags
+		return tested, diags
+	}
+	if machines != nil {
+		tested.Engine, tested.machines = r.engine, machines
+		tested.again = func() (*Config, hcl.Diagnostics) { return t.Load(r.engine, machines) }
 	}
 	inner := newResolver(tested, given)
+	tested.resolver = inner
 	if diags = append(diags, inner.run()...); diags.HasErrors() {
-		return diags
+		return tested, diags
 	}
 	for _, name := range given.hosts {
 		if own, ok := tested.Hosts[name]; ok && own != r.Hosts[name] {
-			return append(diags, duplicate(own.Address(), r.Hosts[name].Range, own.Range))
+			return tested, append(diags, duplicate(own.Address(), r.Hosts[name].Range, own.Range))
 		}
 		tested.Hosts[name] = r.Hosts[name]
 	}
-	if diags = append(diags, check(tested)...); diags.HasErrors() {
-		return diags
-	}
+	return tested, diags
+}
+
+// Judge checks the assertions of the test on its configuration. When the test can be
+// applied, those whose value is only known then are left for that moment.
+func (t *Test) Judge(tested *Config) hcl.Diagnostics {
+	inner := tested.resolver
 	outputs := map[string]cty.Value{}
 	for name := range tested.Outputs {
 		outputs[name] = inner.known.values[outputNode(name)]
 	}
 	inside := inner.known.with(map[string]cty.Value{"output": cty.ObjectVal(outputs)})
+	var diags hcl.Diagnostics
 	for _, one := range t.asserts {
+		if t.applied && tested.machines == nil {
+			if value, valueDiags := inside.of(one.condition); !valueDiags.HasErrors() && !value.IsKnown() {
+				continue
+			}
+		}
 		diags = append(diags, inner.assert(one, inside)...)
 	}
 	return diags
