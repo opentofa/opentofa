@@ -4,9 +4,11 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 
@@ -181,4 +183,43 @@ func forgetIn(store *state.Store, name string, stderr io.Writer) (forgotten []st
 		return nil, err
 	}
 	return forgotten, store.Prune(recorded)
+}
+
+// pullState writes the whole state, as it is kept.
+func pullState(args []string, stdout, stderr io.Writer) int {
+	from, code, ok := parseSource(newFlags("state pull"), args, stderr)
+	if !ok {
+		return code
+	}
+	if len(from.inputs) > 0 {
+		return usageError(stderr, "state pull has no -var: it needs no value")
+	}
+	saved, err := storeOf(from)
+	if err != nil {
+		return failure(stderr, err)
+	}
+	recorded, err := saved.Read()
+	if err != nil {
+		return failure(stderr, err)
+	}
+	if recorded.Serial == 0 {
+		return failure(stderr, errors.New("there is no state yet"))
+	}
+	if !saved.IsInClear() && isTerminal(plain(stdout)) {
+		return failure(stderr, errors.New("the state is encrypted, and a terminal cannot show it: write it in a file, with tofa state pull >FILE. To see what is managed, run tofa show"))
+	}
+	text, err := saved.Export(recorded)
+	if err != nil {
+		return failure(stderr, err)
+	}
+	return printTo(stdout, string(text))
+}
+
+func isTerminal(w io.Writer) bool {
+	file, ok := w.(*os.File)
+	if !ok {
+		return false
+	}
+	info, err := file.Stat()
+	return err == nil && info.Mode()&os.ModeCharDevice != 0
 }

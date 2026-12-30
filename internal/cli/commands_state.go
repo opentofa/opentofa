@@ -21,6 +21,16 @@ func stateCommands() []*command {
 			run:     withoutInput(listState),
 		},
 		{
+			name: "state pull", arguments: "[options]",
+			summary: "write the whole state to the standard output, as it is kept",
+			description: []string{
+				"It is encrypted with the key of the states, unless the configuration keeps it in clear: it then has all the secrets. tofa show shows it without them.",
+			},
+			options: []option{unitOption},
+			refused: []string{"var"},
+			run:     withoutInput(pullState),
+		},
+		{
 			name: "state rm", arguments: "[options] ADDRESS",
 			summary: "stop managing a resource or a host, without reaching the machine",
 			description: []string{
