@@ -320,14 +320,18 @@ func (e *Engine) separateChosen(configuration *config.Config, recorded *state.St
 // keepNeeded leaves the former objects of a replacement as long as something that is left
 // out needs the one that they were replaced by.
 func (e *Engine) keepNeeded(configuration *config.Config, recorded *state.State, what scope, left map[string]string) {
-	for needer, dependsOn := range managed(recorded) {
-		if _, isLeft := left[needer]; !isLeft {
-			continue
-		}
-		for address := range managed(recorded) {
-			if base := formerOf(address); base != "" && what.declared && configuration.Resources[base] != nil && slices.Contains(dependsOn, base) {
-				left[address] = ""
+	existing := managed(recorded)
+	needed := map[string]bool{}
+	for needer, dependsOn := range existing {
+		if _, isLeft := left[needer]; isLeft {
+			for _, address := range dependsOn {
+				needed[address] = true
 			}
+		}
+	}
+	for address := range existing {
+		if base := formerOf(address); base != "" && what.declared && configuration.Resources[base] != nil && needed[base] {
+			left[address] = ""
 		}
 	}
 }
@@ -345,11 +349,12 @@ func (e *Engine) refuseLeft(configuration *config.Config, recorded *state.State,
 	var diags hcl.Diagnostics
 	claimed := claims(declared)
 	if what.removing {
-		for _, needer := range slices.Sorted(maps.Keys(managed(recorded))) {
+		existing := managed(recorded)
+		for _, needer := range slices.Sorted(maps.Keys(existing)) {
 			if !isLeft(needer) {
 				continue
 			}
-			for _, address := range managed(recorded)[needer] {
+			for _, address := range existing[needer] {
 				one := recorded.Resources[address]
 				if isLeft(address) || one == nil && recorded.Objects[address] == nil || what.declared && configuration.Resources[address] != nil {
 					continue
