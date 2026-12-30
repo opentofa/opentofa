@@ -133,8 +133,8 @@ func (s *SSH) WantNothingLeft(t *testing.T, opened int) {
 	}
 }
 
-// serve is ssh: a connection that listens on its control socket, or a request to
-// it.
+// serve is ssh: a connection that listens on its control socket, a request to it, or
+// the settings of a host.
 func serve(arguments []string) error {
 	option := func(name string) string {
 		if i := slices.Index(arguments, name); i >= 0 && i+1 < len(arguments) {
@@ -148,6 +148,10 @@ func serve(arguments []string) error {
 	}
 	if option("-O") == "forward" {
 		return request(option("-S"), option("-L"))
+	}
+	if slices.Contains(arguments, "-G") {
+		_, err := fmt.Println("hostkeyalgorithms ssh-ed25519-cert-v01@openssh.com,ssh-ed25519")
+		return err
 	}
 	if err := record(arguments); err != nil {
 		return err
