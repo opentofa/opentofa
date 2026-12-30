@@ -148,3 +148,34 @@ func TestWorkspaceNeedsAName(t *testing.T) {
 		run(t, ExitUsage, "", append([]string{"workspace"}, args...)...)
 	}
 }
+
+func TestSelectOrCreate(t *testing.T) {
+	server := statetest.New(t)
+	text := stateBlock(server) + inWorkspaces(t.TempDir())
+	first, second := configure(t, text), configure(t, text)
+	_, stderr := run(t, ExitError, "", "-chdir="+first, "workspace", "select", "eu")
+	wantContains(t, stderr, "there is no workspace eu")
+	stdout, stderr := run(t, ExitOK, "", "-chdir="+first, "workspace", "select", "-or-create", "eu")
+	wantContains(t, stdout, "The workspace eu is created and selected.")
+	wantContains(t, stderr, "two workspaces must not manage the same thing")
+	run(t, ExitOK, "", "-chdir="+first, "apply", "-auto-approve", "-var", "env=eu")
+	// The one that exists is taken with its state, here and on another computer.
+	for _, dir := range []string{first, second} {
+		stdout, _ = run(t, ExitOK, "", "-chdir="+dir, "workspace", "select", "-or-create", "eu")
+		if stdout != "The workspace eu is selected.\n" {
+			t.Errorf("got %q", stdout)
+		}
+		stdout, _ = run(t, ExitOK, "", "-chdir="+dir, "plan", "-var", "env=eu")
+		wantContains(t, stdout, "No changes")
+	}
+	stdout, _ = run(t, ExitOK, "", "-chdir="+second, "workspace", "select", "-or-create", "default")
+	wantContains(t, stdout, "The workspace default is selected.")
+	run(t, ExitUsage, "", "-chdir="+second, "workspace", "select", "-or-create", "../eu")
+
+	// Without an answer of the bucket, it may exist.
+	server.Always(statetest.Denied)
+	_, stderr = run(t, ExitError, "", "-chdir="+second, "workspace", "select", "-or-create", "us")
+	if stdout, _ = run(t, ExitOK, "", "-chdir="+second, "workspace", "show"); stdout != "default\n" {
+		t.Errorf("got the workspace %q after %q", stdout, stderr)
+	}
+}
