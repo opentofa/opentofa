@@ -2393,12 +2393,18 @@ output "database" {
 `tofa output` shows them again.
 
 An output that uses a sensitive value needs `sensitive = true`: `plan`,
-`apply`, `output` and `show` then hide its value. These two commands show it:
+`apply`, `output` and `show` then hide its value. These commands show it:
 
 ```bash
-tofa output -raw database    # only the value, without quotes
+tofa output database          # only the value, as in the configuration
+tofa output -raw database    # the same without quotes nor a line end
+tofa output -json database   # its value as JSON
 tofa output -json            # all the outputs, for another program
 ```
+
+- `-raw` writes a text, a number or a boolean, as it is: `tofa output -raw key >key.pem`. It refuses
+  a list, an object and `null`, as `tofu` does.
+- `tofa -chdir=live/web output url` shows the output of another configuration.
 
 ### Outputs of another configuration
 
