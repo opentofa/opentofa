@@ -31,7 +31,7 @@ func commands() []*command {
 			},
 			options: []option{
 				{"upgrade", "", "choose the newest versions that fit, instead of the locked ones"},
-				{"allow-unsigned", "NAME", "accept this provider, or the modules of this repository, without a signature; can be repeated"},
+				{"allow-unsigned", "NAME", "accept this provider, or the providers and the modules of this repository, without a signature; can be repeated"},
 				{"platform", "OS_ARCH", "install the providers that run on a machine for its platform too, such as linux_arm64; can be repeated"},
 				unitOption,
 				{"migrate-state", "", "move the state first to where the configuration keeps it, after a state block was added, changed or removed"},
@@ -39,7 +39,7 @@ func commands() []*command {
 			},
 			refused: []string{"var"},
 			details: []string{
-				"A provider is only installed when its publisher signed it, unless -allow-unsigned names it. The locked versions are kept until -upgrade is given. What is locked and in the cache needs no network.",
+				"A provider is only installed when its publisher signed it, unless -allow-unsigned names it. Those of the releases of a GitHub repository are checked with the keys of its trust block. The locked versions are kept until -upgrade is given. What is locked and in the cache needs no network.",
 				"With -migrate-state, the former state is only deleted once the new one has been read back, and no other state is ever replaced. The other commands refuse to run until the state is where the configuration keeps it. It also changes the form of the state, when encrypted = false is added or removed.",
 			},
 			examples: []example{

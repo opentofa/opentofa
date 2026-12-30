@@ -186,13 +186,18 @@ func (a *installation) install(from source, saved *plan.Saved, stdout, stderr io
 			installed = len(locked.Modules)
 			return nil
 		}
+		var publishers registry.Publishers
+		if saved == nil {
+			// A saved plan has the hashes of what was checked, not the keys.
+			publishers = module.Publishers(required.Trusted)
+		}
 		if a.cache != "" {
 			// The remote modules must be installed: they can need providers.
-			locked.Providers, err = a.installEach(ctx, required.List, locked.Providers, tokens, say)
+			locked.Providers, err = a.installEach(ctx, required.List, locked.Providers, tokens, publishers, say)
 			installed = len(required.List)
 			return err
 		}
-		installer := &registry.Installer{Cache: cache, Platform: registry.ThisPlatform, Machines: a.machines, Upgrade: a.upgrade, Transport: registryTransport, Tokens: tokens, Say: say}
+		installer := &registry.Installer{Cache: cache, Platform: registry.ThisPlatform, Machines: a.machines, Upgrade: a.upgrade, Transport: registryTransport, Tokens: tokens, Publishers: publishers, Say: say}
 		if installer.Unsigned, err = providers(a.unsigned, remote, required.List); err != nil {
 			return err
 		}
@@ -243,8 +248,13 @@ func providers(names []string, remote *module.Installer, required []registry.Req
 	var found []registry.Address
 	for _, text := range names {
 		address, err := registry.ParseAddress(text)
-		if err == nil && slices.ContainsFunc(required, func(one registry.Requirement) bool { return one.Address == address }) {
-			found = append(found, address)
+		before := len(found)
+		for _, one := range required {
+			if err == nil && address.Covers(one.Address) && !slices.Contains(found, one.Address) {
+				found = append(found, one.Address)
+			}
+		}
+		if len(found) > before {
 			continue
 		}
 		if name, err := module.ParseName(text); err != nil || !remote.Uses(name) {

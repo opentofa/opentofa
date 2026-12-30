@@ -36,7 +36,7 @@ func CacheDir(name string) (string, error) {
 // versionDir returns the directory of a version of a provider. It has one
 // directory by platform.
 func versionDir(cache string, address Address, version string) string {
-	return filepath.Join(cache, address.Host, address.Namespace, address.Type, version)
+	return filepath.Join(cache, address.Host, address.Namespace, address.Repository, address.Type, version)
 }
 
 // LockDir waits until no other command has locked a directory, then locks it.

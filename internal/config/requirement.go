@@ -9,6 +9,7 @@ import (
 
 	"github.com/hashicorp/hcl/v2"
 
+	modules "github.com/opentofa/opentofa/internal/module"
 	"github.com/opentofa/opentofa/internal/provider/registry"
 )
 
@@ -18,6 +19,8 @@ type Requirements struct {
 	// diagnostic.
 	Files map[string]*hcl.File
 	List  []registry.Requirement
+	// Trusted tells whose signature is accepted for the releases of GitHub.
+	Trusted []modules.Trust
 	// Root is the configuration itself, with the modules that it calls.
 	Root *Needs
 }
@@ -75,7 +78,7 @@ func readRequirements(parser *reader, dir string, remote Modules) (*Requirements
 	}
 	required := &Requirements{Files: parser.Files()}
 	root, diags := required.add(parser, dir, nil, map[string]*Needs{})
-	required.Root = root
+	required.Root, required.Trusted = root, parser.trusted
 	return required, diags
 }
 

@@ -190,14 +190,14 @@ func (a *installation) flags(name string) *flagSet {
 
 // installEach installs providers for each platform, this one by default, and returns the
 // locks with their hashes. Those of the other providers stay as they are.
-func (a *installation) installEach(ctx context.Context, required []registry.Requirement, before registry.Locks, tokens registry.Tokens, say func(string)) (registry.Locks, error) {
+func (a *installation) installEach(ctx context.Context, required []registry.Requirement, before registry.Locks, tokens registry.Tokens, publishers registry.Publishers, say func(string)) (registry.Locks, error) {
 	for _, address := range a.only {
-		if !slices.ContainsFunc(required, func(one registry.Requirement) bool { return one.Address == address }) {
+		if !slices.ContainsFunc(required, func(one registry.Requirement) bool { return address.Covers(one.Address) }) {
 			return nil, fmt.Errorf("the configuration does not use %s", address.Short())
 		}
 	}
 	needed := slices.DeleteFunc(slices.Clone(required), func(one registry.Requirement) bool {
-		return len(a.only) > 0 && !slices.Contains(a.only, one.Address)
+		return len(a.only) > 0 && !slices.ContainsFunc(a.only, func(asked registry.Address) bool { return asked.Covers(one.Address) })
 	})
 	platforms := a.platforms
 	if len(platforms) == 0 {
@@ -207,7 +207,7 @@ func (a *installation) installEach(ctx context.Context, required []registry.Requ
 	if after == nil {
 		after = registry.Locks{}
 	}
-	installer := &registry.Installer{Cache: a.cache, Transport: registryTransport, Tokens: tokens, Say: func(text string) {
+	installer := &registry.Installer{Cache: a.cache, Transport: registryTransport, Tokens: tokens, Publishers: publishers, Say: func(text string) {
 		say(strings.Replace(text, ": installed, ", ": "+a.done+", ", 1))
 	}}
 	for _, text := range a.unsigned {
@@ -215,7 +215,11 @@ func (a *installation) installEach(ctx context.Context, required []registry.Requ
 		if err != nil {
 			return nil, err
 		}
-		installer.Unsigned = append(installer.Unsigned, address)
+		for _, one := range needed {
+			if address.Covers(one.Address) {
+				installer.Unsigned = append(installer.Unsigned, one.Address)
+			}
+		}
 	}
 	for _, installer.Platform = range platforms {
 		locks, err := installer.Install(ctx, needed, after)

@@ -112,6 +112,9 @@ func ReadLocked(dir string) (Locked, error) {
 		if err == nil && address.String() != lock.Address {
 			err = fmt.Errorf("%q is not a whole address: it is %q", lock.Address, address)
 		}
+		if err == nil && address.Type == "" {
+			err = fmt.Errorf("%q does not tell the name of the provider", lock.Address)
+		}
 		if err == nil {
 			_, err = parseVersion(lock.Version)
 		}

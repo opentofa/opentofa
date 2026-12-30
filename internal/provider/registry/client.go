@@ -75,6 +75,8 @@ type Release struct {
 	base *url.URL
 	// host is the one of the registry that has it.
 	host string
+	// otherBase is where the files may be instead, nil when it is known.
+	otherBase *url.URL
 }
 
 // Keys returns the keys of the publisher, in their text form.
@@ -118,6 +120,9 @@ func (o onlyHTTPS) RoundTrip(request *http.Request) (*http.Response, error) {
 
 // Versions returns the versions of a provider.
 func (c *Client) Versions(ctx context.Context, address Address) ([]Version, error) {
+	if address.Repository != "" {
+		return c.releases(ctx, address)
+	}
 	ctx = onBehalfOf(ctx, address.Host)
 	service, err := c.service(ctx, address.Host)
 	if err != nil {
@@ -135,6 +140,9 @@ func (c *Client) Versions(ctx context.Context, address Address) ([]Version, erro
 
 // Release returns where the files of a version are.
 func (c *Client) Release(ctx context.Context, address Address, version string, platform Platform) (*Release, error) {
+	if address.Repository != "" {
+		return releaseOf(address, version, platform), nil
+	}
 	ctx = onBehalfOf(ctx, address.Host)
 	service, err := c.service(ctx, address.Host)
 	if err != nil {
@@ -194,6 +202,12 @@ func (c *Client) File(ctx context.Context, release *Release, reference string) (
 	}
 	var text bytes.Buffer
 	_, err = c.get(onBehalfOf(ctx, release.host), from, &text, maxDocument, documentTimeout)
+	other := release.otherBase
+	release.otherBase = nil
+	if errors.Is(err, errNotFound) && other != nil {
+		release.base = other
+		return c.File(ctx, release, reference)
+	}
 	return text.Bytes(), err
 }
 
@@ -246,6 +260,8 @@ func (c *Client) get(ctx context.Context, from *url.URL, to io.Writer, most int6
 		return nil, errNotFound
 	case response.StatusCode == http.StatusUnauthorized && response.Request.URL.Host == ctx.Value(registryKey{}):
 		return nil, fmt.Errorf("the registry wants a token, or another one than what it got: run tofa login %s", response.Request.URL.Host)
+	case (response.StatusCode == http.StatusForbidden || response.StatusCode == http.StatusTooManyRequests) && response.Header.Get("X-RateLimit-Remaining") == "0":
+		return nil, tooMany(response.Header.Get("X-RateLimit-Reset"))
 	case response.StatusCode != http.StatusOK:
 		return nil, fmt.Errorf("the server answered %d %s", response.StatusCode, http.StatusText(response.StatusCode))
 	}

@@ -45,6 +45,9 @@ type Installer struct {
 	Upgrade bool
 	// Unsigned holds the providers accepted without a signature.
 	Unsigned []Address
+	// Publishers tells whom to trust for the releases of GitHub. When it is nil, only
+	// the versions that are locked with their hashes are installed: they were checked.
+	Publishers Publishers
 	// Transport reaches the registries, the usual one when it is nil.
 	Transport http.RoundTripper
 	// Tokens are those of the registries that need one.
@@ -121,7 +124,10 @@ func (i *Installer) install(ctx context.Context, address Address, needed []Requi
 	defer unlock()
 	installed := filepath.Join(parent, i.Platform.String())
 	present, _ := HashPackage(installed)
-	if present != "" && lock.Has(present) {
+	if err := i.stillTrusted(address, lock); err != nil {
+		return nil, fmt.Errorf("version %s: %w", lock.Version, err)
+	}
+	if present != "" && lock.Has(present) && i.proven(address, lock) {
 		i.Say(name + ": already installed")
 		return lock, nil
 	}
@@ -255,10 +261,18 @@ func (i *Installer) download(ctx context.Context, address Address, lock *Lock, d
 		return "", "", fmt.Errorf("the registry gives the file %q instead of %s", release.Filename, filename)
 	}
 	text, err := i.client.File(ctx, release, release.SumsURL)
+	if err != nil && errors.Is(err, errNotFound) && address.Repository != "" {
+		return "", "", fmt.Errorf("%s has no release %s with %s", address.Origin(), lock.Version, release.SumsURL)
+	}
 	if err != nil {
 		return "", "", err
 	}
-	if trust, err = i.authenticate(ctx, address, release, lock, text); err != nil {
+	if address.Repository != "" {
+		trust, err = i.authenticateRelease(ctx, address, release, lock, text)
+	} else {
+		trust, err = i.authenticate(ctx, address, release, lock, text)
+	}
+	if err != nil {
 		return "", "", err
 	}
 	sums := readSums(text)

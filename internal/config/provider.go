@@ -96,6 +96,14 @@ func (c *Config) decodeProviders(block *hcl.Block) hcl.Diagnostics {
 		source, sourceDiags := readSource(attribute.Expr)
 		diags = append(diags, sourceDiags...)
 		source.Name, source.Range = name, attribute.NameRange
+		if source.Published != nil {
+			// A repository of GitHub may have another name than its provider.
+			address, err := source.Published.Named(name)
+			if err != nil {
+				diags = append(diags, invalid(attribute.Expr, ended(err))...)
+			}
+			source.Published = &address
+		}
 		if source.Published == nil {
 			if _, remote := c.parser.rootOf(c.dir); remote {
 				diags = append(diags, invalid(attribute.Expr, "A remote module only uses published providers: it does not choose a program of this computer.")...)
