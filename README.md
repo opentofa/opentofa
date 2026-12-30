@@ -58,6 +58,8 @@ tofa push                            # send a state that a former command could 
 tofa force-unlock ID                 # remove the lock of a command that was killed
 tofa plan -var NAME=VALUE            # give a value to a variable
 tofa plan -unit=NAME                 # of a stack, work on one unit only
+tofa apply -host=NAME                # work on some hosts only, by their name
+tofa apply -label NAME=VALUE         # or by their labels
 tofa plan -ssh-config=FILE           # give a configuration file to ssh
 tofa plan -no-color                  # show no color, with any command
 tofa -chdir=DIR plan                 # go to a directory first, with any command
@@ -98,7 +100,7 @@ resource "file" "motd" {
 | --- | --- | --- |
 | `variable "NAME"` | `type`, `default`, `description`, `sensitive` and `validation` blocks, all optional | `var.NAME` |
 | `locals` | any named values | `local.NAME` |
-| `host "NAME"` | `connection` (`"ssh"`, the default, or `"local"`), `address` (required unless local), `user`, `port`, [`host_key`](#key-of-a-host) | `host.NAME` |
+| `host "NAME"` | `connection` (`"ssh"`, the default, or `"local"`), `address` (required unless local), `user`, `port`, [`host_key`](#key-of-a-host), [`labels`](#some-of-the-hosts) | `host.NAME` |
 | `removed` | [what to do with a resource that is no longer declared](#objects-that-stay): `from` and `lifecycle` | |
 | `resource "TYPE" "NAME"` | `host`, optionally `depends_on`, `privileged`, `rollback`, `create_only` and a [`lifecycle`](#arguments-that-change-by-themselves) block, and the arguments of the type | `TYPE.NAME` |
 | `action "TYPE" "NAME"` | `host`, optionally `triggered_by`, `privileged` and `rollback`, and the arguments of the type | |
@@ -1845,6 +1847,8 @@ tofa show -json web.plan | jq -r '.changes[]
 | `outputs` | the outputs that change, by name |
 | `unreachable` | the machines that cannot be reached, if any: `hosts`, their names, `address` and `reason`, what `ssh` told |
 | `set_aside` | what stays as it is because of them, if any: `address`, `host` if any, `reason`, and `unreachable`, the address of the machine |
+| `choice` | [the hosts that are chosen](#some-of-the-hosts), if not all: `hosts`, their names, and `labels`, the values by name |
+| `left_out` | the addresses of what the choice leaves out, if any |
 | `variables` | by name: `sensitive`; `value`, absent when it is sensitive or when the variable has none |
 | `state` | `encrypted` or `clear` when the apply changes [the form of the state](#state-in-clear), absent otherwise |
 | `configuration` | what the files declare, as in the [JSON of a configuration](#json-of-a-configuration) without its first two members, and with the modules that it calls: each one of `modules` has the same members in `module` |
@@ -2374,6 +2378,50 @@ It only answers the question: all that is refused otherwise still is.
   option, are handled at the same time.
 - `apply` refuses to touch a resource that changed since the plan was shown,
   and checks each one after its change.
+
+### Some of the hosts
+
+`labels` tells what a host is for, with the names and the texts that you want:
+
+```hcl
+host "web" {
+  for_each = { web1 = "paris", web2 = "rome" }
+  address  = "${each.key}.example.org"
+  labels   = { role = "web", site = each.value }
+}
+```
+
+`plan`, `apply`, `destroy` and `refresh` can then work on a part of them:
+
+```bash
+tofa apply -label role=web -label site=paris
+tofa apply -host=web                  # all those of the block
+tofa plan -host='web["web1"]' -host=db
+```
+
+- A host is chosen when it has one of the names of `-host`, and one of the values given for
+  each label: `-label site=paris -label site=rome` takes both sites, and
+  `-label role=web -label site=paris` the web servers of Paris only. A choice that fits no
+  host is an error.
+- The other hosts are not contacted, and nothing of them changes, in the state either. The plan
+  tells in one line how much it leaves out, which is not an error. The host that runs tofa,
+  with `connection = "local"`, is chosen as any other one.
+- What the [providers](#providers) manage is left out too, except for a provider that
+  [runs on](#providers-on-a-machine) a chosen host. The data sources of the others are read,
+  unless they go through a host that is left out.
+- What is chosen may need something that is left out. If the state has it as it is declared, its
+  value is used. Otherwise the plan is refused, and names both: choose the other host too. It
+  is the same for a removal that something left out still needs, and for a resource that
+  comes from a host that is left out. For an object of a provider, a value that the provider
+  writes in another way than the configuration counts as a change.
+- An output that comes from something left out keeps its value until this is as declared.
+- An action that is left out, and that a change triggers, is done by the next `apply` that
+  includes its host.
+- A [saved plan](#saved-plan) keeps its choice.
+- In a [stack](#stacks), the choice is for the hosts of all the units, and a unit may have none.
+- The configuration can read them, such as `host.db.labels.role`. To change them changes
+  nothing on the machine. They cannot be sensitive.
+- A host that is no longer declared has no label: `-host` still finds what it had.
 
 ### Machines that cannot be reached
 
