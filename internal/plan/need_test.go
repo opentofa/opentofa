@@ -4,60 +4,14 @@
 package plan
 
 import (
-	"errors"
-	"maps"
 	"strings"
 	"testing"
 
-	"github.com/opentofa/opentofa/internal/agent"
 	"github.com/opentofa/opentofa/internal/config"
 	"github.com/opentofa/opentofa/internal/resource"
 	"github.com/opentofa/opentofa/internal/state"
 	"github.com/opentofa/opentofa/internal/transport"
 )
-
-// systemMachine has one disk, and a system that is installed on it once.
-type systemMachine struct {
-	transport.Machine
-	system *fakeSystem
-}
-
-type fakeSystem struct {
-	key string
-	// known holds what the last request was given.
-	known  map[string]string
-	writes int
-}
-
-func (m systemMachine) Do(request agent.Request) (*resource.Object, error) {
-	if request.Type != "system" {
-		return m.Machine.Do(request)
-	}
-	s := m.system
-	s.known = maps.Clone(request.Known)
-	made := map[string]string{"system_id": "one", "host_key": s.key}
-	switch {
-	case request.Operation == agent.Write && request.Known["disk.table_uuid"] == "":
-		return nil, errors.New("nothing prepared this disk")
-	case request.Operation == agent.Write:
-		s.writes++
-		s.key = "SHA256:first"
-		made["host_key"] = s.key
-		return &resource.Object{Attributes: made}, nil
-	case s.key == "":
-		return nil, nil
-	}
-	maps.Copy(made, map[string]string{"distribution": "debian", "disk": diskName})
-	return &resource.Object{Attributes: made}, nil
-}
-
-func newSystemLab(t *testing.T) (*lab, *fakeSystem) {
-	t.Helper()
-	l, _ := newDiskLab(t, "")
-	s, before := &fakeSystem{}, l.wrap
-	l.wrap = func(machine transport.Machine) transport.Machine { return systemMachine{before(machine), s} }
-	return l, s
-}
 
 func system(disk string) string {
 	return "resource \"system\" \"debian\" {\n  host = host.vm\n  disk = " + disk + "\n  hostname = \"web\"\n  authorized_keys = [\"ssh-ed25519 AAAA\"]\n}\n"
@@ -78,16 +32,20 @@ func TestSystemIsInstalledOnTheDiskOfTheState(t *testing.T) {
 	l.want(nil, both)
 	recorded, err := l.store.Read()
 	l.check(err)
-	if got := recorded.Resources["system.debian"].Attributes; got["host_key"] != "SHA256:first" || got["disk.table_uuid"] != "" {
+	if got := recorded.Resources["system.debian"].Attributes; got["host_key"] != secondKey || got["disk.table_uuid"] != "" {
 		t.Errorf("got %v, want the key of the system in the state, and nothing of the disk", got)
 	}
-	s.key = "SHA256:other"
+	s.key, s.shown = thirdKey, thirdKey
+	both = strings.Replace(both, `host "vm" { address = "vm" }`, `host "vm" {
+  address = "vm"
+  host_key = "`+thirdKey+`"
+}`, 1)
 	plan = l.want([]string{"system.debian: refresh"}, both)
-	l.wantShown(plan, "host_key: SHA256:first -> SHA256:other", "only the state changes")
+	l.wantShown(plan, "host_key: "+secondKey+" -> "+thirdKey, "only the state changes")
 	l.apply(plan)
 	l.apply(l.want([]string{"system.debian: refresh"}, strings.Replace(both, `"web"`, `"db"`, 1)))
-	l.apply(l.want([]string{"system.debian: forget"}, disk("", "")))
-	if s.writes != 1 || s.key != "SHA256:other" {
+	l.apply(l.want([]string{"system.debian: forget"}, strings.Replace(both, system("disk.system.device"), "", 1)))
+	if s.writes != 1 || s.key != thirdKey {
 		t.Errorf("got %d writes and the key %q, want the system as it was", s.writes, s.key)
 	}
 }

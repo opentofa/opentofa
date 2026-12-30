@@ -30,6 +30,8 @@ type lab struct {
 	remotes map[string]string
 	// wrap changes how the remote machines behave.
 	wrap func(transport.Machine) transport.Machine
+	// dial replaces what connects to the remote machines, nil for nothing.
+	dial func(transport.Host) (transport.Machine, error)
 }
 
 // connect returns a machine whose files are in the root directory of its
@@ -37,6 +39,9 @@ type lab struct {
 func (l *lab) connect(host transport.Host) (transport.Machine, error) {
 	if host.Local {
 		return transport.Connector{}.Connect(host)
+	}
+	if l.dial != nil {
+		return l.dial(host)
 	}
 	root, ok := l.remotes[host.Address]
 	if !ok {
