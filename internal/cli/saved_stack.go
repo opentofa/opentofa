@@ -36,8 +36,9 @@ func planStack(from source, stack *config.Stack, stdout, stderr io.Writer) int {
 	}
 	each := from
 	each.out, each.asJSON = "", false
-	if code := together(each, from.options.Destroy, true, shown, stderr, p.plan); code != ExitOK {
-		return code
+	planned := together(each, from.options.Destroy, true, shown, stderr, p.plan)
+	if planned != ExitOK && planned != incomplete {
+		return planned
 	}
 	names := slices.Clone(stack.Order)
 	if from.options.Destroy {
@@ -59,10 +60,12 @@ func planStack(from source, stack *config.Stack, stdout, stderr io.Writer) int {
 			return failure(stderr, err)
 		}
 	}
-	if !from.asJSON {
-		return ExitOK
+	if from.asJSON {
+		if code := describeStack(saved, stdout, stderr); code != ExitOK {
+			return code
+		}
 	}
-	return describeStack(saved, stdout, stderr)
+	return planned
 }
 
 func describeStack(saved *plan.SavedStack, stdout, stderr io.Writer) int {
@@ -99,6 +102,12 @@ func (p *stackPlanner) plan(from source, stdout, stderr io.Writer) int {
 	if from.options.Destroy && !applied(recorded) {
 		return without("")
 	}
+	if from.aside != "" {
+		if code := without(from.aside); code != ExitOK {
+			return code
+		}
+		return from.leaveUnit()
+	}
 	var missing *errNotApplied
 	err = from.fill()
 	if errors.As(err, &missing) {
@@ -128,7 +137,7 @@ func (p *stackPlanner) plan(from source, stdout, stderr io.Writer) int {
 	if err := changes.Close(); err != nil {
 		return failure(stderr, err)
 	}
-	return ExitOK
+	return from.complete(changes, stderr)
 }
 
 func (p *stackPlanner) keep(unit *plan.SavedUnit, changed []string) {

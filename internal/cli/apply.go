@@ -39,6 +39,7 @@ func refresh(args []string, stdout, stderr io.Writer) int {
 		return code
 	}
 	from.sshConfig, from.parallelism, from.options = *sshConfig, *parallelism, plan.Options{RefreshOnly: true}
+	from.tolerant = true
 	return together(from, false, false, stdout, stderr, func(from source, stdout, stderr io.Writer) int {
 		return changeOne("refresh", from.options.Plan, from, true, nil, stdout, stderr)
 	})
@@ -75,7 +76,7 @@ func change(command string, planned planner, args []string, stdin io.Reader, std
 		return usageError(stderr, "a wave has at least one machine")
 	}
 	from.sshConfig, from.parallelism, from.wave, from.options = *sshConfig, *parallelism, *wave, *options
-	from.asks = !*confirmed
+	from.asks, from.tolerant = !*confirmed, command != "run"
 	if planned == nil {
 		planned = from.options.Plan
 	}
@@ -89,6 +90,7 @@ func change(command string, planned planner, args []string, stdin io.Reader, std
 		if from.options.RefreshOnly {
 			return usageError(stderr, "a saved plan already tells what is done: apply takes no -refresh-only with it")
 		}
+		from.tolerant = false
 		return applySaved(from, flags.Arg(0), stdout, stderr)
 	}
 
@@ -125,6 +127,9 @@ func nothingToRemove(from source) (bool, error) {
 
 // changeOne makes the changes of a configuration, or of a unit.
 func changeOne(command string, planned planner, from source, confirmed bool, stdin io.Reader, stdout, stderr io.Writer) int {
+	if from.aside != "" {
+		return from.leave(stdout)
+	}
 	if err := from.fill(); err != nil {
 		return failure(stderr, err)
 	}
@@ -196,7 +201,7 @@ func changeIn(saved *state.Store, command string, planned planner, from source, 
 		}
 	}
 	if command != "apply" || len(changes.Outputs()) == 0 {
-		return ExitOK
+		return from.complete(changes, stderr)
 	}
 	if code := printTo(stdout, paint(stdout, bold, "\nOutputs:\n")); code != ExitOK {
 		return code
@@ -204,7 +209,7 @@ func changeIn(saved *state.Store, command string, planned planner, from source, 
 	if err := plan.ShowOutputs(stdout, changes.Outputs()); err != nil {
 		return failure(stderr, err)
 	}
-	return ExitOK
+	return from.complete(changes, stderr)
 }
 
 // confirm asks whether to go on; only yes is a yes.

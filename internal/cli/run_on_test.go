@@ -118,8 +118,9 @@ func TestNoCommandReachesTheMachineToCheck(t *testing.T) {
 	stdout, _ := run(t, ExitOK, "", "-chdir="+p.dir, "test")
 	wantContains(t, stdout, "1 passed")
 	ssh.WantNothingLeft(t, 0)
-	_, stderr := run(t, ExitError, "", "-chdir="+p.dir, "plan")
-	wantContains(t, words(stderr), `the provider "test" does not run on host.server: cannot reach unreachable: ssh: connect to host`)
+	stdout, _ = run(t, ExitError, "", "-chdir="+p.dir, "plan")
+	wantContains(t, words(stdout), "host.server: unreachable ssh: connect to host")
+	wantContains(t, stdout, `test_thing.a is set aside: its provider "test" runs on host.server`)
 	ssh.WantNothingLeft(t, 1)
 }
 

@@ -63,6 +63,12 @@ type source struct {
 	keep func(saved *plan.Saved)
 	// changing is set to true when a plan has changes to make, unless it is nil.
 	changing *atomic.Bool
+	// tolerant sets aside the machines that cannot be reached, with what depends on them,
+	// instead of failing. gaps knows what the units of a stack left because of them, and
+	// aside tells why this unit is left as it is, empty when it is not.
+	tolerant bool
+	gaps     *gaps
+	aside    string
 	// asJSON tells to show the plan as JSON, and nothing else on the output.
 	asJSON bool
 }

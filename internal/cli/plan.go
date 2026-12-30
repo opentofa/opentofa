@@ -37,7 +37,7 @@ func showPlan(args []string, stdout, stderr io.Writer) int {
 	if options.Destroy && options.RefreshOnly {
 		return usageError(stderr, "plan takes either -destroy or -refresh-only")
 	}
-	from.options, from.changing = *options, &atomic.Bool{}
+	from.options, from.changing, from.tolerant = *options, &atomic.Bool{}, true
 	from.sshConfig, from.parallelism, from.out, from.asJSON = *sshConfig, *parallelism, *out, *asJSON
 	if code := showPlans(from, stdout, stderr); code != ExitOK || !*detailed || !from.changing.Load() {
 		return code
@@ -76,6 +76,9 @@ func planOne(from source, stdout, stderr io.Writer, changing *sync.Map) int {
 		// It is made before the removal of the units that this one depends on.
 		changing = &sync.Map{}
 	}
+	if from.aside != "" {
+		return from.leave(stdout)
+	}
 	var missing *errNotApplied
 	if err := from.fill(); errors.As(err, &missing) && from.out == "" && !from.asJSON {
 		changing.Store(from.unit.Name, true)
@@ -107,7 +110,7 @@ func planOne(from source, stdout, stderr io.Writer, changing *sync.Map) int {
 	if err := changes.Close(); err != nil {
 		return failure(stderr, err)
 	}
-	return ExitOK
+	return from.complete(changes, stderr)
 }
 
 // agents are those that are sent to the machines, the ones of this program when it
@@ -171,7 +174,13 @@ func makePlan(planned planner, recall bool, from source, store *state.Store, std
 	connector := from.connector()
 	engine.OpenTunnels(connector.Tunnel)
 	engine.SendProviders(connector.Send, stderr)
-	configuration, diags := from.load(engine)
+	if from.saved != nil {
+		// What the plan left stays as it is, even if the machine is back.
+		engine.SetAside(append([]plan.Away{}, from.saved.Away...))
+	} else if from.tolerant {
+		engine.SetAside(nil)
+	}
+	configuration, diags := engine.Load(func() (*config.Config, hcl.Diagnostics) { return from.load(engine) })
 	if diags.HasErrors() {
 		return nil, report(stderr, configuration, diags)
 	}

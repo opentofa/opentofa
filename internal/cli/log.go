@@ -44,6 +44,8 @@ func exitCode(args []string, code int) int {
 	switch {
 	case code == changesFound:
 		return ExitChanges
+	case code == incomplete:
+		return ExitError
 	case code == ExitUsage && has(args, detailedOption.name):
 		return ExitError
 	}

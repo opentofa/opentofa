@@ -22,6 +22,8 @@ const (
 	failed
 	// skipped is a unit that comes after one that failed.
 	skipped
+	// partial is a unit with something set aside, or that is set aside itself.
+	partial
 )
 
 // together does a command on a configuration, or on the units of a stack: those that do
@@ -71,6 +73,7 @@ func inOrder(list []source, backwards, ordered bool, stdout, stderr io.Writer, d
 	type result struct{ unit, code int }
 	results, steps, codes := make(chan result), make([]step, len(list)), make([]int, len(list))
 	started := 0
+	left := &gaps{units: map[string]gap{}}
 	for {
 		for i, one := range list {
 			if steps[i] != waiting {
@@ -97,7 +100,10 @@ func inOrder(list []source, backwards, ordered bool, stdout, stderr io.Writer, d
 			} else if ready && started < limit && !group.IsInterrupted() {
 				steps[i] = running
 				started++
-				one.group, one.ask = group, shown.list[i].ask
+				one.group, one.ask, one.gaps = group, shown.list[i].ask, left
+				if one.tolerant && !one.options.RefreshOnly {
+					one.aside = left.reason(one, backwards)
+				}
 				go func() {
 					shown.list[i].begin()
 					code := do(one, shown.list[i].stdout(), shown.list[i].stderr())
@@ -112,7 +118,9 @@ func inOrder(list []source, backwards, ordered bool, stdout, stderr io.Writer, d
 		ended := <-results
 		started--
 		steps[ended.unit], codes[ended.unit] = succeeded, ended.code
-		if ended.code != ExitOK {
+		if ended.code == incomplete {
+			steps[ended.unit] = partial
+		} else if ended.code != ExitOK {
 			steps[ended.unit] = failed
 		}
 	}
@@ -123,7 +131,7 @@ func inOrder(list []source, backwards, ordered bool, stdout, stderr io.Writer, d
 // exit code of the command.
 func summarize(list []source, steps []step, codes []int, interrupted bool, stderr io.Writer) int {
 	code := ExitOK
-	var left []string
+	var left, partly []string
 	for i, one := range list {
 		switch steps[i] {
 		case failed:
@@ -135,6 +143,8 @@ func summarize(list []source, steps []step, codes []int, interrupted bool, stder
 				advice = " For a command on it only, add -unit=" + one.unit.Name + "."
 			}
 			_, _ = fmt.Fprintf(stderr, "%s stopped at %s.%s\n", paint(stderr, red, "tofa:"), one.unit.Address(), advice)
+		case partial:
+			partly = append(partly, one.unit.Address())
 		case waiting, skipped:
 			left = append(left, one.unit.Address())
 		}
@@ -145,6 +155,12 @@ func summarize(list []source, steps []step, codes []int, interrupted bool, stder
 			_, _ = fmt.Fprintf(stderr, "%s interrupted\n", paint(stderr, red, "tofa:"))
 		}
 		_, _ = fmt.Fprintf(stderr, "Not done: %s.\n", strings.Join(left, ", "))
+	}
+	if len(partly) > 0 {
+		_, _ = fmt.Fprintf(stderr, "Not complete: %s.\n", strings.Join(partly, ", "))
+		if code == ExitOK {
+			code = incomplete
+		}
 	}
 	return code
 }

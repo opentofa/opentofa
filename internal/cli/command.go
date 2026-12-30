@@ -49,6 +49,9 @@ const (
 	// changesFound asks for ExitChanges, which only Run writes: nothing else can take it
 	// for ExitUsage.
 	changesFound
+	// incomplete is an error that comes from the machines that cannot be reached: what
+	// does not depend on them was done.
+	incomplete
 )
 
 // option is an option of a command. Its value is empty when it takes none.
