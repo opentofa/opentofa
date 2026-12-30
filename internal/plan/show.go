@@ -59,7 +59,7 @@ func (p *Plan) summary() string {
 	if len(parts) == 0 {
 		return "Plan: only the outputs change.\n"
 	}
-	return "Plan: " + strings.Join(parts, ", ") + ".\n"
+	return "Plan: " + strings.Join(parts, ", ") + p.summaryOfErased() + ".\n"
 }
 
 func (c *Change) show(text *strings.Builder) {
@@ -76,6 +76,9 @@ func (c *Change) show(text *strings.Builder) {
 		fmt.Fprintf(text, "  %s\n  the state stays as it is\n", printable(c.unanswered.Error()))
 	} else if c.unanswered != nil {
 		fmt.Fprintf(text, "  %s\n  the apply looks again, and only does it if it is not done\n", printable(c.unanswered.Error()))
+	}
+	if c.Actual.Loses() != "" {
+		fmt.Fprintf(text, "  ERASES %s\n", c.erased())
 	}
 	if c.Former != "" {
 		fmt.Fprintf(text, "  was %s\n", c.Former)

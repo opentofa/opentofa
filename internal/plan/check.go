@@ -71,6 +71,7 @@ func targets(configuration *config.Config) ([]target, hcl.Diagnostics) {
 		t.known = hostKnown && t.object != nil && declared.Privileged.IsKnown() && declared.Rollback.IsKnown() && declared.CreateOnly.IsKnown() && !declared.Undetermined
 		t.sensitive = config.IsSensitive(declared.Value)
 		diags = append(diags, checkRollback(t)...)
+		diags = append(diags, checkCreateOnly(t)...)
 		diags = append(diags, checkTriggers(configuration, t)...)
 		diags = append(diags, checkCreateFirst(t)...)
 		list = append(list, t)

@@ -273,6 +273,10 @@ func (c *Change) run(machines *machines, expected bool) (*resource.Object, error
 	if !expected && !c.rest(current).Equal(c.rest(c.Actual)) {
 		return nil, changed(key)
 	}
+	// Whatever changed before, nothing is erased that the plan did not show.
+	if current.Loses() != c.Actual.Loses() {
+		return nil, changed(key)
+	}
 	// The machine could not tell when the plan was made.
 	c.keeps = c.keeps || c.unanswered != nil && current != nil && c.target.kept != nil
 	if err := c.rebase(current); err != nil {

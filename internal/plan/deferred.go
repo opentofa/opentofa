@@ -114,6 +114,9 @@ func (p *Plan) settle(change *Change, expected bool) error {
 	if now.unanswered != nil {
 		return now.unanswered
 	}
+	if loses := now.Actual.Loses(); loses != "" && loses != change.Actual.Loses() {
+		return fmt.Errorf("it would erase %s, which the plan did not show: plan again", now.erased())
+	}
 	now.replacedBy, now.asked = change.replacedBy, change.asked
 	if err := now.replaceInPlace(); err != nil {
 		return err

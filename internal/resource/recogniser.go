@@ -3,6 +3,18 @@
 
 package resource
 
+// Erases is the attribute of an object that was found and that a write would erase:
+// what it holds, in a few words. The plan always shows it.
+const Erases = "erases"
+
+// Loses tells what a write would erase, empty for nothing.
+func (o *Object) Loses() string {
+	if o == nil {
+		return ""
+	}
+	return o.Attributes[Erases]
+}
+
 // Recogniser is a type whose objects are told apart by what was recorded when they were
 // made, and that looks at a machine differently as its arguments tell.
 type Recogniser interface {

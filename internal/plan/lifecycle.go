@@ -46,6 +46,8 @@ func errProtected(loss string) error {
 // loss tells which object a change deletes, empty for none.
 func (c *Change) loss() string {
 	switch {
+	case c.Actual.Loses() != "":
+		return fmt.Sprintf("%s would erase %s", c.Address, c.erased())
 	case c.rules.Spared:
 	case c.object != nil && c.object.action == Replace && c.object.recorded.Unfinished:
 		return c.Address + " would be deleted and made again, as its creation failed"
