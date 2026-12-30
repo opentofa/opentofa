@@ -125,7 +125,7 @@ func commands() []*command {
 				aboutUnits + " Given a PLAN that tofa plan saved, make its changes without asking.",
 				"The changes of a machine are made one by one, and those of several machines at the same time. A failure stops the rest of its machine and what depends on it. What was done is kept in the state.",
 			},
-			options: []option{varOption, refreshOnlyOption, unitOption, hostOption, labelOption, replaceOption, sshOption, parallelismOption, waveOption, failuresOption, approveOption},
+			options: []option{varOption, refreshOnlyOption, {"destroy", "", "remove all that is managed, as tofa destroy"}, unitOption, hostOption, labelOption, replaceOption, sshOption, parallelismOption, waveOption, failuresOption, approveOption},
 			details: []string{
 				aboutChoice, aboutReplace, aboutUnreachable, aboutWaves,
 				"After waves that stopped, the next apply starts with the machines that were not finished, and changes nothing else before they are well, with or without -wave.",

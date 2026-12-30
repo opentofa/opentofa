@@ -58,6 +58,7 @@ func change(command string, planned planner, args []string, stdin io.Reader, std
 	case "apply":
 		options = addOptions(flags)
 		addReplace(flags, options)
+		flags.BoolVar(&options.Destroy, "destroy")
 		addWaves(flags, options)
 	case "destroy":
 		addChoice(flags, &options.Choice)
@@ -84,6 +85,9 @@ func change(command string, planned planner, args []string, stdin io.Reader, std
 	if problem := checkWaves(flags, *options); problem != "" {
 		return usageError(stderr, problem)
 	}
+	if options.Destroy && options.RefreshOnly {
+		return usageError(stderr, "apply takes either -destroy or -refresh-only")
+	}
 	if problem := checkReplace(*options); problem != "" {
 		return usageError(stderr, problem)
 	}
@@ -102,6 +106,9 @@ func change(command string, planned planner, args []string, stdin io.Reader, std
 		if from.options.RefreshOnly {
 			return usageError(stderr, "a saved plan already tells what is done: apply takes no -refresh-only with it")
 		}
+		if from.options.Destroy {
+			return usageError(stderr, "a saved plan already tells what is done: apply takes no -destroy with it")
+		}
 		if len(from.options.Replace) > 0 {
 			return usageError(stderr, "a saved plan already tells what it replaces: apply takes no -replace with it")
 		}
@@ -112,6 +119,10 @@ func change(command string, planned planner, args []string, stdin io.Reader, std
 		return applySaved(from, flags.Arg(0), stdout, stderr)
 	}
 
+	if from.options.Destroy {
+		// From here on, it is the command destroy.
+		command, planned, from.options.Destroy = "destroy", plan.Destroy, false
+	}
 	if command == "run" {
 		if from, err := one(from); err != nil {
 			return failure(stderr, err)
