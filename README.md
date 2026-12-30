@@ -303,6 +303,11 @@ The parent directory must exist. A directory that is no longer declared is
 removed when tofa made it and it is empty: with something in it, `apply`
 stops with an error and keeps it.
 
+A `file`, a `directory` or a `symlink` whose path goes through a directory that
+someone else than root can change, such as the home of an account, stays in that
+directory: a symbolic link that leads out of it is an error, so that its owner
+cannot have root write elsewhere. Above such a directory, the links are followed.
+
 ### Downloads and archives
 
 `download` manages a file that the machine gets from a server, and `archive` a
