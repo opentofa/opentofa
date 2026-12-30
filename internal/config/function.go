@@ -47,6 +47,7 @@ func functions(dir string, read readerOfText) map[string]function.Function {
 		"floor":        stdlib.FloorFunc,
 		"format":       stdlib.FormatFunc,
 		"join":         stdlib.JoinFunc,
+		"jsondecode":   stdlib.JSONDecodeFunc,
 		"jsonencode":   stdlib.JSONEncodeFunc,
 		"keys":         stdlib.KeysFunc,
 		"length":       length,
