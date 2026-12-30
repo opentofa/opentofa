@@ -302,7 +302,12 @@ func (p *Plan) operate(change *Change, done func(*Change)) error {
 			return err
 		}
 	}
-	err := p.machines.protect(change.at, change.rollback, p.undoOfAction(change), func() error {
+	release, err := p.hold(change)
+	if err != nil {
+		return err
+	}
+	defer release()
+	err = p.machines.protect(change.at, change.rollback, p.undoOfAction(change), func() error {
 		_, err := change.at.do(agent.Request{Operation: agent.Run, Object: change.Desired})
 		return err
 	})

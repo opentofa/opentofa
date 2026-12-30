@@ -26,7 +26,7 @@ import (
 type Connect func(transport.Host) (transport.Machine, error)
 
 // maxParallel is the number of machines that are connected to, or changed, at
-// the same time, unless the engine has a limit.
+// the same time, unless there is a limit.
 const maxParallel = 10
 
 // machines holds a connection to each machine that was needed. Several
@@ -47,10 +47,10 @@ func newMachines(connect Connect) *machines {
 	return &machines{connect: connect, slots: make(chan struct{}, maxParallel), patience: 30 * time.Second, open: map[string]*connection{}}
 }
 
-// limit applies the limit of an engine, which may be nil.
+// limit applies the limit of the group of an engine, which may be nil.
 func (m *machines) limit(engine *Engine) *machines {
-	if engine != nil && engine.limit > 0 {
-		m.slots, m.limited = make(chan struct{}, engine.limit), true
+	if engine != nil {
+		m.slots, m.limited = engine.group.requests, engine.group.limited
 	}
 	return m
 }

@@ -27,6 +27,13 @@ func (p *Plan) Apply(done func(*Change)) error {
 	if err != nil {
 		return err
 	}
+	if p.engine != nil {
+		done, err := p.engine.group.begin()
+		if err != nil {
+			return err
+		}
+		defer done()
+	}
 	// What the changes save goes with a state that already has its form.
 	if err := p.store.Convert(); err != nil {
 		return err
@@ -41,12 +48,11 @@ func (p *Plan) Apply(done func(*Change)) error {
 	for i := range finished {
 		finished[i] = make(chan struct{})
 	}
-	if p.engine != nil {
-		p.engine.applying.Store(true)
-		defer p.engine.applying.Store(false)
-	}
 	// Not those of the requests: a change makes some while it has a slot.
 	slots := make(chan struct{}, cap(p.machines.slots))
+	if p.engine != nil {
+		slots = p.engine.group.changes
+	}
 	each(n, func(i int) {
 		defer close(finished[i])
 		for _, before := range previous[i] {
@@ -68,7 +74,7 @@ func (p *Plan) Apply(done func(*Change)) error {
 		slots <- struct{}{}
 		defer func() { <-slots }()
 		// It may have waited for its turn since.
-		if p.engine != nil && p.engine.interrupted.Load() {
+		if p.engine != nil && p.engine.group.IsInterrupted() {
 			stopped[i] = true
 			return
 		}
@@ -80,6 +86,10 @@ func (p *Plan) Apply(done func(*Change)) error {
 		}
 		logging.Debug("applying a change", "address", change.Address, "action", string(change.Action), "host", host)
 		err := p.judged(change, func() error { return p.apply(change, touched[i] || change.unanswered != nil, done) })
+		if errors.Is(err, errWaited) {
+			stopped[i] = true
+			return
+		}
 		if change.Action != None || err != nil {
 			logging.Info("change applied", "address", change.Address, "action", string(change.Action), "host", host, "failed", err != nil, logging.Since(start))
 		}
@@ -103,7 +113,7 @@ func (p *Plan) Apply(done func(*Change)) error {
 	}
 	if skipped > 0 {
 		errs = append(errs, fmt.Errorf("changes not made because of a failure: %d", skipped))
-		if p.engine != nil && p.engine.interrupted.Load() {
+		if p.engine != nil && p.engine.group.IsInterrupted() {
 			errs[len(errs)-1] = fmt.Errorf("interrupted: changes not made: %d", skipped)
 		}
 	}
@@ -178,6 +188,11 @@ func (p *Plan) apply(change *Change, expected bool, done func(*Change)) error {
 			return err
 		}
 	}
+	release, err := p.hold(change)
+	if err != nil {
+		return err
+	}
+	defer release()
 	found, err := change.run(p.machines, expected)
 	if err != nil {
 		return err

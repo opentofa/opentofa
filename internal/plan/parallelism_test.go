@@ -158,7 +158,7 @@ func TestInterruptionStopsWhatWaitsForItsTurn(t *testing.T) {
 		var done []string
 		err := plan.Apply(func(change *Change) {
 			done = append(done, change.Address)
-			plan.engine.interrupted.Store(true)
+			plan.engine.group.interrupt()
 		})
 		slices.Sort(done)
 		if err == nil || !strings.Contains(err.Error(), "interrupted: changes not made: ") || len(done) > want {

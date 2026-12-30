@@ -21,9 +21,9 @@ var endings struct {
 	mutex sync.Mutex
 	next  int
 	list  map[int]func()
-	// engines is the number of those that run: they end the command themselves,
-	// after their providers.
-	engines int
+	// groups is the number of those of engines: they end the command themselves, after
+	// their providers.
+	groups int
 }
 
 // notify sends the signals that end a command to a channel.
@@ -55,9 +55,9 @@ func BeforeInterruption(do func()) (stop func()) {
 		defer close(done)
 		for received := range signals {
 			endings.mutex.Lock()
-			engines := endings.engines
+			groups := endings.groups
 			endings.mutex.Unlock()
-			if engines == 0 {
+			if groups == 0 {
 				end(received)
 			}
 		}
@@ -72,11 +72,11 @@ func BeforeInterruption(do func()) (stop func()) {
 	}
 }
 
-// countEngine adds to the number of the engines that run.
-func countEngine(added int) {
+// countGroup adds to the number of the groups of engines.
+func countGroup(added int) {
 	endings.mutex.Lock()
 	defer endings.mutex.Unlock()
-	endings.engines += added
+	endings.groups += added
 }
 
 // end ends the command as the signal does, once all is done.
@@ -100,7 +100,7 @@ type Hold struct {
 	done    chan struct{}
 
 	mutex   sync.Mutex
-	engines map[*Engine]bool
+	groups  map[*Group]bool
 	first   os.Signal
 	undoing bool
 }
@@ -109,11 +109,11 @@ type Hold struct {
 var holding atomic.Pointer[Hold]
 
 // HoldInterruptions holds the interruptions until Release is called. It comes before
-// the engines of the command, and shows a message when the first one comes.
+// the groups of the command, and shows a message when the first one comes.
 func HoldInterruptions(message func()) *Hold {
-	h := &Hold{signals: make(chan os.Signal, 2), done: make(chan struct{}), engines: map[*Engine]bool{}}
+	h := &Hold{signals: make(chan os.Signal, 2), done: make(chan struct{}), groups: map[*Group]bool{}}
 	// What is done before the end waits for this hold too.
-	countEngine(1)
+	countGroup(1)
 	holding.Store(h)
 	notify(h.signals)
 	go func() {
@@ -124,8 +124,10 @@ func HoldInterruptions(message func()) *Hold {
 		}
 		h.mutex.Lock()
 		h.first = first
-		for engine := range h.engines {
-			engine.interrupted.Store(!h.undoing)
+		for group := range h.groups {
+			if !h.undoing {
+				group.stopStarting()
+			}
 		}
 		h.mutex.Unlock()
 		logging.Info("interruption held", "signal", first.String())
@@ -135,11 +137,10 @@ func HoldInterruptions(message func()) *Hold {
 			return
 		}
 		h.mutex.Lock()
-		list := slices.Collect(maps.Keys(h.engines))
+		list := slices.Collect(maps.Keys(h.groups))
 		h.mutex.Unlock()
-		for _, engine := range list {
-			engine.cancel()
-			engine.stop()
+		for _, group := range list {
+			group.stop()
 		}
 		end(second)
 	}()
@@ -171,22 +172,24 @@ func (h *Hold) Release() {
 	close(h.signals)
 	<-h.done
 	holding.Store(nil)
-	countEngine(-1)
+	countGroup(-1)
 	if h.first != nil {
 		end(h.first)
 	}
 }
 
-// add tells the hold that an engine runs.
-func (h *Hold) add(engine *Engine) {
+// add tells the hold that a group works.
+func (h *Hold) add(group *Group) {
 	h.mutex.Lock()
 	defer h.mutex.Unlock()
-	h.engines[engine] = true
-	engine.interrupted.Store(h.first != nil && !h.undoing)
+	h.groups[group] = true
+	if h.first != nil && !h.undoing {
+		group.stopStarting()
+	}
 }
 
-func (h *Hold) remove(engine *Engine) {
+func (h *Hold) remove(group *Group) {
 	h.mutex.Lock()
 	defer h.mutex.Unlock()
-	delete(h.engines, engine)
+	delete(h.groups, group)
 }

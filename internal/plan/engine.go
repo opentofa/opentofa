@@ -6,14 +6,9 @@ package plan
 import (
 	"context"
 	"errors"
-	"fmt"
 	"maps"
-	"os"
-	"os/signal"
 	"slices"
 	"sync"
-	"sync/atomic"
-	"syscall"
 
 	"github.com/zclconf/go-cty/cty"
 
@@ -31,13 +26,11 @@ type Engine struct {
 	tunnels tunnels
 	senders senders
 	// cancel kills the providers, even those that are starting.
-	cancel  context.CancelFunc
-	signals chan os.Signal
-	// pipes gets the signals of the writes that nobody reads, which only fail
-	// then: the output of the command, or a provider that has just ended.
-	pipes chan os.Signal
-	// handled is closed once no signal is left to handle.
-	handled chan struct{}
+	cancel context.CancelFunc
+	// group is what the engine shares with the others of the command. It is its own one
+	// when it is alone.
+	group *Group
+	alone bool
 	// mutex protects the list of the providers: a signal closes it.
 	mutex   sync.Mutex
 	running map[string]*provider.Provider
@@ -52,8 +45,6 @@ type Engine struct {
 	saved *state.State
 	// recall tells to give the objects as they were last, without planning them.
 	recall bool
-	// limit is the number of operations at the same time, 0 for the usual ones.
-	limit int
 	// values protects what follows. The configurations and the sources are by
 	// name of provider, the objects by address.
 	values     sync.Mutex
@@ -68,11 +59,6 @@ type Engine struct {
 	// are still to be changed. One that was not compared yet is not there.
 	onMachines map[string]bool
 	generation int
-	// applying tells that changes are being made: an interruption then lets
-	// those under way end.
-	applying, interrupted atomic.Bool
-	// hold gets the signals instead of the engine, nil when there is none.
-	hold *Hold
 }
 
 // Installed finds the programs of the published providers.
@@ -89,55 +75,30 @@ var errInterrupted = errors.New("the command is interrupted")
 // that ends the command closes it first: the providers ignore the interruptions
 // and would go on alone.
 func NewEngine(ctx context.Context, installed Installed) *Engine {
-	ctx, cancel := context.WithCancel(ctx)
-	e := &Engine{context: ctx, cancel: cancel, installed: installed, running: map[string]*provider.Provider{}, signals: make(chan os.Signal, 1), pipes: make(chan os.Signal, 1), handled: make(chan struct{}),
-		configured: map[string]cty.Value{}, sources: map[string]*config.Source{}, objects: map[string]*object{}, made: map[string]provider.Object{}, data: map[string]*dataSource{}, onMachines: map[string]bool{}}
-	signal.Notify(e.pipes, syscall.SIGPIPE)
-	if e.hold = holding.Load(); e.hold != nil {
-		e.hold.add(e)
-		close(e.handled)
-		return e
-	}
-	countEngine(1)
-	notify(e.signals)
-	go func() {
-		defer close(e.handled)
-		received, ok := <-e.signals
-		if ok && e.applying.Load() {
-			// What is being made would be lost.
-			e.interrupted.Store(true)
-			_, _ = fmt.Fprintln(os.Stderr, "Interrupted: waiting for the changes under way. Interrupt again to stop at once.")
-			received, ok = <-e.signals
-		}
-		if !ok {
-			return
-		}
-		e.cancel()
-		e.stop()
-		// The command ends here, and not with the errors of what was stopped.
-		end(received)
-	}()
+	e := NewGroup().NewEngine(ctx, installed)
+	e.alone = true
 	return e
 }
 
-// Limit bounds what a plan does at the same time: the connections and the requests
-// to the machines, then the changes. Without it, the machines are all read
-// together, and ten of them are connected to, or changed.
-func (e *Engine) Limit(operations int) { e.limit = operations }
+func newEngine(ctx context.Context, installed Installed) *Engine {
+	ctx, cancel := context.WithCancel(ctx)
+	return &Engine{context: ctx, cancel: cancel, installed: installed, running: map[string]*provider.Provider{},
+		configured: map[string]cty.Value{}, sources: map[string]*config.Source{}, objects: map[string]*object{}, made: map[string]provider.Object{}, data: map[string]*dataSource{}, onMachines: map[string]bool{}}
+}
+
+// Limit bounds what a plan does at the same time, as the one of a group.
+func (e *Engine) Limit(operations int) { e.group.Limit(operations) }
 
 // Close stops the providers, then the tunnels that they use.
 func (e *Engine) Close() {
-	signal.Stop(e.pipes)
-	if e.hold != nil {
-		e.hold.remove(e)
-	} else {
-		countEngine(-1)
-		signal.Stop(e.signals)
-		close(e.signals)
+	if e.alone {
+		e.group.Close()
 	}
-	<-e.handled
 	e.stop()
 	e.cancel()
+	e.group.mutex.Lock()
+	defer e.group.mutex.Unlock()
+	delete(e.group.engines, e)
 }
 
 func (e *Engine) stop() {
