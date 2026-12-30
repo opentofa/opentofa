@@ -28,7 +28,13 @@ func stateCommands() []*command {
 			},
 			options: []option{unitOption},
 			refused: []string{"var"},
-			run:     withoutInput(pullState),
+			details: []string{
+				"Whatever state it was, a later state push takes it: it is a way to keep a copy elsewhere.",
+			},
+			examples: []example{
+				{"tofa state pull >copy.age", "Keep a copy of the state."},
+			},
+			run: withoutInput(pullState),
 		},
 		{
 			name: "state rm", arguments: "[options] ADDRESS",

@@ -33,6 +33,7 @@ tofa run ACTION                   # do an action, once confirmed
 tofa show -json                   # show what is managed, as JSON
 tofa state list                   # list the addresses of what is managed
 tofa state show ADDRESS           # show what the state has about one of them
+tofa state pull                   # write the whole state, as it is kept
 tofa state rm NAME                # stop managing a resource or a host
 tofa import ADDRESS ID            # start managing an object that exists
 tofa discover HOST -package=NAME  # write what declares a package as it is
@@ -2126,6 +2127,15 @@ tofa state list module.web 'file.motd["web1"]' host.db1
 
 `tofa state show ADDRESS` shows the attributes of a resource as they were last applied, and
 what it depends on. The sensitive values are hidden, also with `-json`.
+
+### Copying the state
+
+`tofa state pull` writes the whole state as it is kept, encrypted unless the configuration
+[keeps it in clear](#state-in-clear), wherever it is:
+
+```bash
+tofa state pull >copy.age
+```
 
 ### State in clear
 
