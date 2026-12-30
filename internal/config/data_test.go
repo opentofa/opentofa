@@ -176,3 +176,54 @@ func TestDataSourceErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestResourceWaitsForItsHostOnly(t *testing.T) {
+	c, diags := load(t, map[string]string{
+		"main.hcl": declared + `
+resource "test_thing" "a" {
+  for_each = toset(["x", "y"])
+  name     = each.key
+}
+host "all" {
+  for_each = toset(["x", "y"])
+  address  = test_thing.a[each.key].id
+}
+resource "file" "each" {
+  for_each = host.all
+  host     = host.all[each.key]
+  path     = "/f"
+  content  = ""
+}
+resource "file" "value" {
+  host    = host.all["x"]
+  path    = "/g"
+  content = host.all["y"].address
+}
+module "m" {
+  source = "./module"
+  host   = host.all["y"]
+}
+`,
+		"module/m.hcl": `
+variable "host" { type = host }
+resource "file" "inside" {
+  host    = var.host
+  path    = "/h"
+  content = ""
+}
+`,
+	})
+	if diags.HasErrors() {
+		t.Fatal(diags)
+	}
+	for address, want := range map[string][]string{
+		`file.each["x"]`:       {`test_thing.a["x"]`},
+		`file.each["y"]`:       {`test_thing.a["y"]`},
+		"file.value":           {`test_thing.a["x"]`, `test_thing.a["y"]`},
+		"module.m.file.inside": {`test_thing.a["y"]`},
+	} {
+		if got := c.Resources[address]; got == nil || !slices.Equal(got.Dependencies, want) {
+			t.Errorf("%s: got %+v, want %v", address, got, want)
+		}
+	}
+}

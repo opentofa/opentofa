@@ -50,6 +50,8 @@ type resolver struct {
 	// declaration depends on.
 	instances map[string][]string
 	inherited map[string][]string
+	// ofHost holds what each instance of a host depends on, by name.
+	ofHost map[string][]string
 	// members holds the resources to wait for of each instance of a module.
 	members map[string][]string
 	// data holds the addresses of the data sources, those of the modules included.
@@ -73,6 +75,7 @@ func newResolver(c *Config, given caller) *resolver {
 		known:     scope{values: map[string]cty.Value{}, functions: functions(c.dir, c.parser.text)},
 		instances: map[string][]string{},
 		inherited: map[string][]string{},
+		ofHost:    map[string][]string{},
 		members:   map[string][]string{},
 		called:    map[string]*resolver{},
 	}
@@ -275,7 +278,8 @@ func (r *resolver) addNodes() hcl.Diagnostics {
 							return cty.DynamicVal, diags
 						}
 					}
-					r.inherited[block.Address()] = union(r.inherited[block.Address()], r.dependencies(known, used), r.instancesNeed(known, block.repetition))
+					r.ofHost[host.Name] = union(r.dependencies(known, used), r.instancesNeed(known, block.repetition))
+					r.inherited[block.Address()] = union(r.inherited[block.Address()], r.ofHost[host.Name])
 					return host.evaluate(known)
 				})
 			},
@@ -350,8 +354,7 @@ func (r *resolver) addBlock(address string, block *Resource, add func(resource R
 					diags = append(diags, linkDiags...)
 					explicit = union(explicit, addresses)
 				}
-				hostBlock, _ := target(host.block)
-				resource.depend(union(explicit, r.dependencies(known, used), r.inherited[hostBlock], r.after, r.instancesNeed(known, block.repetition)))
+				resource.depend(union(explicit, r.dependencies(known, used), r.neededByHost(host, hostName), r.after, r.instancesNeed(known, block.repetition)))
 				diags = append(diags, r.setTriggers(known, &resource)...)
 				added := add(resource, explicit)
 				before := r.check(Moment{Address: added.Address()}, block.conditions.before, known)
@@ -410,6 +413,16 @@ func (r *resolver) hostOf(known scope, l link) (string, hcl.Diagnostics) {
 		return "", severalInstances(block, l.rng)
 	}
 	return "", noInstance(block+suffix, l.rng)
+}
+
+// neededByHost returns what a host that a link names depends on. The other instances of its
+// block do not count, once its name is known.
+func (r *resolver) neededByHost(l link, name string) []string {
+	if one, ok := r.ofHost[name]; ok {
+		return one
+	}
+	block, _ := target(l.block)
+	return r.inherited[block]
 }
 
 // linked returns the addresses of the resources that a link names.
@@ -479,7 +492,16 @@ func (r *resolver) dependencies(known scope, list []hcl.Expression) []string {
 		for _, use := range uses(expr) {
 			all, isResource := r.instances[use.block]
 			if !isResource {
-				found = union(found, r.inherited[use.block])
+				inherited := r.inherited[use.block]
+				if name, isHost := strings.CutPrefix(use.block, "host."); isHost && use.key != nil {
+					if key, ok := known.keyOf(use.key); ok {
+						suffix, diags := r.nodes[use.block].repetition.suffix(key, use.key)
+						if one, ok := r.ofHost[name+suffix]; ok && !diags.HasErrors() {
+							inherited = one
+						}
+					}
+				}
+				found = union(found, inherited)
 				continue
 			}
 			if use.key != nil {

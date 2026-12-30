@@ -336,6 +336,7 @@ func (r *resolver) give(block *Module, module *Config, given caller, known scope
 			hostName, hostDiags := r.hostOf(known, l)
 			diags = append(diags, hostDiags...)
 			given.hosts[name] = hostName
+			given.inherited[variable.Address()] = r.neededByHost(l, hostName)
 		}
 		value, valueDiags := known.of(attribute.Expr)
 		if !valueDiags.HasErrors() && value.IsNull() && variable.Default != cty.NilVal {
