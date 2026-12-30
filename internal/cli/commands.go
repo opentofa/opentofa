@@ -124,6 +124,7 @@ func commands() []*command {
 			options: []option{varOption, refreshOnlyOption, unitOption, hostOption, labelOption, sshOption, parallelismOption, waveOption, failuresOption, approveOption},
 			details: []string{
 				aboutChoice, aboutUnreachable, aboutWaves,
+				"After waves that stopped, the next apply starts with the machines that were not finished, and changes nothing else before they are well, with or without -wave.",
 				"Only yes confirms. The state is locked from the plan to the last change, and saved after each one. A resource that changed since the plan was shown is not touched.",
 			},
 			examples: []example{
