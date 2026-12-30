@@ -19,7 +19,7 @@ const placeName = "bucket.json"
 type MisplacedError struct{ Found, Wanted string }
 
 func (e *MisplacedError) Error() string {
-	return fmt.Sprintf("the state is %s, and the configuration wants it %s: move it with tofa init -migrate-state, or put the former state block back", e.Found, e.Wanted)
+	return fmt.Sprintf("the state is %s, and the configuration wants it %s: move it with tofa init -migrate-state, put the former state block back, or start with the state that is there and leave this one, with tofa init -reconfigure", e.Found, e.Wanted)
 }
 
 // describe tells where a state is.
@@ -127,4 +127,37 @@ func Open(configuration, keyFile string, bucket *Bucket) (*Store, error) {
 		store.locked = func() error { return writePlace(here, bucket, false) }
 	}
 	return store, nil
+}
+
+// Reconfigure has the next commands use the place that the configuration gives to the state,
+// whatever is there. The former state stays where it is, which is returned, and nothing uses it
+// any more. It is empty when the place is the same one.
+func Reconfigure(configuration, keyFile string, bucket *Bucket, inClear bool) (former string, err error) {
+	var misplaced *MisplacedError
+	if _, err := Open(configuration, keyFile, bucket); !errors.As(err, &misplaced) {
+		return "", err
+	}
+	here := localFiles(filepath.Join(configuration, Directory))
+	unlock, err := here.lock()
+	if err != nil {
+		return "", err
+	}
+	defer func() { err = errors.Join(err, unlock()) }()
+	last, _, err := readPlace(here)
+	if err != nil {
+		return "", err
+	}
+	if last != nil {
+		store, err := storeAt(configuration, keyFile, last)
+		if err != nil {
+			return "", err
+		}
+		b := store.files.(*bucketFiles)
+		if left, err := hasState(b.unsent()); err != nil {
+			return "", err
+		} else if left {
+			return "", b.errUnsent()
+		}
+	}
+	return misplaced.Found, writePlace(here, bucket, inClear)
 }

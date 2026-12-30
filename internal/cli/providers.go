@@ -40,9 +40,6 @@ func showProviders(args []string, stdout, stderr io.Writer) int {
 
 // needsOf reads the providers of a configuration. The variables have no part in it.
 func needsOf(from source, stderr io.Writer) (*config.Requirements, int) {
-	if len(from.inputs) > 0 {
-		return nil, usageError(stderr, "the providers do not depend on the variables: there is no -var")
-	}
 	required, diags := config.ReadRequirements(from.dir, from.stack, nil)
 	return required, report(stderr, &config.Config{Files: required.Files}, diags)
 }

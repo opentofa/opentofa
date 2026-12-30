@@ -109,6 +109,17 @@ func (b *bucketFiles) writeLock(info lockInfo, sealed bool) ([]byte, error) {
 	return b.store.encrypt(text)
 }
 
+// without has the next writes go without the lock. They still only replace the state that
+// was read.
+func (b *bucketFiles) without() error {
+	left, err := hasState(b.unsent())
+	if err == nil && left {
+		err = b.errUnsent()
+	}
+	b.unlocked = err == nil
+	return err
+}
+
 func (b *bucketFiles) lock() (unlock func() error, err error) {
 	if b.here == "" {
 		return nil, errors.New("the state of another configuration is only read")
@@ -255,6 +266,9 @@ func (b *bucketFiles) probe(ctx context.Context, sealed []byte) error {
 // checkLock checks that the lock is still the one of this command. The mutex
 // must be locked.
 func (b *bucketFiles) checkLock() error {
+	if b.unlocked {
+		return nil
+	}
 	if b.held == nil {
 		return b.failure(lockName, ErrLockLost)
 	}

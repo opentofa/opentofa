@@ -192,7 +192,7 @@ func TestStatePullAndPush(t *testing.T) {
 	wantContains(t, stderr, "there is no state yet")
 	run(t, ExitOK, pulled, "-chdir="+empty, "state", "push", "-")
 	run(t, ExitError, "", "state", "push")
-	run(t, ExitError, "", "-chdir="+dir, "state", "pull", "-var", "a=b")
+	run(t, ExitOK, "", "-chdir="+dir, "state", "pull", "-var", "a=b")
 }
 
 func TestStateReplaceProvider(t *testing.T) {

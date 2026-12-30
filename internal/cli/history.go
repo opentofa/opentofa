@@ -66,8 +66,6 @@ func showHistory(args []string, stdout, stderr io.Writer) int {
 	switch {
 	case !ok:
 		return code
-	case len(from.inputs) > 0:
-		return usageError(stderr, "history has no -var: it needs no value")
 	case *last < 1:
 		return usageError(stderr, "-last is the number of commands to show, 1 or more")
 	}

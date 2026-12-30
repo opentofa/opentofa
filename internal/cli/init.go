@@ -4,6 +4,7 @@
 package cli
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -20,6 +21,7 @@ import (
 	"github.com/opentofa/opentofa/internal/module"
 	"github.com/opentofa/opentofa/internal/plan"
 	"github.com/opentofa/opentofa/internal/provider/registry"
+	"github.com/opentofa/opentofa/internal/state"
 )
 
 // registryTransport reaches the registries, the usual one when it is nil. The
@@ -31,7 +33,7 @@ var errReported = errors.New("the configuration has mistakes")
 
 // initialize installs the published providers and the remote modules of the
 // configuration of a directory. No other command downloads them.
-func initialize(args []string, stdout, stderr io.Writer) int {
+func initialize(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	var asked installation
 	flags := newFlags("init")
 	flags.BoolVar(&asked.upgrade, "upgrade")
@@ -49,16 +51,26 @@ func initialize(args []string, stdout, stderr io.Writer) int {
 		return err
 	})
 	flags.BoolVar(&asked.migrate, "migrate-state")
+	flags.BoolVar(&asked.agreed, "force-copy")
+	flags.BoolVar(&asked.reconfigure, "reconfigure")
+	asked.checkPlace = true
+	flags.BoolVar(&asked.checkPlace, "backend")
 	path := flags.String("plan")
 	from, code, ok := parseSource(flags, args, stderr)
 	if !ok {
 		return code
 	}
+	asked.migrate = asked.migrate || asked.agreed
+	switch {
+	case asked.migrate && asked.reconfigure:
+		return usageError(stderr, "init takes either -migrate-state, which moves the state, or -reconfigure, which leaves it")
+	case !asked.checkPlace && (asked.migrate || asked.reconfigure):
+		return usageError(stderr, "-backend=false leaves the state alone: init takes neither -migrate-state nor -reconfigure with it")
+	}
+	// The answers for the next units stay in the same buffer.
+	asked.answers = bufio.NewReader(stdin)
 	if flags.isGiven("plan") {
 		return asked.installPlan(from, *path, stdout, stderr)
-	}
-	if len(from.inputs) > 0 {
-		return usageError(stderr, "init has no -var: it needs no value")
 	}
 	return asked.each(from, stdout, stderr)
 }
@@ -77,17 +89,18 @@ func getModules(args []string, stdout, stderr io.Writer) int {
 	if !ok {
 		return code
 	}
-	if len(from.inputs) > 0 {
-		return usageError(stderr, "get has no -var: it needs no value")
-	}
 	return asked.each(from, stdout, stderr)
 }
 
 // installation is what to install, and how.
 type installation struct {
 	upgrade bool
-	// migrate moves the state first.
-	migrate bool
+	// migrate moves the state first, once it is agreed. The answers are those of the user.
+	migrate, agreed bool
+	answers         io.Reader
+	// reconfigure leaves the former state where it is, and checkPlace looks whether the state
+	// is where the configuration keeps it.
+	reconfigure, checkPlace bool
 	// unsigned are the names of what is accepted without a signature.
 	unsigned []string
 	// machines are the other platforms of the providers that run on a machine.
@@ -107,10 +120,8 @@ func (a *installation) each(from source, stdout, stderr io.Writer) int {
 	// Several units can have the same configuration.
 	done := map[string]bool{}
 	return eachUnit(from, stdout, stderr, func(from source) int {
-		if a.migrate {
-			if code := migrateState(from, stdout, stderr); code != ExitOK {
-				return code
-			}
+		if code := a.placeState(from, stdout, stderr); code != ExitOK {
+			return code
 		}
 		if done[from.dir] {
 			return printTo(stdout, "Same configuration as a former unit.\n")
@@ -120,13 +131,47 @@ func (a *installation) each(from source, stdout, stderr io.Writer) int {
 	})
 }
 
+// placeState has the state of a configuration, or of a unit, where the configuration keeps it.
+func (a *installation) placeState(from source, stdout, stderr io.Writer) int {
+	if a.migrate {
+		return a.migrateState(from, stdout, stderr)
+	}
+	if !a.checkPlace {
+		return ExitOK
+	}
+	at, err := placeOf(from)
+	if err != nil {
+		// The next step tells it, or it does not need the state.
+		return ExitOK
+	}
+	key, err := keyFile()
+	if err != nil {
+		return failure(stderr, err)
+	}
+	if a.reconfigure {
+		former, err := state.Reconfigure(at.home, key, at.bucket, at.inClear)
+		if err != nil {
+			return failure(stderr, err)
+		}
+		if former == "" {
+			return ExitOK
+		}
+		return printTo(stderr, paint(stderr, yellow, "Warning:")+" the state that is "+former+" stays there, and nothing uses it any more: what it manages is no longer known.\n")
+	}
+	var misplaced *state.MisplacedError
+	if _, err := at.open(key); errors.As(err, &misplaced) {
+		return failure(stderr, err)
+	}
+	return ExitOK
+}
+
 // installPlan installs the providers of a saved plan, or of those of the units of a stack.
 func (a *installation) installPlan(from source, path string, stdout, stderr io.Writer) int {
 	if a.upgrade {
 		return usageError(stderr, "a saved plan has its own versions: init takes no -upgrade with it")
 	}
-	if a.migrate {
-		return usageError(stderr, "a saved plan has its own place for the state: init takes no -migrate-state with it")
+	if a.migrate || a.reconfigure {
+		return usageError(stderr, "a saved plan has its own place for the state: init takes neither -migrate-state nor -reconfigure with it")
 	}
 	saved, stack, _, err := readTrustedPlan(path)
 	if err != nil {

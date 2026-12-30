@@ -31,9 +31,6 @@ func validate(args []string, stdout, stderr io.Writer) int {
 	if flags.NArg() == 1 {
 		from.dir = flags.Arg(0)
 	}
-	if from.unitName != "" {
-		return usageError(stderr, "validate checks all the units of a stack: it takes no -unit")
-	}
 	if *asJSON {
 		return validateAsJSON(from, stdout, stderr)
 	}

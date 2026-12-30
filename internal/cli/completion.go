@@ -92,7 +92,7 @@ func addEntry(table *strings.Builder, shell, name string, options []option, usag
 	}
 	for _, one := range options {
 		value := ""
-		if one.value != "" && one.value != isFalse {
+		if !one.isBool() {
 			value = kindOf(one.value)
 		}
 		add("option", one.name, value, one.text)

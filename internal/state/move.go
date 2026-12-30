@@ -19,6 +19,9 @@ const movedName = "moved"
 // ErrOccupied reports that a state would replace another one.
 var ErrOccupied = errors.New("there is already another state: nothing was changed")
 
+// ErrDeclined reports a move that was not agreed.
+var ErrDeclined = errors.New("the state is not moved")
+
 // AlreadyError reports a state that is already where, and as, it is wanted.
 type AlreadyError struct{ where string }
 
@@ -29,8 +32,9 @@ func (e *AlreadyError) Error() string { return "the state is already " + e.where
 // new store and where the state was. The former state is deleted once the new
 // one has been read back. An interrupted move can be done again. The new state is in
 // clear or encrypted, whatever the former one was. One that only changes this stays
-// where it is. The history goes with the state, and gets the entry.
-func Move(configuration, keyFile string, bucket *Bucket, inClear bool, entry Entry) (to *Store, former string, err error) {
+// where it is. The history goes with the state, and gets the entry. Nothing is done unless
+// the move is agreed, given where the state is; nil agrees.
+func Move(configuration, keyFile string, bucket *Bucket, inClear bool, entry Entry, agreed func(former string) bool) (to *Store, former string, err error) {
 	here := localFiles(filepath.Join(configuration, Directory))
 	last, lastInClear, err := readPlace(here)
 	if err != nil {
@@ -43,7 +47,7 @@ func Move(configuration, keyFile string, bucket *Bucket, inClear bool, entry Ent
 	to.inClear, to.trusted = inClear, true
 	to.Describe(entry)
 	if samePlace(last, bucket) {
-		former, err = to.convertHere()
+		former, err = to.convertHere(agreed)
 		return to, former, err
 	}
 	from, err := storeAt(configuration, keyFile, last)
@@ -51,7 +55,9 @@ func Move(configuration, keyFile string, bucket *Bucket, inClear bool, entry Ent
 		return nil, "", err
 	}
 	from.inClear, from.trusted = lastInClear, true
-	former = describe(last)
+	if former = describe(last); agreed != nil && !agreed(former) {
+		return nil, "", ErrDeclined
+	}
 
 	unlock, err := here.lock()
 	if err != nil {
@@ -132,13 +138,16 @@ func Move(configuration, keyFile string, bucket *Bucket, inClear bool, entry Ent
 
 // convertHere changes the form of a state that stays where it is, and tells what
 // it was.
-func (s *Store) convertHere() (former string, err error) {
+func (s *Store) convertHere(agreed func(former string) bool) (former string, err error) {
 	where := describe(s.Bucket())
 	if _, err := s.Read(); err != nil {
 		return "", err
 	}
 	if !s.Converts() {
 		return "", &AlreadyError{where}
+	}
+	if former = where + ", " + formOf(!s.inClear); agreed != nil && !agreed(former) {
+		return "", ErrDeclined
 	}
 	unlock, err := s.Lock()
 	if err != nil {
@@ -152,7 +161,7 @@ func (s *Store) convertHere() (former string, err error) {
 	if err := s.Convert(); err != nil {
 		return "", err
 	}
-	return where + ", " + formOf(!s.inClear), s.End(Done, nil)
+	return former, s.End(Done, nil)
 }
 
 func formOf(inClear bool) string {

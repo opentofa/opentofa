@@ -35,8 +35,8 @@ func TestHelpTellsEveryOption(t *testing.T) {
 			if stdout != one.help() || stderr != "" {
 				t.Errorf("got %q and %q, want the help of the command", stdout, stderr)
 			}
-			told := slices.Clone(one.refused)
-			for _, option := range one.allOptions() {
+			var told []string
+			for _, option := range slices.Concat(one.allOptions(), one.refused) {
 				if option.name != "help" {
 					told = append(told, option.name)
 				}

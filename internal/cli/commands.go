@@ -3,6 +3,8 @@
 
 package cli
 
+import "slices"
+
 // The options that several commands have.
 var (
 	varOption         = option{"var", "NAME=VALUE", "give a value to a variable; can be repeated"}
@@ -21,6 +23,17 @@ var (
 	approveOption     = option{"auto-approve", "", "make the changes without asking"}
 	detailedOption    = option{"detailed-exitcode", "", "exit with 2 when there are changes to make, 0 when there are none and 1 for any error"}
 )
+
+// noValues are the options of the values, for the commands that use none.
+var noValues = []option{
+	{"var", "NAME=VALUE", "changes nothing: the command needs no value"},
+}
+
+// noLock are the options of the lock, for the commands that take none.
+var noLock = []option{
+	{"lock", isFalse, "changes nothing: the command does not lock the state"},
+	{"lock-timeout", "DURATION", "changes nothing: the command does not lock the state"},
+}
 
 // aboutStack tells what the commands do on a stack.
 const aboutStack = "The units of a stack are taken one after the other."
@@ -60,8 +73,11 @@ func commands() []*command {
 				unitOption,
 				{"migrate-state", "", "move the state first to where the configuration keeps it, after a state block was added, changed or removed"},
 				{"plan", "FILE", "install the providers of this saved plan, or of those of all its units, instead"},
+				lockTimeoutOption, inputOption,
+				{"force-copy", "", "move the state as with -migrate-state, without asking"}, {"reconfigure", "", "use the state that is where the configuration tells, and leave the former one where it is"}, {"backend", isFalse, "do not look whether the state is where the configuration keeps it"},
 			},
-			refused: []string{"var"},
+			idle:    noValues,
+			refused: []option{{"lock", isFalse, "a state is only moved under its lock, or another command could lose what it did: use -lock-timeout to wait for it"}},
 			details: []string{
 				"A provider is only installed when its publisher signed it, unless -allow-unsigned names it. Those of the releases of a GitHub repository are checked with the keys of its trust block. The locked versions are kept until -upgrade is given. What is locked and in the cache needs no network.",
 				"With -migrate-state, the former state is only deleted once the new one has been read back, and no other state is ever replaced. The other commands refuse to run until the state is where the configuration keeps it. It also changes the form of the state, when encrypted = false is added or removed.",
@@ -70,7 +86,7 @@ func commands() []*command {
 				{"tofa init -upgrade", "Choose the newest versions that fit the configuration."},
 				{"tofa init -platform=linux_arm64", "Also install the providers that run on a machine of another platform."},
 			},
-			run: withoutInput(initialize),
+			run: initialize,
 		},
 		{
 			name: "validate", main: true, arguments: "[options] [PATH]",
@@ -80,7 +96,7 @@ func commands() []*command {
 				"It checks the syntax, the blocks, the references and the values, and shows the file and the line of each error. The variables do not need a value.",
 			},
 			options: []option{varOption, {"json", "", "write the errors as JSON"}},
-			refused: []string{"unit"},
+			refused: []option{{"unit", "NAME", "it checks all the units of a stack"}},
 			details: []string{
 				"The providers must be installed, but they are not configured. A configuration whose variables have no value is checked with values that are not known.",
 			},
@@ -105,6 +121,7 @@ func commands() []*command {
 				{"json", "", "write the plan as JSON, without the sensitive values"},
 				detailedOption,
 			},
+			idle: noLock,
 			details: []string{
 				aboutChoice, aboutTarget, aboutReplace, aboutUnreachable,
 				"A resource that changed outside of tofa is shown with its drift: what was last applied and what was found. A sensitive value is never shown.",
@@ -129,7 +146,7 @@ func commands() []*command {
 				aboutUnits + " Given a PLAN that tofa plan saved, make its changes without asking.",
 				"The changes of a machine are made one by one, and those of several machines at the same time. A failure stops the rest of its machine and what depends on it. What was done is kept in the state.",
 			},
-			options: []option{varOption, refreshOnlyOption, {"destroy", "", "remove all that is managed, as tofa destroy"}, unitOption, hostOption, labelOption, targetOption, replaceOption, sshOption, parallelismOption, waveOption, failuresOption, approveOption},
+			options: []option{varOption, refreshOnlyOption, {"destroy", "", "remove all that is managed, as tofa destroy"}, unitOption, hostOption, labelOption, targetOption, replaceOption, sshOption, parallelismOption, waveOption, failuresOption, approveOption, lockOption, lockTimeoutOption, inputOption},
 			details: []string{
 				aboutChoice, aboutTarget, aboutReplace, aboutUnreachable, aboutWaves,
 				"After waves that stopped, the next apply starts with the machines that were not finished, and changes nothing else before they are well, with or without -wave.",
@@ -152,7 +169,7 @@ func commands() []*command {
 				"The units of a stack are taken backwards, and at the same time when they do not depend on each other.",
 				"The configuration is only used to reach the machines and to configure the providers.",
 			},
-			options: []option{varOption, unitOption, hostOption, labelOption, targetOption, sshOption, parallelismOption, waveOption, failuresOption, approveOption},
+			options: []option{varOption, unitOption, hostOption, labelOption, targetOption, sshOption, parallelismOption, waveOption, failuresOption, approveOption, lockOption, lockTimeoutOption, inputOption},
 			details: []string{
 				aboutChoice,
 				"With -target, only what is named is removed, not what it depends on. It is refused when something that is left out needs it.",
@@ -189,6 +206,7 @@ func commands() []*command {
 				"The expressions are read from the standard input, one on each line, or on several lines while a bracket is open. They can name all that the configuration declares, with the values of the state. exit, or the end of the input, ends it. Nothing is changed.",
 			},
 			options: []option{varOption, unitOption, sshOption},
+			idle:    noLock,
 			details: []string{
 				"A sensitive value is told and not shown. A value that only the next apply gives is told too. The data sources are read, and the state is neither locked nor written. Without a terminal, the first mistake ends the command with the exit code 1.",
 			},
@@ -230,7 +248,7 @@ func commands() []*command {
 				{"check", "", "fail when README.md is missing or out of date"},
 				{"json", "", "write what the files declare, as JSON"},
 			},
-			refused: []string{"unit", "var"},
+			refused: []option{{"unit", "NAME", "run it in the directory of the source of the unit, with -chdir"}},
 			details: []string{
 				"README.md needs two lines, between which the documentation is written: <!-- BEGIN_TOFA_DOCS --> and <!-- END_TOFA_DOCS -->. With -write, a README.md that is missing is created with them.",
 			},
@@ -266,6 +284,7 @@ func commands() []*command {
 				"ID is the one of the lock, which the command that finds it shows. Only a state in a bucket needs it: the lock of a local one ends with its command. Check first that the command no longer runs.",
 			},
 			options: []option{{"force", "", "remove it without asking"}, unitOption},
+			idle:    noValues,
 			details: []string{
 				"A command that has lost its lock stops before its next change, and never replaces the state of another.",
 			},
@@ -285,7 +304,7 @@ func commands() []*command {
 				{"allow-unsigned", "NAME", "accept the modules of this repository without a signature; can be repeated"},
 				unitOption,
 			},
-			refused: []string{"var"},
+			idle: noValues,
 			details: []string{
 				"The git of this computer reaches the repositories, with its own configuration and credentials. A module is checked as init does.",
 			},
@@ -323,7 +342,6 @@ func commands() []*command {
 				{"json", "", "write it as JSON"},
 				unitOption,
 			},
-			refused: []string{"var"},
 			details: []string{
 				"The last 500 commands are kept. A command is written before its first change: one that was killed is there too, without an end, and what it had not told yet is not known.",
 				"The user, the computer, its clock and the name that TOFA_ACTOR gives are what the command was told: they are declared, and nothing proves them.",
@@ -342,7 +360,7 @@ func commands() []*command {
 			description: []string{
 				"ADDRESS is the one of a declared resource, and ID what its provider names the object by. The object is not changed.",
 			},
-			options: []option{varOption, unitOption, sshOption},
+			options: []option{varOption, unitOption, sshOption, lockOption, lockTimeoutOption},
 			details: []string{
 				"What is on a machine needs no import: apply adopts what is already there. The ID is in no message and in no log, as it may be a secret.",
 			},
@@ -377,6 +395,8 @@ func commands() []*command {
 			description: []string{
 				"HOST is the one of the registry, such as registry.example.org. The token is typed, without being shown, or read from the standard input. It is only sent to this host, over HTTPS.",
 			},
+			idle:    noValues,
+			options: []option{inputOption},
 			details: []string{
 				"The token is kept in clear, in a file that only its user can read. It is not tried, and no browser is opened: create it on the site of the registry. The tokens of OpenTofu are not read.",
 			},
@@ -410,7 +430,7 @@ func commands() []*command {
 				{"json", "", "write them as JSON, with the sensitive values"},
 				unitOption,
 			},
-			refused: []string{"var"},
+			idle: noValues,
 			details: []string{
 				"A sensitive output is hidden, unless its name or -json asks for it. With NAME, -json writes only its value.",
 			},
@@ -430,7 +450,7 @@ func commands() []*command {
 				"The versions are those that .tofa.lock.hcl has. The remote modules must be installed.",
 			},
 			options: []option{unitOption},
-			refused: []string{"var"},
+			idle:    noValues,
 			related: []string{"init", "version"},
 			run:     withoutInput(showProviders),
 			subcommands: []*command{
@@ -441,6 +461,7 @@ func commands() []*command {
 						"Each PROVIDER is an address such as hashicorp/random; all of them without any. The providers are downloaded and checked, then thrown away: init installs them.",
 					},
 					options: []option{platformsOption, unsignedOption, unitOption},
+					idle:    noValues,
 					details: []string{
 						"init adds the hash of the platform it runs on, so the lock file changes when the first person with another computer runs it. This command adds them all at once. It downloads each provider again, whatever the cache has.",
 					},
@@ -457,6 +478,7 @@ func commands() []*command {
 						"TARGET gets them as the cache of tofa has them: with TOFA_CACHE_DIR=TARGET, init takes them there. Their hashes are added to .tofa.lock.hcl.",
 					},
 					options: []option{platformsOption, unsignedOption, unitOption},
+					idle:    noValues,
 					details: []string{
 						"The remote modules are not copied: get installs them. The directories of TARGET/providers are HOST/NAMESPACE/TYPE/VERSION/OS_ARCH, those of an unpacked filesystem mirror of tofu.",
 					},
@@ -473,7 +495,7 @@ func commands() []*command {
 						"It has the arguments of their configuration, of their resources and of their data sources. The providers must be installed: they are started on this computer, without any configuration.",
 					},
 					options: []option{{"json", "", "write JSON, as without it"}, unitOption},
-					refused: []string{"var"},
+					idle:    noValues,
 					details: []string{
 						"provider_schemas has the providers by address, or by path for a program, with the names of tofu providers schema -json.",
 					},
@@ -489,7 +511,6 @@ func commands() []*command {
 				"A command that loses the network keeps its state in .tofa/unsent. Nothing else can be done with the state until it is sent.",
 			},
 			options: []option{unitOption},
-			refused: []string{"var"},
 			details: []string{
 				"It refuses to replace a state that another command changed in the meantime.",
 			},
@@ -503,7 +524,7 @@ func commands() []*command {
 				aboutUnits,
 				"It is apply -refresh-only -auto-approve: what changed outside of tofa is no longer told as a drift, and what is gone is no longer managed until the next apply makes it again. Nothing changes but the state. plan -refresh-only shows it first.",
 			},
-			options: []option{varOption, unitOption, hostOption, labelOption, sshOption, parallelismOption},
+			options: []option{varOption, unitOption, hostOption, labelOption, sshOption, parallelismOption, lockOption, lockTimeoutOption},
 			details: []string{
 				"The state that was there is copied in .tofa/backups first. The outputs stay those of the last apply. A content that was found is not kept, only its sum. plan and apply do not need this command: they read what is there each time.",
 			},
@@ -533,6 +554,7 @@ func commands() []*command {
 				"PLAN is the file that plan -out wrote. Without it, the state is shown.",
 			},
 			options: []option{{"json", "", "write it as JSON, without the sensitive values"}, unitOption},
+			idle:    noValues,
 			details: []string{
 				"The JSON of the state has the resources by address, with the attributes as they were last applied. The contents are left out.",
 				"A saved plan is shown as plan showed it. The configuration may have changed since: the plan has its own copy. The key of the state is needed to read it.",
@@ -561,7 +583,8 @@ func commands() []*command {
 			description: []string{
 				"ADDRESS is the one of an instance, as state list shows it. Only the state is changed now. What was there before tofa managed it cannot be replaced.",
 			},
-			options: []option{unitOption},
+			options: []option{unitOption, lockOption, lockTimeoutOption},
+			idle:    noValues,
 			details: []string{
 				"The state that was there is copied in .tofa/backups first. The plan shows the replacement before it is made. To replace an object without changing the state first, use apply -replace. For an action, use tofa run.",
 			},
@@ -582,7 +605,7 @@ func commands() []*command {
 				{"machine", "HOST=[USER@]ADDRESS[:PORT]", "put this disposable machine, reached over SSH, in the place of a host; can be repeated"},
 				sshOption,
 			},
-			refused: []string{"unit", "var"},
+			refused: []option{{"unit", "NAME", "run it in the directory of the source of the unit, with -chdir"}, {"var", "NAME=VALUE", "the files of the tests give the values"}},
 			details: []string{
 				"A test gives values to the variables and tells the conditions that the configuration must then meet. It exits with 1 when one fails.",
 				"No address of the files is used with -machine, and a host without a machine is an error. The state is a temporary one. What was made is removed after a failure or an interruption too; a second interruption stops at once and leaves it. What was there before the test and that it changes does not come back.",
@@ -601,7 +624,8 @@ func commands() []*command {
 			description: []string{
 				"It takes taint back. It also keeps an object whose creation failed, once it is known to be right.",
 			},
-			options: []option{unitOption},
+			options: []option{unitOption, lockOption, lockTimeoutOption},
+			idle:    noValues,
 			related: []string{"taint"},
 			run:     withoutInput(untaint),
 		},
@@ -636,7 +660,8 @@ func commands() []*command {
 					description: []string{
 						"What it manages is not removed: a workspace that still manages something is refused. The default workspace and the selected one cannot be deleted.",
 					},
-					options: []option{{"force", "", "also when it still manages something, which nothing manages then"}},
+					options: []option{{"force", "", "also when it still manages something, which nothing manages then"}, lockOption, lockTimeoutOption},
+					idle:    noValues,
 					details: []string{
 						"The last state is kept in .tofa/deleted: state push can put it in a new workspace.",
 					},
@@ -649,6 +674,7 @@ func commands() []*command {
 					description: []string{
 						"They are those that this computer knows and, for a state in a bucket, those that have a state there.",
 					},
+					idle:    noValues,
 					related: []string{"workspace select"},
 					run:     withoutInput(listWorkspaces),
 				},
@@ -658,6 +684,7 @@ func commands() []*command {
 					description: []string{
 						"Its state is empty: the next apply creates all that the configuration declares, or adopts what is already right.",
 					},
+					idle: slices.Concat(noValues, noLock),
 					details: []string{
 						"All the workspaces have the same hosts and the same resources. Give other values to the variables, or two workspaces manage the same thing and each one undoes what the other did.",
 					},
@@ -674,6 +701,7 @@ func commands() []*command {
 						"The choice is kept on this computer, next to the state. TOFA_WORKSPACE goes before it.",
 					},
 					options: []option{{"or-create", "", "create the workspace when there is none of this name"}},
+					idle:    noValues,
 					examples: []example{
 						{"tofa workspace select default", "Go back to the first state."},
 						{"TOFA_WORKSPACE=staging tofa plan", "Use another workspace for one command."},
@@ -688,6 +716,7 @@ func commands() []*command {
 					description: []string{
 						"It is the default one, the one that was selected, or the one that TOFA_WORKSPACE names.",
 					},
+					idle:    noValues,
 					related: []string{"workspace list"},
 					run:     withoutInput(showWorkspace),
 				},

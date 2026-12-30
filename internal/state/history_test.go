@@ -220,7 +220,7 @@ func TestHistoryIsMovedAndConverted(t *testing.T) {
 	move := func(to *state.Bucket, inClear bool) {
 		t.Helper()
 		p.inClear = inClear
-		if _, _, err := state.Move(p.dir, p.key, to, inClear, state.Entry{Command: "migrate"}); err != nil {
+		if _, _, err := state.Move(p.dir, p.key, to, inClear, state.Entry{Command: "migrate"}, nil); err != nil {
 			t.Fatal(err)
 		}
 		for _, one := range []*state.Bucket{nil, &bucket} {

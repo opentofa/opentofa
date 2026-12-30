@@ -28,9 +28,10 @@ type command struct {
 	// description is made of paragraphs. The details are only in the manual page.
 	description, details []string
 	options              []option
-	// refused are the options that only have an error, which tells what to do.
-	refused  []string
-	examples []example
+	// idle are the options of tofu that change nothing here, and refused those that are an
+	// error. Their texts tell why.
+	idle, refused []option
+	examples      []example
 	// related are the names of the commands that the manual page also refers to.
 	related []string
 	// lines tells that the command can write what it tells as lines of JSON.
@@ -153,9 +154,8 @@ func parse(flags *flagSet, args []string, stderr io.Writer, subcommands ...*cli.
 		addNoColor(flags)
 	} else {
 		addCommon(flags, viewOf(stderr))
-		if one := commandNamed(commands(), flags.name); one != nil && one.lines {
-			flags.BoolVar(&viewOf(stderr).eventsOut, "json")
-			flags.StringVar(&viewOf(stderr).eventsFile, "json-into")
+		if one := commandNamed(commands(), flags.name); one != nil {
+			one.addOptions(flags, viewOf(stderr))
 		}
 	}
 	if whenParsed != nil {

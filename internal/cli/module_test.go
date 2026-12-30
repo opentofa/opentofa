@@ -303,7 +303,7 @@ func TestGet(t *testing.T) {
 	wantContains(t, stderr, "does not use github.com/org/other")
 	_, stderr = run(t, ExitError, "", "-chdir="+dir, "get", "-allow-unsigned", "hashicorp/random")
 	wantContains(t, stderr, "does not use hashicorp/random")
-	run(t, ExitError, "", "-chdir="+dir, "get", "-var", "a=b")
+	run(t, ExitOK, "", "-chdir="+dir, "get", "-var", "a=b")
 	run(t, ExitError, "", "get", lock)
 	stdout, _ = run(t, ExitOK, "", "-chdir="+configure(t, "locals {}\n"), "get")
 	wantContains(t, stdout, "no remote module to install")

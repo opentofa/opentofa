@@ -180,7 +180,7 @@ func TestHistoryOfAMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	rewrite(t, dir, stateBlock(server)+string(text))
-	run(t, ExitOK, "", "-chdir="+dir, "init", "-migrate-state")
+	run(t, ExitOK, "", "-chdir="+dir, "init", "-force-copy")
 	wantLast(t, dir, "init -migrate-state done")
 	if entries := entriesOf(t, dir); len(entries) != 2 || entries[1].Command != "apply" {
 		t.Errorf("got %+v, want the first command too", entries)

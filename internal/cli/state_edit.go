@@ -316,9 +316,6 @@ func pullState(args []string, stdout, stderr io.Writer) int {
 	if !ok {
 		return code
 	}
-	if len(from.inputs) > 0 {
-		return usageError(stderr, "state pull has no -var: it needs no value")
-	}
 	saved, err := storeOf(from)
 	if err != nil {
 		return failure(stderr, err)

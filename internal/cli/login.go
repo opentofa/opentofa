@@ -49,6 +49,9 @@ func readToken(host string, stdin io.Reader, stderr io.Writer) (token string, er
 	if !isTerminal(stdin) {
 		return token, read()
 	}
+	if viewOf(stderr).asksNothing {
+		return "", errors.New("nothing is asked with -input=false: give the token on the standard input")
+	}
 	_ = printTo(stderr, "Token for "+host+", which is not shown: ")
 	err = withoutEcho(stdin.(*os.File), read)
 	_ = printTo(stderr, "\n")

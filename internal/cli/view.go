@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/hashicorp/hcl/v2"
@@ -26,6 +27,12 @@ type view struct {
 	eachWarning, eachError bool
 	// sensitive shows the sensitive values.
 	sensitive bool
+	// unlocked leaves the state without a lock, and lockTimeout is how long to wait for the one
+	// of another command.
+	unlocked    bool
+	lockTimeout time.Duration
+	// asksNothing tells that a question is an error.
+	asksNothing bool
 	// events are the lines of JSON, nil without any: on the output, stdout, or in a file.
 	// onlyEvents tells that they come instead of the texts.
 	events      *events

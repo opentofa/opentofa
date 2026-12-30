@@ -77,8 +77,9 @@ type bucketFiles struct {
 	// tag is the version of the state that was read or written last, empty when
 	// there was none.
 	tag string
-	// held is the lock, nil when it is not held.
-	held *heldLock
+	// held is the lock, nil when it is not held. unlocked tells that the command wants none.
+	held     *heldLock
+	unlocked bool
 	// broken is why the last write failed. The contents that wait for the next
 	// state, and the sums of the states that were sent, are those of unsent.go.
 	broken  error

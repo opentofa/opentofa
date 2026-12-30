@@ -25,6 +25,8 @@ type flagSet struct {
 	// line is the command line, after the name of the command.
 	line []string
 	help bool
+	// refused tells why an option of the command line is refused.
+	refused string
 }
 
 // newFlags returns the options of a command, which all have the one of the help.
@@ -178,6 +180,8 @@ func (f *flagSet) parse(args []string, subcommands ...*cli.Command) error {
 	switch {
 	case f.help:
 		return errHelp
+	case f.refused != "":
+		return errors.New(f.refused)
 	case err != nil:
 		return errors.New(strings.ReplaceAll(err.Error(), quotedGuard, ""))
 	}

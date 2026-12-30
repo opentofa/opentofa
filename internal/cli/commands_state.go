@@ -15,6 +15,7 @@ func stateCommands() []*command {
 				"With an ADDRESS, list only what it names: a resource with its instances, such as file.motd, what a module has, such as module.web, or what is on a host, such as host.web1. An address that names nothing is an error.",
 			},
 			options: []option{unitOption},
+			idle:    noValues,
 			examples: []example{
 				{"tofa state list module.web", "List what a module has."},
 				{"tofa state list host.web1", "List what is on a host."},
@@ -28,7 +29,8 @@ func stateCommands() []*command {
 			description: []string{
 				"SOURCE is the address of a resource, with all its instances or with the key of one, of an action or of a module. The type stays the same. What depends on it follows. Nothing else is changed: the configuration must have the new address.",
 			},
-			options: []option{trialOption, unitOption},
+			options: []option{trialOption, unitOption, lockOption, lockTimeoutOption},
+			idle:    noValues,
 			details: []string{
 				"The state that was there is copied in .tofa/backups first. To do the same for everyone who uses the configuration, declare a moved block: it is planned and reviewed as any change.",
 			},
@@ -46,7 +48,7 @@ func stateCommands() []*command {
 				"It is encrypted with the key of the states, unless the configuration keeps it in clear: it then has all the secrets. tofa show shows it without them.",
 			},
 			options: []option{unitOption},
-			refused: []string{"var"},
+			idle:    noValues,
 			details: []string{
 				"Whatever state it was, a later state push takes it: it is a way to keep a copy elsewhere.",
 			},
@@ -63,7 +65,8 @@ func stateCommands() []*command {
 				"FILE is what state pull wrote, one of the copies in .tofa/backups, or a state in clear. Given -, it is read from the standard input. A state that is older, or the one of something else, is refused.",
 				"It is not push, which sends the state that a former command could not send.",
 			},
-			options: []option{{"force", "", "replace the state even by an older one"}, unitOption},
+			options: []option{{"force", "", "replace the state even by an older one"}, unitOption, lockOption, lockTimeoutOption},
+			idle:    noValues,
 			details: []string{
 				"The number of the state grows, so that a plan that was saved before is refused. The state that was there is copied in .tofa/backups first. The contents that tofa keeps to show the differences are not in a state: they come back with the next changes.",
 			},
@@ -79,7 +82,8 @@ func stateCommands() []*command {
 			description: []string{
 				"FROM and TO are the names that the configuration gives to the providers, such as random, and not their addresses: the state only has the names.",
 			},
-			options: []option{approveOption, unitOption},
+			options: []option{approveOption, unitOption, lockOption, lockTimeoutOption},
+			idle:    noValues,
 			details: []string{
 				"The state that was there is copied in .tofa/backups first. The new provider must have the types of the former one. The address of a provider, such as registry.opentofu.org/hashicorp/random, is only in the configuration and in .tofa.lock.hcl: a change there needs tofa init, and nothing in the state.",
 			},
@@ -94,7 +98,8 @@ func stateCommands() []*command {
 			description: []string{
 				"Each ADDRESS is one that state list knows: a resource with its instances, such as file.motd, a module or a host, such as host.web1. Nothing is deleted: only the state changes.",
 			},
-			options: []option{trialOption, unitOption},
+			options: []option{trialOption, unitOption, lockOption, lockTimeoutOption},
+			idle:    noValues,
 			details: []string{
 				"The state that was there is copied in .tofa/backups first. A resource that is still declared is created by the next apply, or adopted if it is already right. To do the same for everyone who uses the configuration, declare a removed block.",
 				"To delete it from the machine too, remove it from the configuration and apply. When waves stopped on a host, the next apply no longer starts with it.",
@@ -113,6 +118,7 @@ func stateCommands() []*command {
 				"The sensitive values are hidden.",
 			},
 			options: []option{{"json", "", "write them as JSON, as they are in tofa show -json"}, unitOption},
+			idle:    noValues,
 			examples: []example{
 				{"tofa state show 'file.motd[\"web1\"]'", "Show an instance. The quotes keep the shell from changing the address."},
 			},

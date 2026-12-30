@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -124,6 +125,13 @@ func parseArguments(flags *flagSet, args []string, least, most int, missing stri
 // addSource adds the options that tell which configuration a command works on.
 func addSource(flags *flagSet, from *source) {
 	*from = source{dir: ".", inputs: map[string]string{}}
+	one := commandNamed(commands(), flags.name)
+	if one.wants("unit") {
+		flags.StringVar(&from.unitName, "unit")
+	}
+	if !one.wants("var") {
+		return
+	}
 	flags.Func("var", func(text string) error {
 		name, value, ok := strings.Cut(text, "=")
 		if !ok || name == "" {
@@ -132,7 +140,11 @@ func addSource(flags *flagSet, from *source) {
 		from.inputs[name] = value
 		return nil
 	})
-	flags.StringVar(&from.unitName, "unit")
+}
+
+// wants tells whether a command does something with an option.
+func (c *command) wants(name string) bool {
+	return slices.ContainsFunc(c.options, func(one option) bool { return one.name == name })
 }
 
 // parseNamed parses the arguments of a command that takes a name. The text tells what is

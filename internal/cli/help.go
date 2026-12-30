@@ -84,7 +84,7 @@ func (c *command) synopsis() string {
 
 // allOptions are the options of a command, with those that every one has.
 func (c *command) allOptions() []option {
-	list := append(slices.Clone(c.options), commonOptions()...)
+	list := slices.Concat(c.options, c.idle, commonOptions())
 	if c.lines {
 		list = append(list,
 			option{"json", "", "write what the command tells as JSON, one object on each line"},

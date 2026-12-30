@@ -278,8 +278,8 @@ func orPlan(command string) string {
 
 // confirm asks whether to go on; only yes is a yes.
 func confirm(stdin io.Reader, stdout io.Writer, question string) bool {
-	if viewOf(stdout).onlyEvents {
-		_ = printTo(stdout, "This needs a yes, and -json asks nothing: give the option that confirms it.\n")
+	if shown := viewOf(stdout); shown.onlyEvents || shown.asksNothing {
+		_ = printTo(stdout, "This needs a yes, and nothing is asked with -json or -input=false: give the option that confirms it.\n")
 		return false
 	}
 	tell(stdout, "info", question, "", nil)

@@ -235,6 +235,26 @@ func (s *Store) Lock() (unlock func() error, err error) {
 	return unlock, nil
 }
 
+// WithoutLock is Lock for a command that must not wait for the others: nothing keeps them from
+// changing the state at the same time.
+func (s *Store) WithoutLock() error {
+	switch files := s.files.(type) {
+	case *bucketFiles:
+		if err := files.without(); err != nil {
+			return err
+		}
+	case localFiles:
+		if err := os.MkdirAll(string(files), 0o700); err != nil {
+			return err
+		}
+	}
+	logging.Info("state not locked, as it was asked", "lock", s.files.path(lockName))
+	if s.locked != nil {
+		return s.locked()
+	}
+	return nil
+}
+
 // Read returns the state, empty when nothing was applied yet. Both forms are read,
 // first the one that the store writes: an interrupted conversion leaves the same
 // state in both.

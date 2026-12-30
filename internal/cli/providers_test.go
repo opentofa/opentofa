@@ -69,8 +69,8 @@ func TestProviders(t *testing.T) {
 			t.Errorf("%s: got %.300s", one, stdout)
 		}
 	}
-	run(t, ExitError, "", "-chdir="+dir, "providers", "-var", "a=b")
-	run(t, ExitError, "", "-chdir="+dir, "providers", "schema", "-var", "a=b")
+	run(t, ExitOK, "", "-chdir="+dir, "providers", "-var", "a=b")
+	run(t, ExitOK, "", "-chdir="+dir, "providers", "schema", "-var", "a=b")
 }
 
 func TestProvidersLock(t *testing.T) {

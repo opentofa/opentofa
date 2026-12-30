@@ -74,11 +74,11 @@ func TestMigrate(t *testing.T) {
 			_, stderr := run(t, ExitError, "", append([]string{"-chdir=" + dir}, command...)...)
 			wantContains(t, stderr, "tofa init -migrate-state")
 		}
-		stdout, _ := run(t, ExitOK, "", "-chdir="+dir, "init", "-migrate-state")
+		stdout, _ := run(t, ExitOK, "", "-chdir="+dir, "init", "-force-copy")
 		wantContains(t, stdout, "The state was ")
 		stdout, _ = run(t, ExitOK, "", "-chdir="+dir, "plan")
 		wantContains(t, stdout, "No changes")
-		stdout, _ = run(t, ExitOK, "", "-chdir="+dir, "init", "-migrate-state")
+		stdout, _ = run(t, ExitOK, "", "-chdir="+dir, "init", "-force-copy")
 		wantContains(t, stdout, "it is not moved")
 	}
 }

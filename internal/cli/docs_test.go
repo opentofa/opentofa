@@ -132,7 +132,7 @@ func TestDocsErrors(t *testing.T) {
 	_, stderr = run(t, ExitError, "", "-chdir="+t.TempDir(), "docs")
 	wantContains(t, stderr, "No configuration file")
 	_, stderr = run(t, ExitError, "", "docs", "-var", "a=b")
-	wantContains(t, stderr, "no -var")
+	wantContains(t, stderr, "not defined: -var")
 }
 
 func TestProse(t *testing.T) {

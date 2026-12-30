@@ -203,7 +203,7 @@ func TestMigrateInClear(t *testing.T) {
 	dir := configure(t, inClear+text)
 	run(t, ExitOK, "", "-chdir="+dir, "apply", "-auto-approve")
 	rewrite(t, dir, bucketInClear(server)+text)
-	stdout, _ := run(t, ExitOK, "", "-chdir="+dir, "init", "-migrate-state")
+	stdout, _ := run(t, ExitOK, "", "-chdir="+dir, "init", "-force-copy")
 	wantContains(t, stdout, "The state was on this computer. It is now where the configuration keeps it, in clear: whoever")
 	wantAbsent(t, key)
 
@@ -214,7 +214,7 @@ func TestMigrateInClear(t *testing.T) {
 		wantContains(t, stderr, "is not encrypted, and the configuration expects it to be")
 	}
 	wantAbsent(t, key)
-	stdout, stderr := run(t, ExitOK, "", "-chdir="+other, "init", "-migrate-state")
+	stdout, stderr := run(t, ExitOK, "", "-chdir="+other, "init", "-force-copy")
 	wantContains(t, stdout, "It is now where the configuration keeps it.")
 	wantContains(t, stderr, "encrypted with a new key")
 	for name, content := range server.Objects() {

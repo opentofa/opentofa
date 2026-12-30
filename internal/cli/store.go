@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/hashicorp/hcl/v2"
 
@@ -115,7 +116,15 @@ func storeOf(from source) (*state.Store, error) {
 // lock locks a state until the returned function is called, or a signal ends the
 // command.
 func lock(saved *state.Store, stderr io.Writer) (unlock func(), err error) {
-	release, err := saved.Lock()
+	if viewOf(stderr).unlocked {
+		_ = printTo(stderr, paint(stderr, yellow, "Warning:")+" the state is not locked: another command may change it at the same time.\n")
+		return func() {}, saved.WithoutLock()
+	}
+	var release func() error
+	err = whileLocked(stderr, func() (err error) {
+		release, err = saved.Lock()
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -126,6 +135,25 @@ func lock(saved *state.Store, stderr io.Writer) (unlock func(), err error) {
 			failure(stderr, err)
 		}
 	}, nil
+}
+
+// lockPause is the time between two tries to lock a state.
+var lockPause = time.Second
+
+// whileLocked tries something that needs the lock of a state, until the lock is free or the
+// options want no more waiting.
+func whileLocked(stderr io.Writer, try func() error) error {
+	patience := viewOf(stderr).lockTimeout
+	limit := time.Now().Add(patience)
+	err := try()
+	if errors.Is(err, state.ErrLocked) && patience > 0 {
+		progress(stderr, "The state is locked: waiting for "+patience.String()+" at most.\n")
+	}
+	for errors.Is(err, state.ErrLocked) && time.Now().Before(limit) {
+		time.Sleep(min(lockPause, time.Until(limit)))
+		err = try()
+	}
+	return err
 }
 
 // remoteOutputs reads the outputs of the state of another configuration. It does

@@ -30,12 +30,6 @@ func test(args []string, stdout, stderr io.Writer) int {
 	if from.sshConfig != "" && len(machines) == 0 {
 		return usageError(stderr, "-ssh-config is only for the machines given with -machine")
 	}
-	if from.unitName != "" {
-		return usageError(stderr, "test has no -unit: run it in the directory of the source of the unit, with -chdir")
-	}
-	if len(from.inputs) > 0 {
-		return usageError(stderr, "test has no -var: the files of the tests give the values")
-	}
 	tests, diags := config.LoadTests(from.dir)
 	failed := func(diags hcl.Diagnostics) int { return report(stderr, &config.Config{Files: tests.Files}, diags) }
 	if diags.HasErrors() {
