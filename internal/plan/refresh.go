@@ -20,16 +20,21 @@ import (
 type Options struct {
 	// RefreshOnly only records in the state what is there.
 	RefreshOnly bool `json:"refresh_only,omitempty"`
+	// Destroy removes all that is managed.
+	Destroy bool `json:"destroy,omitempty"`
 }
 
 // Recalls tells that the objects of the providers are taken as the state has them, as
 // no change of them is planned.
-func (o Options) Recalls() bool { return o.RefreshOnly }
+func (o Options) Recalls() bool { return o.RefreshOnly || o.Destroy }
 
 // Plan makes the plan that the options ask for.
 func (o Options) Plan(configuration *config.Config, store *state.Store, connect Connect) (*Plan, hcl.Diagnostics) {
-	if o.RefreshOnly {
+	switch {
+	case o.RefreshOnly:
 		return refreshed(configuration, store, connect)
+	case o.Destroy:
+		return Destroy(configuration, store, connect)
 	}
 	return New(configuration, store, connect)
 }

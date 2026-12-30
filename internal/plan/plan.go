@@ -318,7 +318,11 @@ func New(configuration *config.Config, store *state.Store, connect Connect) (_ *
 func Destroy(configuration *config.Config, store *state.Store, connect Connect) (*Plan, hcl.Diagnostics) {
 	empty := *configuration
 	empty.Resources, empty.Order, empty.Actions, empty.Outputs, empty.Conditions = nil, nil, nil, nil, nil
-	return New(&empty, store, connect)
+	plan, diags := New(&empty, store, connect)
+	if plan != nil {
+		plan.options = Options{Destroy: true}
+	}
+	return plan, diags
 }
 
 // savedState returns the state, which the engine already has if it compares.

@@ -28,8 +28,10 @@ const describedFormat = 1
 type description struct {
 	Format int `json:"format"`
 	// Version is the one of tofa.
-	Version string              `json:"tofa_version"`
-	MadeAt  time.Time           `json:"made_at"`
+	Version string    `json:"tofa_version"`
+	MadeAt  time.Time `json:"made_at"`
+	// Destroy tells that the plan removes all that is managed.
+	Destroy bool                `json:"destroy,omitempty"`
 	Changes []changeDescription `json:"changes"`
 	// Unchanged holds what is managed, or declared, and stays as it is.
 	Unchanged []changeDescription          `json:"unchanged"`
@@ -114,7 +116,7 @@ func (p *Plan) Describe() ([]byte, error) { return p.describe(p.date()) }
 
 // describe returns the changes of the plan as JSON.
 func (p *Plan) describe(madeAt time.Time) ([]byte, error) {
-	shown := description{Format: describedFormat, Version: version.Version, MadeAt: madeAt, Changes: []changeDescription{}, Unchanged: []changeDescription{}, Outputs: map[string]outputDescription{}}
+	shown := description{Format: describedFormat, Version: version.Version, MadeAt: madeAt, Destroy: p.options.Destroy, Changes: []changeDescription{}, Unchanged: []changeDescription{}, Outputs: map[string]outputDescription{}}
 	for _, change := range p.Changes {
 		one := changeDescription{Address: change.Address, Host: change.Host, Action: change.Action, Former: change.Former, Drifted: change.Drifted, Spared: change.rules.Spared && (change.Action == Replace || change.Action == Forget), Purged: change.purges(), Unanswered: change.unanswered != nil, TriggeredBy: slices.Concat(change.causes, change.removals, change.replacedBy), ReplaceReason: change.asked}
 		var err error
