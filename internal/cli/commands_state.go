@@ -63,6 +63,15 @@ func stateCommands() []*command {
 				"Each ADDRESS is one that state list knows: a resource with its instances, such as file.motd, a module or a host, such as host.web1. Nothing is deleted: only the state changes.",
 			},
 			options: []option{trialOption, unitOption},
+			details: []string{
+				"The state that was there is copied in .tofa/backups first. A resource that is still declared is created by the next apply, or adopted if it is already right. To do the same for everyone who uses the configuration, declare a removed block.",
+				"To delete it from the machine too, remove it from the configuration and apply.",
+			},
+			examples: []example{
+				{"tofa state rm module.web", "Stop managing all that a module has."},
+				{"tofa state rm host.web1", "Forget all that was on a machine that no longer exists."},
+			},
+			related: []string{"destroy", "import", "state list"},
 			run:     withoutInput(removeState),
 		},
 		{

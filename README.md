@@ -35,7 +35,7 @@ tofa state list                   # list the addresses of what is managed
 tofa state show ADDRESS           # show what the state has about one of them
 tofa state pull                   # write the whole state, as it is kept
 tofa state push FILE              # replace the whole state
-tofa state rm NAME                # stop managing a resource or a host
+tofa state rm ADDRESS...          # stop managing resources, a module or a host
 tofa import ADDRESS ID            # start managing an object that exists
 tofa discover HOST -package=NAME  # write what declares a package as it is
 tofa init -migrate-state          # move the state to where the configuration keeps it
@@ -2147,6 +2147,15 @@ sends the state that a former command could not send to its bucket.
 The commands that change the state by hand first copy it in `.tofa/backups/`, on this
 computer even when the state is in a bucket, and tell how to put it back. The last ten
 copies are kept, encrypted as the state. A copy that was made in clear stays in clear.
+
+### Changing the state by hand
+
+These commands change the state only: they reach no machine and no provider. A `moved` or a
+`removed` block does the same for everyone who uses the configuration, and is planned
+first. `-dry-run` only tells what would be done.
+
+`tofa state rm` stops managing what each address names, as `tofa state list` does, or
+nothing when one of them names nothing.
 
 ### State in clear
 
