@@ -3406,6 +3406,7 @@ tofa workspace new staging                     # create it and select it
 tofa apply -var env=staging                   # work on its state
 tofa workspace list                            # the selected one has a star
 tofa workspace select default                  # go back
+tofa workspace select -or-create review-12    # select it, or create it first
 TOFA_WORKSPACE=staging tofa output             # for one command
 tofa workspace delete staging
 ```
@@ -3414,7 +3415,8 @@ The default workspace is the state that a configuration has without workspaces. 
 another one is in `.tofa/workspaces/NAME/`, or under `PATH/workspaces/NAME` in a bucket. The
 selection stays on the computer. `plan` and `apply` tell which workspace they work on when it is
 not the default one, and a saved plan is applied to the workspace it was made for. A name that
-does not exist is an error.
+does not exist is an error, except for `select -or-create`, which then does the same as `new` and
+tells it. When the workspaces of a bucket cannot be listed, it creates nothing.
 
 All the workspaces have the same hosts and the same resources: give other values to the
 variables, or two workspaces manage the same file of the same machine, and each one undoes what
