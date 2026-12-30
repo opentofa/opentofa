@@ -112,6 +112,8 @@ type Server struct {
 	pages  map[string]http.HandlerFunc
 	asked  []string
 	list   map[string][]any
+	// credentials tells that a request had one.
+	credentials bool
 }
 
 // NewServer returns a registry without any provider.
@@ -121,6 +123,7 @@ func NewServer(t *testing.T) *Server {
 	s.server = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.mutex.Lock()
 		s.asked = append(s.asked, r.URL.Path)
+		s.credentials = s.credentials || r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != ""
 		page, ok := s.pages[r.URL.Path]
 		s.mutex.Unlock()
 		if !ok {
