@@ -61,6 +61,7 @@ tofa plan -unit=NAME                 # of a stack, work on one unit only
 tofa plan -ssh-config=FILE           # give a configuration file to ssh
 tofa plan -no-color                  # show no color, with any command
 tofa -chdir=DIR plan                 # go to a directory first, with any command
+tofa completion SHELL                # write the completion script of bash, zsh or fish
 tofa version                         # show the version, and those of the providers; -json too
 tofa -help                           # show the commands
 tofa plan -help                      # show the options of a command, any of them
@@ -2712,6 +2713,48 @@ man tofa-plan
 
 The help and the pages have the same source, `internal/cli/commands.go`, and the tests
 fail when an option of a command is not there.
+
+## Shell completion
+
+`tofa completion bash`, `zsh` or `fish` writes a script that completes the commands, their
+options, the platforms, and the files or the directories where one is expected. It only
+writes on the standard output: put the script where the shell looks for it.
+
+For bash, with the package `bash-completion`, or from `~/.bashrc` without it:
+
+```bash
+mkdir -p ~/.local/share/bash-completion/completions
+tofa completion bash >~/.local/share/bash-completion/completions/tofa
+
+source <(tofa completion bash)   # in ~/.bashrc, bash 4 or later
+```
+
+For zsh, in a directory of `fpath`, which `~/.zshrc` names before `compinit`:
+
+```zsh
+mkdir -p ~/.zfunc
+tofa completion zsh >~/.zfunc/_tofa
+
+fpath=(~/.zfunc $fpath)          # in ~/.zshrc
+autoload -Uz compinit && compinit
+```
+
+For fish:
+
+```fish
+mkdir -p ~/.config/fish/completions
+tofa completion fish >~/.config/fish/completions/tofa.fish
+```
+
+- The script holds the commands of the version that wrote it: write it again after an update.
+  It never runs `tofa`, so that a completion reaches nothing, needs no key and changes
+  nothing.
+- The options are proposed after a `-`, and where `tofa` accepts them: before the
+  arguments for most of the commands.
+- The names of the resources, of the units and of the workspaces are not completed. After
+  `-chdir`, neither are the paths, which start from another directory.
+- The scripts are also in the directory `completions` of the
+  [release archives](#release-archives), and `make completions` writes them there.
 
 ## Development
 
