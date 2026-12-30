@@ -29,6 +29,14 @@ func stateCommands() []*command {
 				"SOURCE is the address of a resource, with all its instances or with the key of one, of an action or of a module. The type stays the same. What depends on it follows. Nothing else is changed: the configuration must have the new address.",
 			},
 			options: []option{trialOption, unitOption},
+			details: []string{
+				"The state that was there is copied in .tofa/backups first. To do the same for everyone who uses the configuration, declare a moved block: it is planned and reviewed as any change.",
+			},
+			examples: []example{
+				{"tofa state mv file.motd file.welcome", "Follow the new name of a resource."},
+				{"tofa state mv file.motd 'file.motd[\"web1\"]'", "Follow the for_each that a resource now has."},
+			},
+			related: []string{"state list"},
 			run:     withoutInput(moveState),
 		},
 		{

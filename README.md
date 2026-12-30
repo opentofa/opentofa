@@ -35,6 +35,7 @@ tofa state list                   # list the addresses of what is managed
 tofa state show ADDRESS           # show what the state has about one of them
 tofa state pull                   # write the whole state, as it is kept
 tofa state push FILE              # replace the whole state
+tofa state mv FROM TO             # give another address to what is managed
 tofa state rm ADDRESS...          # stop managing resources, a module or a host
 tofa import ADDRESS ID            # start managing an object that exists
 tofa discover HOST -package=NAME  # write what declares a package as it is
@@ -2156,6 +2157,16 @@ first. `-dry-run` only tells what would be done.
 
 `tofa state rm` stops managing what each address names, as `tofa state list` does, or
 nothing when one of them names nothing.
+
+`tofa state mv` gives another address to a resource with all its instances, to one
+instance, to an action or to a module. What depends on it follows. The type stays the same,
+and an address that is already in the state is refused.
+
+```bash
+tofa state mv file.motd file.welcome
+tofa state mv file.motd 'file.motd["web1"]'
+tofa state mv module.web module.site
+```
 
 ### State in clear
 
