@@ -29,21 +29,61 @@ func globalOptions() []option {
 func overview() string {
 	var text strings.Builder
 	text.WriteString("Usage: tofa [global options] COMMAND [options] [arguments]\n")
-	for _, group := range []struct {
-		title string
-		main  bool
-	}{{"Main commands", true}, {"All other commands", false}} {
+	for _, group := range groups() {
 		text.WriteString("\n" + group.title + ":\n")
-		for _, one := range commands() {
-			if one.main == group.main {
-				writeEntry(&text, one.name, 12, one.summary)
-			}
+		for _, one := range group.commands {
+			writeEntry(&text, one.name, 12, one.summary)
 		}
 	}
 	text.WriteString("\nGlobal options, before the name of the command:\n")
 	writeOptions(&text, globalOptions(), "")
 	text.WriteString("\nFor the help of a command: tofa COMMAND -help\n")
 	return text.String()
+}
+
+// group is a part of the commands, under a title.
+type group struct {
+	title    string
+	commands []*command
+}
+
+// groups returns the commands as the help shows them.
+func groups() []group {
+	list := []group{{title: "Main commands"}, {title: "All other commands"}, {title: "Commands that tofu does not have"}}
+	for _, one := range commands() {
+		at := 1
+		switch {
+		case one.main:
+			at = 0
+		case one.isOwn():
+			at = 2
+		}
+		list[at].commands = append(list[at].commands, one)
+	}
+	return list
+}
+
+// isOwn tells whether tofu does not have a command.
+func (c *command) isOwn() bool {
+	return slices.Contains([]string{"completion", "discover", "docs", "history", "push", "run"}, c.name)
+}
+
+// ownOptions returns the options of a command of tofu that tofu does not have, and the other
+// ones.
+func (c *command) ownOptions() (own, others []option) {
+	names := []string{"allow-unsigned", "host", "label", "machine", "max-failures", "ssh-config", "unit", "wave"}
+	if c.name == "init" {
+		// Other commands of tofu have them.
+		names = append(names, "plan", "platform")
+	}
+	for _, one := range c.allOptions() {
+		if !c.isOwn() && slices.Contains(names, one.name) {
+			own = append(own, one)
+		} else {
+			others = append(others, one)
+		}
+	}
+	return own, others
 }
 
 // help is what -help shows of a command.
@@ -60,7 +100,12 @@ func (c *command) help() string {
 		}
 	}
 	text.WriteString("\nOptions:\n")
-	writeOptions(&text, c.allOptions(), "\n")
+	own, others := c.ownOptions()
+	writeOptions(&text, others, "\n")
+	if len(own) > 0 {
+		text.WriteString("\nOptions that tofu does not have:\n")
+		writeOptions(&text, own, "\n")
+	}
 	if len(c.examples) > 0 {
 		text.WriteString("\nExamples:\n")
 		for _, one := range c.examples {

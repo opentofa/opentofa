@@ -4,7 +4,6 @@
 package cli
 
 import (
-	"slices"
 	"strings"
 
 	"github.com/opentofa/opentofa/internal/version"
@@ -147,12 +146,9 @@ func overviewPage() string {
 		"tofa manages machines, and the objects of the providers of Terraform and OpenTofu, from a configuration written in HCL. It shows a plan of the changes, makes them once they are confirmed, and keeps in a state what it manages.",
 		"Each command has its own page, and its own help with -help. The options have one dash or two, and can be before the arguments or after them.",
 	})
-	for _, group := range []struct {
-		title string
-		main  bool
-	}{{"MAIN COMMANDS", true}, {"OTHER COMMANDS", false}} {
-		page.section(group.title)
-		page.commands(slices.DeleteFunc(commands(), func(one *command) bool { return one.main != group.main }))
+	for _, group := range groups() {
+		page.section(strings.ToUpper(group.title))
+		page.commands(group.commands)
 	}
 	page.section("GLOBAL OPTIONS")
 	page.line("They come before the name of the command.")
@@ -191,7 +187,12 @@ func (c *command) manPage(parent *command) string {
 		page.commands(c.subcommands)
 	}
 	page.section("OPTIONS")
-	page.options(c.allOptions())
+	own, others := c.ownOptions()
+	page.options(others)
+	if len(own) > 0 {
+		page.section("OPTIONS THAT TOFU DOES NOT HAVE")
+		page.options(own)
+	}
 	if len(c.examples) > 0 {
 		page.section("EXAMPLES")
 		for _, one := range c.examples {

@@ -364,7 +364,7 @@ func commands() []*command {
 				"An arrow goes from what waits to what it waits for.",
 			},
 			options: []option{{"type", "TYPE", "draw this operation: plan, plan-refresh-only for what is managed, plan-destroy for the order in which destroy removes it, or apply for the changes of a saved plan. It is plan by default, or apply with -plan"}, {"plan", "FILE", "draw this saved plan, instead of the configuration"}, varOption, varFileOption, unitOption},
-			idle:    []option{{"draw-cycles", "", "changes nothing: a cycle is an error, which names all that is in it"}, {"module-depth", "NUMBER", "changes nothing: the modules are always drawn"}},
+			idle:    []option{{"draw-cycles", "", "changes nothing: a cycle is an error, which names all that is in it"}, {"module-depth", "N", "changes nothing: the modules are always drawn"}},
 			details: []string{
 				"As validate, it reaches no machine and needs no value for the variables. With -type=plan-destroy, it reads the state.",
 			},
