@@ -322,6 +322,19 @@ resource "archive" "tool" {
 A file whose sum is not `sha256` is never put in place. The machine downloads
 it with its own `curl` or `wget`.
 
+`url` can also be a repository of an OCI registry, such as
+`oci://ghcr.io/owner/name` or `oci://registry-1.docker.io/library/busybox`. It has no
+tag: `sha256` names the file in the repository, which is one of its blobs, such as
+a file pushed with `oras push`.
+
+- Only what is public can be downloaded. When the registry asks for a token, the machine
+  gets an anonymous one: no password nor token of yours is used, and the
+  configuration of its `curl` is not read.
+- The machine needs `curl`: `wget` would show the token to the other users of the
+  machine, or send it to the server that keeps the files.
+- Everything goes over https, except with a registry of the machine itself, such as
+  `oci://localhost:5000/name`, which is reached over http.
+
 An archive is a `.tar`, a `.tar.gz`, a `.tgz` or a `.zip`. Another `sha256`
 replaces the whole directory, with what was added to it: keep data elsewhere.
 Changes made by hand inside are not seen, and a directory that does not come
