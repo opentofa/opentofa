@@ -1532,14 +1532,14 @@ trust "github.com/org" {
 }
 
 providers {
-  demo = { source = "github.com/org/tofu-demo", version = "~> 1.0" }
+  demo = { source = "github.com/org/tofa-demo", version = "~> 1.0" }
 }
 ```
 
 ```console
 $ tofa init
-github.com/org/tofu-demo//demo 1.0.0: downloading
-github.com/org/tofu-demo//demo 1.0.0: installed, signed by E3E6E43D84CB852EADB0051D0C0AF313E5FD9F80
+github.com/org/tofa-demo//demo 1.0.0: downloading
+github.com/org/tofa-demo//demo 1.0.0: installed, signed by E3E6E43D84CB852EADB0051D0C0AF313E5FD9F80
 The versions are in .tofa.lock.hcl: commit this file.
 ```
 
@@ -1558,7 +1558,7 @@ The versions are in .tofa.lock.hcl: commit this file.
   key that is not declared or that was revoked, an altered file, and a release whose files are no
   longer those of the lock file, even when its owner signed them again.
 - Without a key, or without a signature, `init` shows which key signed and what to
-  write. `tofa init -allow-unsigned=github.com/org/tofu-demo` accepts the version without
+  write. `tofa init -allow-unsigned=github.com/org/tofa-demo` accepts the version without
   any proof of who made it, and the lock file remembers it. An SSH key of a `trust` block
   signs modules, not releases.
 - `init` asks again, without any network, whether the key of the lock file is still
