@@ -1195,6 +1195,8 @@ removed {
 }
 ```
 
+- `tofa destroy` and `tofa apply -destroy` do not delete what `destroy = false` spares: they end with
+  an error that names it, as nothing manages it any more. `-suppress-forget-errors` accepts it.
 - `from` is the address of a resource or of a module, such as `module.web` or
   `module.web.file.key`, without any key: it counts for all the instances. In a module,
   it names what this module declared.
@@ -1488,6 +1490,27 @@ None of this needs the network. These errors tell what to do:
 | `they were changed` | the files of the cache are not those of the lock file: `init` gets them again |
 | `the tag was moved` | the repository has other files under the same version: ask its owner why |
 | `It is not one of the keys that are trusted` | the module is signed with a key that you did not declare |
+
+### Start from a module
+
+`tofa init -from-module=SOURCE` copies the files of a module, with its subdirectories, in a
+directory that has no `.hcl` file yet, then installs what they need. SOURCE is a directory or a
+remote module, whose version is in the address:
+
+```bash
+mkdir web && cd web
+tofa init -from-module=../modules/web
+tofa init -from-module='github.com/org/modules//web?ref=v1.2.0' -allow-unsigned=github.com/org/modules
+```
+
+- The copy is no longer tied to the module. No file is ever replaced.
+- No configuration has a `trust` block yet: a remote module needs `-allow-unsigned`.
+
+### Install without changing the versions
+
+- `tofa init -lockfile=readonly` fails when `.tofa.lock.hcl` would change, which a CI can use to
+  refuse a lock file that was not committed.
+- `tofa init -get=false` installs the providers only: the remote modules must be there already.
 
 ## Providers
 
@@ -3734,6 +3757,37 @@ machine](#providers-on-a-machine): `tofa` gives it this variable, and its logs c
 through the SSH connection. They are written by the machine, which can put
 anything in them.
 
+## Differences from tofu
+
+The commands, their arguments and their options are those of `tofu` 1.13, with one dash or two.
+A test compares them. The help shows apart what `tofu` does not have.
+
+An option that has nothing to act on is accepted, and the help of the command says that it changes
+nothing. These ones are refused, with the reason:
+
+| Option | Reason |
+| --- | --- |
+| `init -lock=false` | a state is only moved under its lock |
+| `init -backend-config` | the `state` block has all that tells where the state is |
+| `init -plugin-dir`, `providers lock -fs-mirror`, `-net-mirror` and `-oci-mirror` | a provider is only installed with a signature, which these mirrors do not have: see [the copies](#providers) that `providers mirror` makes |
+| `import -config` | the configuration also tells where the state is: `-chdir` chooses it |
+| `-lint` | there are no rules to choose: all the warnings are always shown |
+| `plan -generate-config-out` | there is no `import` block: see [`discover`](#existing-machines) |
+| `console -json` and `-json-into` | it answers with values: `jsonencode` writes one as JSON |
+| `destroy -refresh-only`, `destroy -destroy`, `destroy PLAN` | `destroy` does one thing: `apply` takes the plan that `plan -destroy` saved |
+| `-state`, `-state-out`, `-backup`, `-backup-out` | the state is encrypted in `.tofa` or in a bucket: `state pull` and `state push` read and write it |
+
+What the same options do differently:
+
+- `plan -json` and `show -json FILE` write one document, not lines, and never a sensitive value.
+- `-refresh=false` plans from the state, but `apply` still looks at each object before it changes it.
+- An address that `-target` or `-exclude` does not find is an error.
+- `graph -type=apply` needs `-plan=FILE`.
+- `show PATH` shows a saved plan only; `show -state` shows the state.
+- The files that give values by themselves are `tofa.tfvars` and `*.auto.tfvars`, with their `.json`
+  forms. `terraform.tfvars` is not read.
+- `TF_CLI_ARGS` is not read.
+
 ## Manual pages
 
 `tofa` has a manual page, `tofa(1)`, with the variables of the environment and the
@@ -3782,7 +3836,12 @@ mkdir -p ~/.config/fish/completions
 tofa completion fish >~/.config/fish/completions/tofa.fish
 ```
 
-- The script holds the commands of the version that wrote it: write it again after an update.
+`tofa -install-autocomplete` does it in one command: it adds a line at the end of `~/.bashrc`, of
+`~/.zshrc` and of the `config.fish` of fish, for those that exist. The line runs
+`tofa completion` when the shell starts, so that it follows the updates.
+`tofa -uninstall-autocomplete` removes this line and nothing else.
+
+- A script in a file holds the commands of the version that wrote it: write it again after an update.
   It never runs `tofa`, so that a completion reaches nothing, needs no key and changes
   nothing.
 - The options are proposed after a `-`, and where `tofa` accepts them: before the
