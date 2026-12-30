@@ -147,8 +147,24 @@ func (b *bucketFiles) takeAgain(id string) error {
 	return nil
 }
 
-// take takes the lock of the bucket.
-func (b *bucketFiles) take() error {
+// takes is how many times a command tries to take a lock that others take and free
+// at the same time.
+const takes = 10
+
+// take takes the lock of the bucket. Another command may take it and free it between
+// the time it is read and the time it is replaced: it is then free again.
+func (b *bucketFiles) take() (err error) {
+	for range takes {
+		if err = b.tryTake(); !errors.Is(err, errChanged) {
+			return err
+		}
+	}
+	return err
+}
+
+// tryTake takes the lock as it is read. The error is errChanged when it changed since
+// and nobody holds it.
+func (b *bucketFiles) tryTake() error {
 	current, tag, err := b.readLock()
 	if err != nil {
 		return err
