@@ -29,6 +29,7 @@ tofa apply                           # show the changes, then make them once con
 tofa apply -auto-approve             # make them without asking
 tofa plan -out=FILE                  # save the plan
 tofa plan -json                      # show the changes to another program
+tofa plan -destroy                   # show what destroy removes
 tofa show FILE                       # show a saved plan
 tofa show                            # show the state, for a person
 tofa apply FILE                      # make its changes, without asking
@@ -1743,6 +1744,7 @@ tofa show -json web.plan | jq -r '.changes[]
 | --- | --- |
 | `format`, `tofa_version` | `1` and the version |
 | `made_at` | when the plan was made |
+| `destroy` | `true` when the plan removes all that is managed, absent otherwise |
 | `changes` | the changes, in the order of the plan |
 | `unchanged` | the resources, the objects and the actions with nothing to do, as in `changes`, with the action `no change` |
 | `outputs` | the outputs that change, by name |
@@ -2285,6 +2287,17 @@ providers are not installed there, `tofa init -plan=web.plan` installs those of 
 plan. A provider given by its path is not in the file.
 
 `-out` replaces a former plan, and no other file.
+
+`tofa plan -destroy` shows what `destroy` removes, and changes nothing. With `-out`,
+the removal is saved as any other plan, and `tofa apply` makes it:
+
+```bash
+tofa plan -destroy -out=removal.plan
+tofa show removal.plan
+tofa apply removal.plan
+```
+
+What has [`prevent_destroy`](#protected-objects) stops `plan`, and nothing is saved.
 
 ### State
 
