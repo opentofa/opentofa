@@ -35,6 +35,8 @@ type fleet struct {
 	// choice is the one of the next plans, and labels are those of the machines, in HCL.
 	choice *Choice
 	labels map[string]string
+	// limit is the number of changes at the same time, 0 for the usual one.
+	limit int
 }
 
 func newFleet(t *testing.T, names ...string) *fleet {
@@ -75,6 +77,7 @@ func (f *fleet) planned(planner func(*config.Config, *state.Store, Connect) (*Pl
 	engine := NewEngine(f.Context(), nil)
 	engine.SetAside(away)
 	engine.Choose(f.choice, false)
+	engine.Limit(f.limit)
 	configuration.Engine = engine
 	f.asked = map[string]int{}
 	connected := make(chan string, 1000)

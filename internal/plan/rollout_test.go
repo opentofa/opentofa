@@ -269,3 +269,42 @@ func TestWavesOfWhatDoesNotChange(t *testing.T) {
 		t.Errorf("got the changes of %v (%v), want a and b", got, err)
 	}
 }
+
+// TestWavesOfSomeMachines has a machine that cannot be reached and others that are left out:
+// they are in no wave, and do not count as failures.
+func TestWavesOfSomeMachines(t *testing.T) {
+	r := newRolling(t, "a", "b", "c", "d", "e")
+	r.labels = map[string]string{}
+	for _, name := range []string{"a", "b", "c", "e"} {
+		r.labels[name] = `site = "paris"`
+	}
+	r.choice = &Choice{Labels: map[string][]string{"site": {"paris"}}}
+	r.on("a", "c", "d", "e")
+	plan := r.roll(2, "0", r.files("1", 1)...)
+	r.wantShown(plan, "Waves: a, c | e.")
+	got, err := r.changed(plan)
+	r.check(err)
+	if want := []string{"a", "c", "e"}; !slices.Equal(got, want) {
+		t.Errorf("got the changes of %v, want %v", got, want)
+	}
+}
+
+// TestWavesOneChangeAtATime has one change at a time in a wave: a health check that is tried
+// again keeps no other one from ending.
+func TestWavesOneChangeAtATime(t *testing.T) {
+	r := newRolling(t, "a", "b", "c")
+	r.limit = 1
+	crowd, wrap := &crowd{}, r.wrap
+	r.wrap = func(machine transport.Machine) transport.Machine { return counted{wrap(machine), crowd} }
+	plan := r.roll(2, "0", append(r.files("1", 2), r.healthy("tries = 2"))...)
+	r.unwell(1, "a", "c")
+	crowd.peak = 0
+	got, err := r.changed(plan)
+	r.check(err)
+	if len(got) != 3 || crowd.peak != 1 {
+		t.Errorf("got the changes of %v, %d at the same time", got, crowd.peak)
+	}
+	if tried := r.ran(); len(tried) != 5 {
+		t.Errorf("got the tries %v, want two of a and c, and one of b", tried)
+	}
+}
