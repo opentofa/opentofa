@@ -137,8 +137,8 @@ true when a text has a form, and `alltrue([for name in var.names : ...])` when
 all the elements of a list are right.
 
 An expression can call these functions: `alltrue`, `base64encode`, `can`, `cidrhost`, `coalesce`, `coalescelist`, `compact`, `concat`,
-`contains`, `distinct`, `element`, `file` (the content of a text file, whose path starts from the directory of the
-configuration, or of the module that calls it), `flatten`, `floor`, `format`, `join`, `jsonencode`, `keys`, `length`,
+`contains`, `csvdecode`, `distinct`, `element`, `file` (the content of a text file, whose path starts from the directory of the
+configuration, or of the module that calls it), `flatten`, `floor`, `format`, `join`, `jsondecode`, `jsonencode`, `keys`, `length`,
 `lookup`, `lower`, `max`, `md5`, `merge`, `min`, `nonsensitive`, `one`, `range`, `regex`, `replace`, `slice`, `split`, `startswith`,
 `strcontains`, `sum`, `templatefile`, `tolist`, `tomap`, `tonumber`, `toset`, `tostring`, `trimspace`, `try`, `upper` and
 `values`.
@@ -172,6 +172,8 @@ parameters and of their results, by name, in `function_signatures`, with the nam
 | `min(3, 5)`, `max(3, 5)`, `floor(4.9)`, `sum([1, 2])` | 3, 5, 4 and 3; `max(var.sizes...)` takes the numbers of a list |
 | `cidrhost("10.8.0.0/24", 1)` | `"10.8.0.1"`, an address of a network by its number; -1 is the last one, and IPv6 works too |
 | `startswith("web1", "web")` | true |
+| `jsondecode(file("machines.json"))` | the value that a JSON text has: an object, a list, a text, a number, true, false or null |
+| `csvdecode(file("machines.csv"))` | a list with an object for each line; the first line gives the names, and all the values are texts |
 | `md5("hello world")` | `"5eb63bbbe01eeed093cb22bb8f5acdc3"`, the MD5 sum in hexadecimal; it does not protect a secret |
 | `nonsensitive(var.name)` | the value, [no longer sensitive](#secrets) |
 
