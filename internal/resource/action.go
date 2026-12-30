@@ -18,6 +18,7 @@ type Action interface {
 
 var actions = map[string]Action{
 	"command":         Command{},
+	HealthCheckType:   HealthCheck{},
 	"service_reload":  serviceAction{"reload"},
 	"service_restart": serviceAction{"restart"},
 }
