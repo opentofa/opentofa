@@ -338,7 +338,8 @@ func compute(configuration *config.Config, store *state.Store, reached *machines
 		return nil, diags
 	}
 	plan.awaitActions(later)
-	if err := plan.addActions(actions); err != nil {
+	others, checks := separateHealth(actions)
+	if err := plan.addActions(others); err != nil {
 		diags = append(diags, failure("Cannot plan the actions", err, nil))
 		return nil, diags
 	}
@@ -349,6 +350,11 @@ func compute(configuration *config.Config, store *state.Store, reached *machines
 	}
 	plan.advanceActions()
 	plan.delayFormers()
+	// They come after all that changes.
+	if err := plan.addActions(checks); err != nil {
+		diags = append(diags, failure("Cannot plan the health checks", err, nil))
+		return nil, diags
+	}
 	for _, change := range plan.unexplained() {
 		diags = append(diags, failure("Cannot read "+change.Address, change.unanswered, configuration.Resources[change.Address].Range.Ptr()))
 	}

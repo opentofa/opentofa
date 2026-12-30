@@ -204,6 +204,10 @@ func (c *Change) follows(other *Change) bool {
 func (c *Change) changesMachine() bool { return c.object == nil || c.object.source.RunOn != nil }
 
 func (c *Change) sharesMachine(other *Change) bool {
+	if (c.checksHealth() || other.checksHealth()) && c.Host == other.Host && c.Host != "" {
+		// How to reach it may only be known during the apply.
+		return true
+	}
 	for _, a := range []place{c.at, c.before} {
 		for _, b := range []place{other.at, other.before} {
 			if a.machine != nil && a.machine == b.machine {

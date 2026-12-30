@@ -102,6 +102,11 @@ func (c *Change) show(text *strings.Builder) {
 	case c.rollback > 0 && (c.triggers() || c.Action == Run):
 		fmt.Fprintf(text, "  undone if the machine cannot be reached again within %d seconds\n", c.rollback)
 	}
+	if c.checksHealth() && c.Action == Run {
+		c.showHealth(text)
+		text.WriteString("\n")
+		return
+	}
 	switch c.Action {
 	case Create:
 		c.showDifference(text, nil, c.Desired)

@@ -46,10 +46,11 @@ func actionTargets(configuration *config.Config) ([]target, hcl.Diagnostics) {
 			known:     len(notKnown) == 0 && hostKnown && declared.Privileged.IsKnown() && declared.Rollback.IsKnown() && declared.OnDelete.IsKnown() && !declared.Undetermined,
 		}
 		diags = append(diags, checkRollback(t)...)
+		diags = append(diags, checkHealth(t)...)
 		list = append(list, t)
 
 	}
-	return list, diags
+	return list, append(diags, refuseAfterHealth(configuration)...)
 }
 
 // addActions adds the actions to the end of the plan. Those that nothing
@@ -135,6 +136,9 @@ func (p *Plan) findCauses(action *Change) {
 
 // causedBy tells whether a change triggers an action.
 func (c *Change) causedBy(change *Change) bool {
+	if c.checksHealth() {
+		return change.asksForHealth() && c.sharesMachine(change)
+	}
 	if change.operation == nil && change.Action == Delete {
 		return slices.Contains(c.afterRemovals, change.Address)
 	}
@@ -314,7 +318,7 @@ func (p *Plan) setPending(change *Change) (added bool) {
 		added = p.taintAside(change.Address)
 	}
 	for _, other := range slices.Concat(p.Changes, p.waiting) {
-		if other.operation == nil || !other.causedBy(change) {
+		if other == change || other.operation == nil || !other.causedBy(change) {
 			continue
 		}
 		added = p.keepUndo(change, other) || added
@@ -346,10 +350,14 @@ func (p *Plan) operate(change *Change, done func(*Change)) error {
 		return err
 	}
 	defer release()
-	err = p.machines.protect(change.at, change.rollback, p.undoOfAction(change), func() error {
-		_, err := change.at.do(agent.Request{Operation: agent.Run, Object: change.Desired})
-		return err
-	})
+	if change.checksHealth() {
+		err = p.waitForHealth(change)
+	} else {
+		err = p.machines.protect(change.at, change.rollback, p.undoOfAction(change), func() error {
+			_, err := change.at.do(agent.Request{Operation: agent.Run, Object: change.Desired})
+			return err
+		})
+	}
 	if err != nil {
 		return err
 	}
@@ -357,7 +365,8 @@ func (p *Plan) operate(change *Change, done func(*Change)) error {
 		kept := p.keep(change) || p.state.Pending[change.Address] || p.state.Undo[change.Address] != nil
 		delete(p.state.Pending, change.Address)
 		delete(p.state.Undo, change.Address)
-		return kept, nil
+		// The health of the machine is to be checked again.
+		return p.setPending(change) || kept, nil
 	})
 	if err != nil {
 		return err

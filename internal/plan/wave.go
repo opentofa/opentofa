@@ -88,11 +88,12 @@ func (p *Plan) rollOut(size int) *rollout {
 			wave = max(wave, order[change.before.machine])
 		}
 		r.of[i] = wave
-		if late = late || change.former != ""; !late && listed {
+		if late = late || change.former != ""; !late && listed && !change.checksHealth() {
 			continue
 		}
 		// It is on no machine, or on one without any change: it comes once what it needs is
-		// there. A former object is deleted after the new one, which may be in a later wave.
+		// there. A former object is deleted after the new one, which may be in a later wave,
+		// and a health check comes after all the changes of its machine.
 		for j, other := range p.Changes[:i] {
 			if change.follows(other) || change.object == nil && change.sharesMachine(other) {
 				r.of[i] = max(r.of[i], r.of[j])
@@ -145,7 +146,11 @@ func (p *Plan) showWaves(text *strings.Builder) {
 	if len(waves) == 0 {
 		return
 	}
-	fmt.Fprintf(text, "Waves: %s.\n  the next ones are not started %s\n\n", strings.Join(waves, " | "), r.limit.text())
+	fmt.Fprintf(text, "Waves: %s.\n  the next ones are not started %s\n", strings.Join(waves, " | "), r.limit.text())
+	if checks := p.healthChecks(); len(checks) > 0 {
+		fmt.Fprintf(text, "  health checks before the next ones: %d (%s)\n", len(checks), strings.Join(blocksOf(checks), ", "))
+	}
+	text.WriteString("\n")
 }
 
 // wavesDescription is the order of the changes for other programs.
@@ -154,6 +159,8 @@ type wavesDescription struct {
 	Hosts [][]string `json:"hosts"`
 	// MaxFailures is the number of machines of a wave that may fail, or their share.
 	MaxFailures string `json:"max_failures"`
+	// HealthChecks holds the addresses of what must succeed before the next wave.
+	HealthChecks []string `json:"health_checks,omitempty"`
 }
 
 func (p *Plan) describeWaves() *wavesDescription {
@@ -161,5 +168,5 @@ func (p *Plan) describeWaves() *wavesDescription {
 	if !r.inWaves() {
 		return nil
 	}
-	return &wavesDescription{Hosts: append([][]string{}, r.hosts()...), MaxFailures: r.limit.String()}
+	return &wavesDescription{Hosts: append([][]string{}, r.hosts()...), MaxFailures: r.limit.String(), HealthChecks: p.healthChecks()}
 }

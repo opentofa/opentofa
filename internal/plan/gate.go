@@ -32,17 +32,17 @@ type progress struct {
 }
 
 // gates keep the changes of a wave from starting until the previous waves ended well
-// enough.
+// enough. A wave has two stages: its changes, then its health checks.
 type gates struct {
 	plan     *Plan
 	rollout  *rollout
 	progress *progress
-	// open holds, for each wave, what is closed once its changes can start, or are given up.
+	// open holds, for each stage, what is closed once its changes can start, or are given up.
 	open []chan struct{}
 
 	mutex sync.Mutex
-	// left is the number of changes of each wave that did not end, and current the
-	// wave under way.
+	// left is the number of changes of each stage that did not end, and current the
+	// stage under way.
 	left    []int
 	current int
 	// halted tells that no other wave starts, and cause is the first change that failed
@@ -54,22 +54,30 @@ type gates struct {
 }
 
 func newGates(p *Plan, r *rollout, made *progress) *gates {
-	g := &gates{plan: p, rollout: r, progress: made, left: make([]int, len(r.machines)), cause: -1}
-	for range r.machines {
+	g := &gates{plan: p, rollout: r, progress: made, left: make([]int, 2*len(r.machines)), cause: -1}
+	for range g.left {
 		g.open = append(g.open, make(chan struct{}))
 	}
-	for _, wave := range r.of {
-		g.left[wave]++
+	for i := range r.of {
+		g.left[g.stage(i)]++
 	}
 	close(g.open[0])
 	g.advance()
 	return g
 }
 
-// enter waits for the wave of a change. It tells whether the change can start, and which
+// stage returns the stage of a change.
+func (g *gates) stage(i int) int {
+	if g.plan.Changes[i].checksHealth() {
+		return 2*g.rollout.of[i] + 1
+	}
+	return 2 * g.rollout.of[i]
+}
+
+// enter waits for the stage of a change. It tells whether the change can start, and which
 // failure keeps it from it, -1 for none.
 func (g *gates) enter(i int) (start bool, cause int) {
-	<-g.open[g.rollout.of[i]]
+	<-g.open[g.stage(i)]
 	g.mutex.Lock()
 	defer g.mutex.Unlock()
 	return !g.halted, g.cause
@@ -79,20 +87,20 @@ func (g *gates) enter(i int) (start bool, cause int) {
 func (g *gates) leave(i int) {
 	g.mutex.Lock()
 	defer g.mutex.Unlock()
-	g.left[g.rollout.of[i]]--
+	g.left[g.stage(i)]--
 	g.advance()
 }
 
-// advance goes to the next wave once the current one has no change left. The caller holds
+// advance goes to the next stage once the current one has no change left. The caller holds
 // the mutex.
 func (g *gates) advance() {
-	for g.current < len(g.left)-1 && g.left[g.current] == 0 {
-		g.judge(g.current)
-		g.current++
-		close(g.open[g.current])
-	}
-	if g.current == len(g.left)-1 && g.left[g.current] == 0 {
-		g.judge(g.current)
+	for g.current < len(g.left) && g.left[g.current] == 0 {
+		if g.current%2 == 1 {
+			g.judge(g.current / 2)
+		}
+		if g.current++; g.current < len(g.left) {
+			close(g.open[g.current])
+		}
 	}
 }
 
@@ -124,8 +132,8 @@ func (g *gates) judge(wave int) {
 	interrupted := g.plan.engine != nil && g.plan.engine.group.IsInterrupted()
 	enough := elsewhere == "" && g.rollout.limit.allows(len(failed), size)
 	g.halted = interrupted || !enough
-	last := wave == len(g.left)-1
-	where := fmt.Sprintf("wave %d of %d", wave+1, len(g.left))
+	last := wave == len(g.rollout.machines)-1
+	where := fmt.Sprintf("wave %d of %d", wave+1, len(g.rollout.machines))
 	switch {
 	case interrupted:
 	case elsewhere != "":
