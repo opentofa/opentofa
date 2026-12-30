@@ -1,10 +1,16 @@
-# opentofa
+<h1 align="center">
+  <img src="https://raw.githubusercontent.com/opentofa/brand-artifacts/refs/heads/main/full/with-bg/PNG/on-dark.png" alt="opentofa" width="640">
+</h1>
 
-[![ci](https://github.com/opentofa/opentofa/actions/workflows/ci.yml/badge.svg)](https://github.com/opentofa/opentofa/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/opentofa/opentofa)](https://github.com/opentofa/opentofa/releases)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+<p align="center">
+  <a href="https://github.com/opentofa/opentofa/actions/workflows/ci.yml"><img src="https://github.com/opentofa/opentofa/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
+  <a href="https://github.com/opentofa/opentofa/releases"><img src="https://img.shields.io/github/v/release/opentofa/opentofa" alt="Release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
+</p>
 
-Declarative configuration management in HCL, with plans, state and providers.
+<p align="center">
+  Declarative configuration management in HCL, with plans, state and providers.
+</p>
 
 opentofa is the project, `tofa` its command.
 
