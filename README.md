@@ -14,6 +14,8 @@ opentofa is the project, `tofa` its command.
 tofa init                            # install the published providers and the remote modules
 tofa init -platform=linux_arm64      # also for a machine that runs one of them
 tofa get                             # install the remote modules only
+tofa login HOST                      # keep the token of a registry of providers
+tofa logout HOST                     # forget it
 tofa providers                       # show which module needs which provider
 tofa validate                        # check the configuration of a directory; -json too
 tofa test                            # run the tests of a configuration or a module
@@ -1430,10 +1432,23 @@ The versions are in .tofa.lock.hcl: commit this file.
 ```
 
 `tofa init` installs the published providers of a configuration and of the
-modules it calls, whose constraints are put together. The other commands never
-download anything. An address such as `hashicorp/random` is one of
+modules it calls, whose constraints are put together. Of the other commands,
+only `get`, `providers lock` and `providers mirror` download anything. An address such as `hashicorp/random` is one of
 `registry.opentofu.org`; another registry comes first, as in
-`registry.example.com/org/name`. `tofa` gives it no credential.
+`registry.example.com/org/name`. A registry that wants a token gets the one that
+`tofa login HOST` keeps. It is typed without being shown, or read from the standard
+input:
+
+```sh
+tofa login registry.example.com < token.txt
+tofa logout registry.example.com
+```
+
+The tokens are in clear in `~/.config/tofa/credentials.json`, or in the file that
+`TOFA_CREDENTIALS_FILE` names: only its user can read it, and `init` refuses it otherwise.
+A token is only sent over HTTPS to the host it was given for, never to where this one sends
+`tofa` for a file. `login` does not open a browser and does not try the token, and
+`logout` does not revoke it. The tokens of OpenTofu are not read.
 
 Before a provider is installed, `init` checks that:
 

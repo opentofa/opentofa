@@ -295,7 +295,14 @@ func commands() []*command {
 			description: []string{
 				"HOST is the one of the registry, such as registry.example.org. The token is typed, without being shown, or read from the standard input. It is only sent to this host, over HTTPS.",
 			},
-			run: login,
+			details: []string{
+				"The token is kept in clear, in a file that only its user can read. It is not tried, and no browser is opened: create it on the site of the registry. The tokens of OpenTofu are not read.",
+			},
+			examples: []example{
+				{"tofa login registry.example.org <token.txt", "Take the token from a file, never from an argument, which other programs can see."},
+			},
+			related: []string{"logout", "init"},
+			run:     login,
 		},
 		{
 			name: "logout", arguments: "[options] HOST",
@@ -303,7 +310,11 @@ func commands() []*command {
 			description: []string{
 				"The token is removed from this computer only: it is still valid until the registry revokes it.",
 			},
-			run: withoutInput(logout),
+			examples: []example{
+				{"tofa logout registry.example.org", "Forget the token of this registry."},
+			},
+			related: []string{"login"},
+			run:     withoutInput(logout),
 		},
 
 		{
