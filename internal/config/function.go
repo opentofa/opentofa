@@ -41,6 +41,7 @@ func functions(dir string, read readerOfText) map[string]function.Function {
 		"compact":      stdlib.CompactFunc,
 		"concat":       stdlib.ConcatFunc,
 		"contains":     stdlib.ContainsFunc,
+		"csvdecode":    stdlib.CSVDecodeFunc,
 		"distinct":     stdlib.DistinctFunc,
 		"element":      keepMarks(stdlib.ElementFunc),
 		"flatten":      flatten,
