@@ -191,3 +191,22 @@ func TestStackOptions(t *testing.T) {
 	stdout, _ := run(t, ExitOK, "", "-chdir="+prod, "init")
 	wantContains(t, stdout, "Same configuration as a former unit.")
 }
+
+func TestPlanOfTheRemovalOfAStack(t *testing.T) {
+	parent, files := environments(t, func(string) string { return "" })
+	prod := filepath.Join(parent, "prod")
+	stdout, _ := run(t, ExitOK, "", "-chdir="+prod, "plan", "-destroy")
+	if strings.Count(stdout, "Nothing to remove.") != 2 {
+		t.Errorf("got:\n%s", stdout)
+	}
+	run(t, ExitOK, "", "-chdir="+prod, "apply", "-auto-approve")
+	stdout, _ = run(t, ExitOK, "", "-chdir="+prod, "plan", "-destroy")
+	if strings.Count(stdout, "Plan: 1 to delete.") != 2 || strings.Index(stdout, "== unit.web") > strings.Index(stdout, "== unit.network") || strings.Contains(stdout, "Planned with") {
+		t.Errorf("got:\n%s", stdout)
+	}
+	planFile := filepath.Join(t.TempDir(), "plan")
+	run(t, ExitOK, "", "-chdir="+prod, "plan", "-destroy", "-unit", "web", "-out", planFile)
+	run(t, ExitOK, "", "-chdir="+prod, "apply", planFile)
+	wantAbsent(t, files+"/prod/web")
+	wantText(t, files+"/prod/network", "prod")
+}

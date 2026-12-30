@@ -334,6 +334,121 @@ func TestSavedPlanTellsTheFormOfTheState(t *testing.T) {
 	wantAbsent(t, filepath.Join(dir, ".tofa", "state.age"))
 }
 
+// removable returns an applied configuration that manages two files, one of them
+// secret, and their directory.
+func removable(t *testing.T, more string) (dir, files string) {
+	t.Helper()
+	files = t.TempDir()
+	dir = configure(t, fmt.Sprintf(`host "me" { connection = "local" }
+variable "password" {
+  type      = string
+  default   = "hunter2"
+  sensitive = true
+}
+resource "file" "a" {
+  host    = host.me
+  path    = "%[1]s/a"
+  content = var.password
+}
+resource "file" "b" {
+  host       = host.me
+  path       = "%[1]s/b"
+  content    = "hello\n"
+  depends_on = [file.a]
+  %[2]s
+}
+output "path" { value = file.b.path }
+`, files, more))
+	run(t, ExitOK, "", "-chdir="+dir, "apply", "-auto-approve")
+	return dir, files
+}
+
+func TestSavedRemoval(t *testing.T) {
+	dir, files := removable(t, "")
+	stdout, _ := run(t, ExitOK, "", "-chdir="+dir, "plan", "-destroy")
+	wantContains(t, stdout, "Plan: 2 to delete.")
+	planFile := filepath.Join(t.TempDir(), "plan")
+	stdout, _ = run(t, ExitOK, "", "-chdir="+dir, "plan", "-destroy", "-out", planFile)
+	wantText(t, files+"/b", "hello\n")
+	shown, _ := run(t, ExitOK, "", "show", planFile)
+	wantContains(t, shown, "Plan: 2 to delete.")
+	if !strings.HasPrefix(stdout, shown) {
+		t.Errorf("got %q, want the plan as it was shown, %q", shown, stdout)
+	}
+	asJSON, _ := run(t, ExitOK, "", "show", "-json", planFile)
+	wantContains(t, asJSON, `"destroy":true`)
+	sealed, err := os.ReadFile(planFile)
+	if err != nil || strings.Contains(shown+asJSON+string(sealed), "hunter2") {
+		t.Errorf("got the password, or %v", err)
+	}
+	planned, _ := run(t, ExitOK, "", "-chdir="+dir, "plan", "-json")
+	if strings.Contains(planned, `"destroy"`) {
+		t.Errorf("got %s, want no removal", planned)
+	}
+
+	// The configuration no longer has to be there.
+	rewrite(t, dir, "")
+	stdout, _ = run(t, ExitOK, "", "-chdir="+dir, "apply", planFile)
+	wantContains(t, stdout, "Changes applied: 2.")
+	if strings.Index(stdout, "file.b: delete done") > strings.Index(stdout, "file.a: delete done") {
+		t.Errorf("got the wrong order in:\n%s", stdout)
+	}
+	wantAbsent(t, files+"/a")
+	wantAbsent(t, files+"/b")
+	_, stderr := run(t, ExitError, "", "-chdir="+dir, "apply", planFile)
+	wantContains(t, stderr, "the state changed since the plan was made")
+}
+
+// TestSavedRemovalOfWhatChanged keeps what is not what the plan showed.
+func TestSavedRemovalOfWhatChanged(t *testing.T) {
+	dir, files := removable(t, "")
+	planFile := filepath.Join(t.TempDir(), "plan")
+	run(t, ExitOK, "", "-chdir="+dir, "plan", "-destroy", "-out", planFile)
+	overwrite(t, files+"/b", "precious\n")
+	_, stderr := run(t, ExitError, "", "-chdir="+dir, "apply", planFile)
+	wantContains(t, stderr, "file.b: delete, but not from or to the same thing")
+	wantText(t, files+"/a", "hunter2")
+	wantText(t, files+"/b", "precious\n")
+
+	overwrite(t, files+"/b", "hello\n")
+	run(t, ExitOK, "", "-chdir="+dir, "apply", "-auto-approve")
+	text, err := os.ReadFile(filepath.Join(dir, "main.hcl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	overwrite(t, filepath.Join(dir, "main.hcl"), strings.Replace(string(text), "hello", "bye", 1))
+	run(t, ExitOK, "", "-chdir="+dir, "apply", "-auto-approve")
+	_, stderr = run(t, ExitError, "", "-chdir="+dir, "apply", planFile)
+	wantContains(t, stderr, "the state changed since the plan was made")
+	wantText(t, files+"/b", "bye\n")
+}
+
+func TestSavedRemovalOfAProtectedObject(t *testing.T) {
+	dir, files := removable(t, "lifecycle { prevent_destroy = true }")
+	planFile := filepath.Join(t.TempDir(), "plan")
+	_, stderr := run(t, ExitError, "", "-chdir="+dir, "plan", "-destroy", "-out", planFile)
+	wantContains(t, stderr, "prevent_destroy = true")
+	wantAbsent(t, planFile)
+	wantText(t, files+"/b", "hello\n")
+}
+
+func TestSavedRemovalOfAProvider(t *testing.T) {
+	objects := t.TempDir()
+	dir := configure(t, `providers {
+  test = { source = "./terraform-provider-test" }
+}
+provider "test" { dir = "`+objects+`" }
+resource "test_thing" "a" { name = "a" }
+`)
+	providertest.Link(t, dir)
+	run(t, ExitOK, "", "-chdir="+dir, "apply", "-auto-approve")
+	planFile := filepath.Join(t.TempDir(), "plan")
+	run(t, ExitOK, "", "-chdir="+dir, "plan", "-destroy", "-out", planFile)
+	stdout, _ := run(t, ExitOK, "", "-chdir="+dir, "apply", planFile)
+	wantContains(t, stdout, "test_thing.a: delete done")
+	wantAbsent(t, providertest.Path(objects, "a"))
+}
+
 func replaceIn(t *testing.T, path, former, next string) {
 	t.Helper()
 	text, err := os.ReadFile(path)
