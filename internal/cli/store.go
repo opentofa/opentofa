@@ -4,8 +4,10 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -56,6 +58,10 @@ func placeOf(from source) (place, error) {
 			bucket = &state.Bucket{Bucket: backend.Bucket, Path: backend.Path + "/" + from.unit.Name, Region: backend.Region, Endpoint: backend.Endpoint}
 		}
 		return place{from.home, bucket, from.stack.Clear}, nil
+	}
+	if _, err := os.Stat(from.dir); errors.Is(err, fs.ErrNotExist) {
+		// The lock would create it.
+		return place{}, fmt.Errorf("there is no %s: it is neither a directory nor a file", from.dir)
 	}
 	declared, files, diags := config.ReadBackend(from.dir)
 	if diags.HasErrors() {

@@ -185,6 +185,17 @@ func TestRunAndWaves(t *testing.T) {
 	run(t, ExitUsage, "", "-chdir="+dir, "apply", "-wave", "-1")
 }
 
+// TestNothingIsMadeOfAMissingDirectory names a configuration, or a saved plan, that is not
+// there.
+func TestNothingIsMadeOfAMissingDirectory(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "missing.plan")
+	for _, args := range [][]string{{"apply"}, {"apply", "-auto-approve"}, {"destroy", "-auto-approve"}, {"refresh"}, {"state", "rm", "file.a"}, {"init", "-migrate-state"}, {"plan"}, {"show", "-json"}} {
+		_, stderr := run(t, ExitError, "", append([]string{"-chdir=" + missing}, args...)...)
+		wantContains(t, stderr, missing+": no such file or directory")
+		wantAbsent(t, missing)
+	}
+}
+
 func makeDirectories(t *testing.T, paths ...string) {
 	t.Helper()
 	for _, path := range paths {
