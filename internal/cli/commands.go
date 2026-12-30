@@ -133,6 +133,13 @@ func commands() []*command {
 				"The expressions are read from the standard input, one on each line, or on several lines while a bracket is open. They can name all that the configuration declares, with the values of the state. exit, or the end of the input, ends it. Nothing is changed.",
 			},
 			options: []option{varOption, unitOption, sshOption},
+			details: []string{
+				"A sensitive value is told and not shown. A value that only the next apply gives is told too. The data sources are read, and the state is neither locked nor written. Without a terminal, the first mistake ends the command with the exit code 1.",
+			},
+			examples: []example{
+				{"echo 'length(var.names)' | tofa console", "Evaluate one expression in a script."},
+			},
+			related: []string{"output", "metadata functions"},
 			run:     console,
 		},
 		{

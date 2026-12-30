@@ -18,6 +18,7 @@ tofa providers                       # show which module needs which provider
 tofa validate                        # check the configuration of a directory; -json too
 tofa test                            # run the tests of a configuration or a module
 tofa docs                            # show the documentation of a module, in Markdown or JSON
+tofa console                         # show the values of expressions
 tofa graph                           # show what waits for what, in the DOT language
 tofa fmt [PATH...]                   # write the files in the canonical format
 tofa plan                            # show the changes to make
@@ -130,6 +131,17 @@ configuration, or of the module that calls it), `flatten`, `floor`, `format`, `j
 `lookup`, `lower`, `max`, `md5`, `merge`, `min`, `nonsensitive`, `one`, `range`, `regex`, `replace`, `slice`, `split`, `startswith`,
 `strcontains`, `sum`, `templatefile`, `tolist`, `tomap`, `tonumber`, `toset`, `tostring`, `trimspace`, `try`, `upper` and
 `values`.
+
+`tofa console` tries expressions, with the values of the configuration and of the state. It
+reads one on each line, and changes nothing:
+
+```console
+$ echo 'join(",", ["a", "b"])' | tofa console
+"a,b"
+```
+
+A sensitive value is told and not shown, unless the expression calls `nonsensitive`. Without
+a terminal, the first mistake ends it with the exit code 1. In a stack, it needs `-unit`.
 
 `tofa metadata functions` describes them as JSON for an editor: the types of their
 parameters and of their results, by name, in `function_signatures`, with the names of
