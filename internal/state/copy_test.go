@@ -28,13 +28,16 @@ func TestBackup(t *testing.T) {
 		t.Fatal(err)
 	}
 	var path string
+	// Another number gives another name to the copies of the same moment.
+	saved.Serial = 100
 	for range maxBackups + 2 {
+		saved.Serial++
 		if path, err = store.Backup(saved); err != nil {
 			t.Fatal(err)
 		}
 	}
 	files, err := os.ReadDir(filepath.Dir(path))
-	if err != nil || len(files) > maxBackups {
+	if err != nil || len(files) != maxBackups {
 		t.Errorf("got %d copies and %v, want the last %d", len(files), err, maxBackups)
 	}
 	text, err := os.ReadFile(path)
