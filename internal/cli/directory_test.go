@@ -36,6 +36,7 @@ func TestDirectoryAsAnArgument(t *testing.T) {
 		{[]string{"-chdir=live", "plan", "../a b"}, "tofa '-chdir=a b' plan\n"},
 		{[]string{"-chdir=live", "plan", ".."}, "To work on ..: tofa plan\n"},
 		{[]string{"plan", "-out", "a.plan", dir, "-json"}, "tofa -chdir=live/web plan -out a.plan -json\n"},
+		{[]string{"state", "list", "file.a", dir}, "tofa -chdir=live/web state list file.a\n"},
 		{[]string{"state", "rm", "file.a", dir}, "tofa -chdir=live/web state rm file.a\n"},
 		{[]string{"apply", "-var", "a=hunter2", "-var=b=hunter2", "--var=c=hunter2", dir}, "apply -var a=... -var=b=... -var=c=...\n"},
 	} {

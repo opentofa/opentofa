@@ -7,6 +7,15 @@ package cli
 func stateCommands() []*command {
 	return []*command{
 		{
+			name: "state list", arguments: "[options] [ADDRESS...]",
+			summary: "list the addresses of what is managed",
+			description: []string{
+				"With an ADDRESS, list only what it names: a resource with its instances, such as file.motd, what a module has, such as module.web, or what is on a host, such as host.web1. An address that names nothing is an error.",
+			},
+			options: []option{unitOption},
+			run:     withoutInput(listState),
+		},
+		{
 			name: "state rm", arguments: "[options] ADDRESS",
 			summary: "stop managing a resource or a host, without reaching the machine",
 			description: []string{
