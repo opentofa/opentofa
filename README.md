@@ -1543,13 +1543,15 @@ github.com/org/tofu-demo//demo 1.0.0: installed, signed by E3E6E43D84CB852EADB00
 The versions are in .tofa.lock.hcl: commit this file.
 ```
 
-- The name of the provider is `NAME` when the repository is called
-  `terraform-provider-NAME`. For another repository, it is the name that the `providers`
-  block gives it, `demo` here, or the one that follows `//` in the source.
+- The name of the provider is `NAME` when the repository is called `tofa-provider-NAME`,
+  `tofa-NAME-provider` or `terraform-provider-NAME`. For another repository, it is the name that
+  the `providers` block gives it, `demo` here, or the one that follows `//` in the source.
 - The tag of a release is its version, such as `v1.2.3` or `1.2.3`. The release has the files that
   GoReleaser makes for a registry: `terraform-provider-NAME_VERSION_OS_ARCH.zip` for each
   platform, `terraform-provider-NAME_VERSION_SHA256SUMS`, and the detached OpenPGP
-  signature of the latter, `terraform-provider-NAME_VERSION_SHA256SUMS.sig`. The other
+  signature of the latter, `terraform-provider-NAME_VERSION_SHA256SUMS.sig`. These files, and
+  the program in the archives, can also start with `tofa-provider-NAME` or
+  `tofa-NAME-provider`. The other
   releases do not count: a repository can also have modules. The mark "pre-release" of
   GitHub does not count either, only a version such as `1.0.0-rc1`.
 - `init` checks the signature of the sums, then the sum of the archive. It refuses a
