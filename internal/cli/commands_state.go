@@ -43,6 +43,10 @@ func stateCommands() []*command {
 				"The sensitive values are hidden.",
 			},
 			options: []option{{"json", "", "write them as JSON, as they are in tofa show -json"}, unitOption},
+			examples: []example{
+				{"tofa state show 'file.motd[\"web1\"]'", "Show an instance. The quotes keep the shell from changing the address."},
+			},
+			related: []string{"state list"},
 			run:     withoutInput(showManaged),
 		},
 	}
