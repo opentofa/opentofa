@@ -60,7 +60,7 @@ func (p *Plan) decide(asked []string, declared, actions []target) (map[string]bo
 	var compared []target
 	for i := 0; i < len(all); i++ {
 		t, ok := byAddress[all[i]]
-		if !ok {
+		if !ok || p.engine.leaves(all[i]) {
 			continue
 		}
 		if t.action == nil && t.known {
@@ -95,6 +95,10 @@ func (p *Plan) decide(asked []string, declared, actions []target) (map[string]bo
 	decided := map[string]bool{}
 	for _, address := range asked {
 		t, ok := byAddress[address]
+		if p.engine.leaves(address) {
+			decided[address] = false
+			continue
+		}
 		if ok && !t.known {
 			continue
 		}

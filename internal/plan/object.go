@@ -156,6 +156,17 @@ func (e *Engine) Value(resource *config.Resource) (cty.Value, hcl.Diagnostics) {
 		resource.Secret = keptSecret(schema, resource, recorded)
 		return running.Upgrade(e.context, resource.Type, recorded.SchemaVersion, recorded.Value)
 	}
+	if e.leavesObject(resource.Provider) {
+		delete(e.objects, address)
+		value, stale, diags := e.lastValue(running, resource)
+		if e.stale == nil {
+			e.stale = map[string]string{}
+		}
+		if delete(e.stale, address); stale != "" {
+			e.stale[address] = stale
+		}
+		return value, diags
+	}
 	if e.leaves(address) || e.without(resource.Provider) {
 		delete(e.objects, address)
 		return schema.Unknown(resource.Declared), running.Validate(e.context, resource.Type, resource.Declared)

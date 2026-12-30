@@ -24,6 +24,8 @@ type tunnels struct {
 	named  map[string]*transport.Tunnel
 	// through holds the machines of the tunnels by name.
 	through map[string]transport.Host
+	// left holds the names of the hosts that a choice leaves out, by tunnel.
+	left map[string]string
 	// used holds the names of the tunnels that each provider uses.
 	used   map[string][]string
 	closed bool
@@ -39,6 +41,7 @@ type tunnelPlace struct {
 func (e *Engine) OpenTunnels(open func(host transport.Host, target string) (*transport.Tunnel, error)) {
 	e.tunnels.open, e.tunnels.opened = open, map[tunnelPlace]*transport.Tunnel{}
 	e.tunnels.named, e.tunnels.used, e.tunnels.through = map[string]*transport.Tunnel{}, map[string][]string{}, map[string]transport.Host{}
+	e.tunnels.left = map[string]string{}
 }
 
 // Tunnel returns the address of this computer that leads to a target. This
@@ -64,6 +67,9 @@ func (e *Engine) Tunnel(tunnel *config.Tunnel, through *config.Host, target stri
 			return "", false, err
 		}
 		e.tunnels.opened[place] = opened
+	}
+	if delete(e.tunnels.left, tunnel.Name); !e.picks(through) {
+		e.tunnels.left[tunnel.Name] = through.Name
 	}
 	e.tunnels.named[tunnel.Name], e.tunnels.through[tunnel.Name] = opened, host
 	return opened.Address(), true, nil

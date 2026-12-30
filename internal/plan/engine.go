@@ -60,6 +60,13 @@ type Engine struct {
 	onMachines map[string]bool
 	generation int
 	aside      asides
+	// choice tells which hosts count, nil for all, and nothingChosen that none does.
+	choice        *Choice
+	nothingChosen bool
+	// ofUnit tells that the hosts may be those of another unit of a stack.
+	ofUnit bool
+	// stale tells what the state lacks of the objects that are left out, by address.
+	stale map[string]string
 }
 
 // Installed finds the programs of the published providers.

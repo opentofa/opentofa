@@ -39,6 +39,9 @@ func orNoLabel(labels cty.Value) cty.Value {
 // tells that there are none.
 func (h *Host) Labels() (labels map[string]string, complete bool) {
 	labels = map[string]string{}
+	if !h.Value.Type().HasAttribute(labelsName) {
+		return labels, true
+	}
 	value := h.Value.GetAttr(labelsName)
 	if !value.IsKnown() || !value.Type().IsMapType() {
 		return labels, false

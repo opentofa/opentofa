@@ -40,7 +40,7 @@ func (p *Plan) Show(w io.Writer) error {
 	return err
 }
 
-func (p *Plan) summary() string { return p.countChanges() + p.countAside() }
+func (p *Plan) summary() string { return p.countChanges() + p.countAside() + p.countLeft() }
 
 func (p *Plan) countChanges() string {
 	if p.Empty() && len(p.aside) > 0 {
@@ -48,6 +48,9 @@ func (p *Plan) countChanges() string {
 	}
 	if p.Empty() && p.options.RefreshOnly {
 		return "No changes: the state has what is there.\n"
+	}
+	if p.Empty() && p.options.Choice != nil {
+		return "No changes: the chosen machines match the configuration.\n"
 	}
 	if p.Empty() {
 		return "No changes: the machines match the configuration.\n"

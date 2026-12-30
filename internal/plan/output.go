@@ -33,7 +33,7 @@ func outputs(configuration *config.Config, recorded *state.State) (map[string]*s
 	list := map[string]*state.Output{}
 	for _, name := range slices.Sorted(maps.Keys(configuration.Outputs)) {
 		declared := configuration.Outputs[name]
-		if engineOf(configuration).leaves(declared.Address()) {
+		if engineOf(configuration).leavesOutput(declared) {
 			if former := recorded.Outputs[name]; former != nil {
 				list[name] = former
 			}

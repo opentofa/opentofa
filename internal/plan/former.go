@@ -131,6 +131,11 @@ func (p *Plan) keepFormers(formers map[string]*Change) {
 			}
 			if former.keptFor != "" {
 				delete(formers, address)
+				if p.engine.leaveWith(address, former.keptFor, former.Host) {
+					former.keptAs = "left out"
+					continue
+				}
+				former.keptAs = "set aside"
 				p.aside = append(p.aside, Aside{Address: address, Host: former.Host, Endpoint: p.engine.endpointOf(former.keptFor, p.aside), Reason: former.keptFor + ", which needs it, is set aside"})
 			}
 		}
@@ -295,7 +300,7 @@ func checkCreateFirst(t target) hcl.Diagnostics {
 func (c *Change) showFirst() string {
 	text := "the new one is made first, then " + c.formerChange.Address + " is deleted"
 	if kept := c.formerChange.keptFor; kept != "" {
-		text = "the new one is made first, and " + c.formerChange.Address + " stays for a later plan, as " + kept + " is set aside"
+		text = "the new one is made first, and " + c.formerChange.Address + " stays for a later plan, as " + kept + " is " + c.formerChange.keptAs
 	}
 	if c.firstFor != c.Address {
 		text += ", as create_before_destroy of " + c.firstFor + " needs"

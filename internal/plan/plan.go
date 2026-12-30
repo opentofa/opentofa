@@ -132,7 +132,7 @@ type Change struct {
 	formerChange *Change
 	firstFor     string
 	// keptFor is what is set aside and still needs this former object, which stays.
-	keptFor string
+	keptFor, keptAs string
 	// rules are those of the lifecycle of the resource.
 	rules config.Rules
 	// operation is set for an action. The causes are the changes that trigger
@@ -191,6 +191,8 @@ type Plan struct {
 	away    []Away
 	aside   []Aside
 	waiting []*Change
+	// keptOutputs names the outputs that are not what they would be without a choice.
+	keptOutputs []string
 	// replaced holds, by change, what is set aside and that replace_triggered_by of its
 	// lifecycle asks to replace for it.
 	replaced map[string][]string
@@ -253,6 +255,9 @@ func compute(configuration *config.Config, store *state.Store, reached *machines
 	if diags.HasErrors() {
 		return nil, diags
 	}
+	if diags = append(diags, engine.refuseLeft(configuration, recorded, what, declared, actions)...); diags.HasErrors() {
+		return nil, diags
+	}
 	claimed := claims(declared)
 	files := managedFiles(configuration, declared, recorded)
 	var later []target
@@ -266,6 +271,10 @@ func compute(configuration *config.Config, store *state.Store, reached *machines
 		// What stays may still give them.
 		given = recorded.Outputs
 	}
+	keptOutputs := engine.keptOutputs(configuration, given, recorded)
+	if engine != nil && engine.nothingChosen {
+		given, unknown = recorded.Outputs, nil
+	}
 	diags = append(diags, outputDiags...)
 	rules := configuration.BlockRules()
 	diags = append(diags, rules.StillDeclared()...)
@@ -273,7 +282,7 @@ func compute(configuration *config.Config, store *state.Store, reached *machines
 		return nil, diags
 	}
 
-	plan := &Plan{state: recorded, store: store, machines: reached, outputs: given, later: unknown, conditions: waiting, configuration: configuration, rules: rules, engine: engine, files: files}
+	plan := &Plan{state: recorded, store: store, machines: reached, outputs: given, later: unknown, conditions: waiting, configuration: configuration, rules: rules, engine: engine, files: files, keptOutputs: keptOutputs}
 	diags = append(diags, plan.reachAll(configuration, slices.Concat(declared, actions))...)
 	if diags.HasErrors() {
 		return nil, diags
@@ -352,7 +361,7 @@ func Destroy(configuration *config.Config, store *state.Store, connect Connect) 
 		return compute(configuration, store, reached, what)
 	})
 	if plan != nil {
-		plan.options = Options{Destroy: true}
+		plan.options.Destroy = true
 	}
 	return plan, diags
 }

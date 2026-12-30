@@ -40,6 +40,9 @@ type description struct {
 	// as it is because of them: the plan is not complete.
 	Unreachable []awayDescription  `json:"unreachable,omitempty"`
 	SetAside    []asideDescription `json:"set_aside,omitempty"`
+	// Choice tells which hosts the plan is about, nil for all, and LeftOut what it leaves.
+	Choice  *Choice  `json:"choice,omitempty"`
+	LeftOut []string `json:"left_out,omitempty"`
 	// State tells how the apply will keep the state, when this changes.
 	State         string                         `json:"state,omitempty"`
 	Variables     map[string]variableDescription `json:"variables"`
@@ -124,6 +127,7 @@ func (p *Plan) Describe() ([]byte, error) { return p.describe(p.date()) }
 func (p *Plan) describe(madeAt time.Time) ([]byte, error) {
 	shown := description{Format: describedFormat, Version: version.Version, MadeAt: madeAt, Destroy: p.options.Destroy, Changes: []changeDescription{}, Unchanged: []changeDescription{}, Outputs: map[string]outputDescription{}}
 	shown.Unreachable, shown.SetAside = p.describeAside()
+	shown.Choice, shown.LeftOut = p.options.Choice, p.LeftOut()
 	for _, change := range p.Changes {
 		one := changeDescription{Address: change.Address, Host: change.Host, Action: change.Action, Former: change.Former, Drifted: change.Drifted, Spared: change.rules.Spared && (change.Action == Replace || change.Action == Forget), Purged: change.purges(), Erases: change.Actual.Loses(), Unanswered: change.unanswered != nil, TriggeredBy: slices.Concat(change.causes, change.removals, change.replacedBy), ReplaceReason: change.asked}
 		var err error

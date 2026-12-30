@@ -67,6 +67,11 @@ type asides struct {
 	// found grows with what is found, and seen is what it was before the last evaluation.
 	found, seen int
 	items       map[string]Aside
+	// left holds the hosts, by address, of what a choice leaves out, and leftHosts is the
+	// number of hosts that it leaves. stale tells what the state lacks of some of it.
+	left      map[string]string
+	leftHosts int
+	stale     map[string]string
 	// data holds the data sources by address.
 	data map[string]*config.Resource
 }
@@ -154,8 +159,14 @@ func (a *asides) read(address string, source *config.Resource) {
 func (a *asides) has(address string) bool {
 	a.mutex.Lock()
 	defer a.mutex.Unlock()
-	_, ok := a.items[address]
-	return ok
+	return a.leaves(address)
+}
+
+// leaves tells whether something is set aside or left out. The caller holds the mutex.
+func (a *asides) leaves(address string) bool {
+	_, aside := a.items[address]
+	_, left := a.left[address]
+	return aside || left
 }
 
 // Again tells whether the configuration is to be evaluated again: some machines could not
@@ -211,6 +222,9 @@ func (e *Engine) waysOf(source *config.Source) []way {
 // is yet to be reached. Once one is away, the next ones are tried together, or each one
 // that is off would cost a timeout.
 func (e *Engine) without(source *config.Source) bool {
+	if e.wayLeft(source) != "" {
+		return true
+	}
 	e.aside.mutex.Lock()
 	none := len(e.aside.away) == 0
 	e.aside.mutex.Unlock()
@@ -333,7 +347,7 @@ func around(configuration *config.Config, store *state.Store, connect Connect, w
 	if what.shape != nil {
 		configuration = what.shape(configuration)
 	}
-	if engine == nil || !engine.aside.tolerant && len(engine.aside.away) == 0 {
+	if engine == nil || !engine.aside.tolerant && len(engine.aside.away) == 0 && engine.choice == nil {
 		return compute(configuration, reached)
 	}
 	recorded, err := savedState(configuration, store)
@@ -353,6 +367,7 @@ func around(configuration *config.Config, store *state.Store, connect Connect, w
 			engine.aside.planned = true
 			engine.aside.mutex.Unlock()
 			plan.keepAside(configuration, what)
+			plan.options.Choice = engine.choice
 		}
 		return plan, diags
 	}
@@ -361,6 +376,9 @@ func around(configuration *config.Config, store *state.Store, connect Connect, w
 // survey reaches the machines, and finds what is to be set aside.
 func (e *Engine) survey(configuration *config.Config, recorded *state.State, reached *machines, what scope) (*config.Config, hcl.Diagnostics) {
 	for {
+		if diags := e.separateChosen(configuration, recorded, what); diags.HasErrors() {
+			return configuration, diags
+		}
 		e.tryHeld()
 		if e.aside.tolerant {
 			e.probe(configuration, recorded, reached, what)
@@ -423,7 +441,10 @@ func (e *Engine) follow(configuration *config.Config, recorded *state.State, wha
 	e.values.Lock()
 	sources := maps.Clone(e.sources)
 	e.values.Unlock()
-	f := &follower{engine: e, configuration: configuration, recorded: recorded, what: what, away: away, sources: sources, data: data, items: before}
+	e.aside.mutex.Lock()
+	left := maps.Clone(e.aside.left)
+	e.aside.mutex.Unlock()
+	f := &follower{left: left, engine: e, configuration: configuration, recorded: recorded, what: what, away: away, sources: sources, data: data, items: before}
 	count := len(before)
 	f.run()
 	e.aside.mutex.Lock()
@@ -442,6 +463,7 @@ type follower struct {
 	sources       map[string]*config.Source
 	data          map[string]*config.Resource
 	items         map[string]Aside
+	left          map[string]string
 }
 
 func (f *follower) run() {
@@ -557,7 +579,7 @@ func (f *follower) aside(address string) bool {
 }
 
 func (f *follower) add(address, host, endpoint, reason string) {
-	if !f.aside(address) {
+	if _, left := f.left[address]; !left && !f.aside(address) {
 		f.items[address] = Aside{Address: address, Host: host, Endpoint: endpoint, Reason: reason}
 	}
 }
@@ -693,7 +715,7 @@ func (e *Engine) leavesSome() bool {
 	}
 	e.aside.mutex.Lock()
 	defer e.aside.mutex.Unlock()
-	return len(e.aside.items) > 0
+	return len(e.aside.items)+len(e.aside.left) > 0
 }
 
 // leavesState tells it of what only the state may have.
@@ -701,11 +723,11 @@ func (e *Engine) leavesState(address string) bool {
 	if e == nil {
 		return false
 	}
-	if e.aside.has(address) {
-		return true
-	}
 	e.aside.mutex.Lock()
 	defer e.aside.mutex.Unlock()
+	if e.aside.leaves(address) {
+		return true
+	}
 	_, ok := patternOf(e.aside.items, address)
 	return ok
 }

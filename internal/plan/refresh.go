@@ -22,6 +22,8 @@ type Options struct {
 	RefreshOnly bool `json:"refresh_only,omitempty"`
 	// Destroy removes all that is managed.
 	Destroy bool `json:"destroy,omitempty"`
+	// Choice tells which hosts count, nil for all.
+	Choice *Choice `json:"choice,omitempty"`
 }
 
 // Recalls tells that the objects of the providers are taken as the state has them, as
