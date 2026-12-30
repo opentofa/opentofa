@@ -10,7 +10,9 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // System is a Debian 13 that the live system installs on a disk of the type disk. The
@@ -25,6 +27,10 @@ const (
 	debian       = "debian"
 	systemID     = "system_id"
 	hostKey      = "host_key"
+	// isRunning tells whether the machine runs the system: the live one does until then.
+	isRunning = "running"
+
+	restartTimeout = "restart_timeout"
 )
 
 const (
@@ -55,6 +61,7 @@ func (System) Arguments() map[string]Argument {
 		"authorized_keys": {Required: true, List: true, Option: true, Check: checkPublicKeys},
 		"mirror":          {Option: true, Check: mirror},
 		"security_mirror": {Option: true, Check: mirror},
+		restartTimeout:    {Option: true, Check: checkNumber},
 	}
 }
 
@@ -71,9 +78,9 @@ func checkPublicKeys(list string) string {
 // Object returns the system that the arguments describe.
 func (System) Object(arguments map[string]string) *Object {
 	return &Object{
-		Attributes: map[string]string{distribution: debian, "disk": arguments["disk"]},
-		Options: copySet(arguments, map[string]string{"mirror": defaultMirror, "security_mirror": defaultSecurityMirror},
-			"hostname", "authorized_keys", "mirror", "security_mirror"),
+		Attributes: map[string]string{distribution: debian, "disk": arguments["disk"], isRunning: "true"},
+		Options: copySet(arguments, map[string]string{"mirror": defaultMirror, "security_mirror": defaultSecurityMirror, restartTimeout: "900"},
+			"hostname", "authorized_keys", "mirror", "security_mirror", restartTimeout),
 	}
 }
 
@@ -84,6 +91,29 @@ func (s System) Read(root, name string) (*Object, error) { return s.ReadKnown(ro
 func (s System) Write(root string, object *Object) error {
 	_, err := s.WriteKnown(root, object, nil)
 	return err
+}
+
+// PreparesSystem tells that the live system installs it.
+func (System) PreparesSystem() {}
+
+// Runs tells whether the machine runs the installed system.
+func (System) Runs(attributes map[string]string) bool { return attributes[isRunning] == "true" }
+
+// HostKeys returns the only key of the installed system.
+func (System) HostKeys(attributes map[string]string) []string {
+	if key := attributes[hostKey]; key != "" && key != absent {
+		return []string{key}
+	}
+	return nil
+}
+
+// RestartTime is how long the firmware and the installed system may take to answer.
+func (System) RestartTime(options map[string]string) time.Duration {
+	seconds, err := strconv.Atoi(options[restartTimeout])
+	if err != nil {
+		seconds = 900
+	}
+	return time.Duration(seconds) * time.Second
 }
 
 // Removable is always false: a system that is no longer declared stays as it is.

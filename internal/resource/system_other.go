@@ -18,3 +18,8 @@ func (System) ReadKnown(string, string, *Object, map[string]string) (*Object, er
 func (System) WriteKnown(string, *Object, map[string]string) (map[string]string, error) {
 	return nil, errNoSystem
 }
+
+// Restart is only possible on Linux.
+func (System) Restart(string, map[string]string) error { return errNoSystem }
+
+func onLiveSystem() (bool, error) { return false, nil }

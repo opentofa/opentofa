@@ -458,9 +458,6 @@ func shown(word string) string {
 	return word
 }
 
-// absent is the identifier of what is no longer there.
-const absent = "none"
-
 // identifiers returns those of the disk for each one that is known.
 func (d *device) identifiers(known map[string]string) (map[string]string, error) {
 	values, err := probe(d.path())

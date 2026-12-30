@@ -17,6 +17,7 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 
@@ -88,6 +89,9 @@ func (System) ReadKnown(root, _ string, wanted *Object, known map[string]string)
 	if !live {
 		return readRunning(wanted, known)
 	}
+	if known[isRunning] == "true" {
+		return nil, errLiveAgain
+	}
 	disk := neededFrom("disk", known)
 	if wanted == nil || len(disk) == 0 {
 		return nil, nil
@@ -112,6 +116,50 @@ func (System) ReadKnown(root, _ string, wanted *Object, known map[string]string)
 	return found, err
 }
 
+// errLiveAgain reports a live system where the installed one had already been started.
+var errLiveAgain = errors.New("the live system was started again, and the state has an installed system that already ran: nothing is installed again by itself. " +
+	"Remove the medium of the live system and restart the machine. To start the installed system from here, use tofa state rm for the system only, then apply. " +
+	"To install it again and lose what the disk holds, use tofa state rm for the system and the disk, then set erase")
+
+// Restart has the live system restart the machine, once it has checked that the known system is
+// there and finished.
+func (System) Restart(root string, known map[string]string) error {
+	if live, err := onLiveSystem(); err != nil {
+		return err
+	} else if root != "/" || !live {
+		return errors.New("the machine does not run the live system of tofa: it is not restarted")
+	}
+	unlock, err := lockInstallation()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	disk := neededFrom("disk", known)
+	d, parts, err := openPrepared(known["disk"], disk)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = d.file.Close() }()
+	err = apartFromMounts(func() (err error) {
+		target := systemTarget()
+		if err := d.mount(parts["root"], target, "ext4", "ro,noload"); err != nil {
+			return err
+		}
+		defer func() { err = errors.Join(err, release(target)) }()
+		record, err := d.examine(target, disk)
+		if err == nil && (record == nil || known[systemID] == "" || record.ID != known[systemID]) {
+			err = d.refuse("it does not have the system of the state: the machine is not restarted")
+		}
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	// The answer and the end of the connection come first.
+	_, err = output("/", "systemd-run", "--quiet", "--collect", "--on-active=2", "--timer-property=AccuracySec=100ms", "systemctl", "reboot")
+	return err
+}
+
 // readInstalled returns the system that is on a partition, nil when there is none or
 // when its installation is not finished.
 func (d *device) readInstalled(root kernelPartition, wanted *Object, known, disk map[string]string) (_ *Object, err error) {
@@ -129,15 +177,15 @@ func (d *device) readInstalled(root kernelPartition, wanted *Object, known, disk
 	if record.ID != known[systemID] && record.Given != sumOfOptions(wanted.Options) {
 		return nil, d.refuseFinished()
 	}
-	return foundSystem(target, wanted.Attributes["disk"], record.ID, disk[fileSystemUUID("root")])
+	return foundSystem(target, wanted.Attributes["disk"], record.ID, disk[fileSystemUUID("root")], false)
 }
 
 func (d *device) refuseFinished() error {
 	return d.refuse("it already has a system whose installation is finished, and that is not the one of the state. Nothing is installed over it: to lose it, prepare the disk again")
 }
 
-func foundSystem(root, disk, id, rootUUID string) (*Object, error) {
-	found := map[string]string{distribution: debian, "disk": disk, systemID: id, fileSystemUUID("root"): rootUUID, hostKey: absent}
+func foundSystem(root, disk, id, rootUUID string, runs bool) (*Object, error) {
+	found := map[string]string{distribution: debian, isRunning: strconv.FormatBool(runs), "disk": disk, systemID: id, fileSystemUUID("root"): rootUUID, hostKey: absent}
 	text, err := readUnder(root, systemHostKey+".pub")
 	if err == nil {
 		found[hostKey], err = fingerprintOfKey(string(text))
@@ -194,7 +242,7 @@ func readRunning(wanted *Object, known map[string]string) (*Object, error) {
 	if err != nil {
 		return nil, err
 	}
-	return foundSystem(installedRoot, name, id, cmp.Or(values["UUID"], absent))
+	return foundSystem(installedRoot, name, id, cmp.Or(values["UUID"], absent), true)
 }
 
 // mountedNumber returns the number of the device that is mounted on a path, empty when
@@ -759,7 +807,7 @@ func (i *installation) finish() (map[string]string, error) {
 		}
 	}
 	root := i.disk[fileSystemUUID("root")]
-	made, err := foundSystem(i.target, i.device.name, newUUID(), root)
+	made, err := foundSystem(i.target, i.device.name, newUUID(), root, false)
 	if err != nil {
 		return nil, err
 	}

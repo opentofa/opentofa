@@ -27,6 +27,9 @@ const (
 	tableUUID   = "table_uuid"
 )
 
+// absent is the identifier of what is no longer there.
+const absent = "none"
+
 func partUUID(role string) string       { return role + "_partuuid" }
 func fileSystemUUID(role string) string { return role + "_uuid" }
 
@@ -50,6 +53,9 @@ const (
 	// minSystem is the smallest size of the other file systems.
 	minSystem = gibibyte
 )
+
+// PreparesSystem tells that the live system prepares it.
+func (Disk) PreparesSystem() {}
 
 // Key returns the attribute that identifies a disk for the configuration.
 func (Disk) Key() string { return "device" }
