@@ -308,15 +308,6 @@ func pullState(args []string, stdout, stderr io.Writer) int {
 	return printTo(stdout, string(text))
 }
 
-func isTerminal(w io.Writer) bool {
-	file, ok := w.(*os.File)
-	if !ok {
-		return false
-	}
-	info, err := file.Stat()
-	return err == nil && info.Mode()&os.ModeCharDevice != 0
-}
-
 // pushState replaces the whole state by the one of a file.
 func pushState(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	flags := newFlags("state push")
