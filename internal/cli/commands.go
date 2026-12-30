@@ -665,11 +665,13 @@ func commands() []*command {
 					description: []string{
 						"The choice is kept on this computer, next to the state. TOFA_WORKSPACE goes before it.",
 					},
+					options: []option{{"or-create", "", "create the workspace when there is none of this name"}},
 					examples: []example{
 						{"tofa workspace select default", "Go back to the first state."},
 						{"TOFA_WORKSPACE=staging tofa plan", "Use another workspace for one command."},
+						{"tofa workspace select -or-create review-12", "Have a CI use a workspace, new or not."},
 					},
-					related: []string{"workspace list"},
+					related: []string{"workspace list", "workspace new"},
 					run:     withoutInput(selectWorkspace),
 				},
 				{

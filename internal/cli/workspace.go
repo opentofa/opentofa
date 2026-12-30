@@ -50,8 +50,11 @@ func errWorkspaceName(name string) error {
 	return fmt.Errorf("%q is not the name of a workspace: it has letters, digits, dots, dashes and underscores, and starts with a letter or a digit", name)
 }
 
-func errNoWorkspace(name string) error {
-	return fmt.Errorf("there is no workspace %s: tofa workspace list shows them, and tofa workspace new %s creates it", name, name)
+// noWorkspaceError tells that no workspace has a name. Any other error may hide one.
+type noWorkspaceError struct{ name string }
+
+func (e *noWorkspaceError) Error() string {
+	return fmt.Sprintf("there is no workspace %[1]s: tofa workspace list shows them, and tofa workspace new %[1]s creates it", e.name)
 }
 
 // in returns the place of a workspace of the configuration that is at this place. The
@@ -66,7 +69,7 @@ func (p place) in(name string) (place, error) {
 	}
 	names, err := p.workspaces()
 	if err == nil && !slices.Contains(names, name) {
-		err = errNoWorkspace(name)
+		err = &noWorkspaceError{name}
 	}
 	return inside, err
 }
@@ -163,10 +166,14 @@ func newWorkspace(args []string, stdout, stderr io.Writer) int {
 	if err == nil && slices.Contains(names, name) {
 		err = fmt.Errorf("the workspace %s already exists: tofa workspace select %s", name, name)
 	}
-	if err == nil {
-		err = selectIn(at, name)
-	}
 	if err != nil {
+		return failure(stderr, err)
+	}
+	return createWorkspace(at, name, stdout, stderr)
+}
+
+func createWorkspace(at place, name string, stdout, stderr io.Writer) int {
+	if err := selectIn(at, name); err != nil {
 		return failure(stderr, err)
 	}
 	if code := printTo(stdout, "The workspace "+name+" is created and selected. Its state is empty.\n"); code != ExitOK {
@@ -177,11 +184,16 @@ func newWorkspace(args []string, stdout, stderr io.Writer) int {
 }
 
 func selectWorkspace(args []string, stdout, stderr io.Writer) int {
-	name, at, code, ok := parseWorkspace(newFlags("workspace select"), args, true, stderr)
+	flags := newFlags("workspace select")
+	orCreate := flags.Bool("or-create", false)
+	name, at, code, ok := parseWorkspace(flags, args, true, stderr)
 	if !ok {
 		return code
 	}
 	_, err := at.in(name)
+	if missing := new(noWorkspaceError); *orCreate && errors.As(err, &missing) {
+		return createWorkspace(at, name, stdout, stderr)
+	}
 	if err == nil {
 		err = selectIn(at, name)
 	}
