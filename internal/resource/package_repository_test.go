@@ -80,4 +80,13 @@ func TestRepository(t *testing.T) {
 	if (Repository{}).Arguments()["key"].Check("abc") == "" {
 		t.Error("a text that is not a key is accepted")
 	}
+	// A line break would add a field to the file, such as Trusted: yes.
+	for _, name := range []string{"suites", "components"} {
+		check := (Repository{}).Arguments()[name].Check
+		for value, valid := range map[string]bool{"stable": true, "bookworm-security,stable": true, "./": true, "stable\nTrusted: yes": false, "main contrib": false, "a\x00": false} {
+			if got := check(value) == ""; got != valid {
+				t.Errorf("%s = %q: got %v, want %v", name, value, got, valid)
+			}
+		}
+	}
 }

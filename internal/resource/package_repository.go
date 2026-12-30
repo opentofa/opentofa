@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 var validRepository = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
@@ -43,9 +44,18 @@ func (Repository) Arguments() map[string]Argument {
 			}
 			return ""
 		}},
-		"suites":     {List: true},
-		"components": {List: true},
+		"suites":     {List: true, Check: checkWords},
+		"components": {List: true, Check: checkWords},
 	}
+}
+
+// checkWords refuses what would end the line of a list in the file of a
+// repository, and start another field there.
+func checkWords(value string) string {
+	if strings.ContainsFunc(value, func(r rune) bool { return unicode.IsSpace(r) || !unicode.IsPrint(r) }) {
+		return "An element of the list has no space and no line break."
+	}
+	return ""
 }
 
 // Object returns the repository that the arguments describe.
