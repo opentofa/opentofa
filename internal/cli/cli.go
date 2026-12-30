@@ -30,6 +30,8 @@ type global struct {
 	arguments []string
 	// installs and uninstalls are the options of the completion.
 	installs, uninstalls bool
+	// unknown is what follows the option of the help without being a command.
+	unknown string
 	// code ends the command, unless ok is true.
 	code int
 	ok   bool
@@ -45,6 +47,7 @@ func parseGlobal(args []string, stderr io.Writer) *global {
 	flags.BoolVar(&g.installs, installOption.name)
 	flags.BoolVar(&g.uninstalls, uninstallOption.name)
 	g.code, g.ok = parse(flags, versionFirst(args), stderr, branches(commands(), func(one *command, args []string) { g.command, g.arguments = one, args })...)
+	g.unknown = flags.Arg(0)
 	switch {
 	case !g.ok:
 	case g.installs && g.uninstalls:
@@ -85,6 +88,9 @@ func (g *global) execute(stdin io.Reader, stdout, stderr io.Writer) int {
 	case g.code == helpAsked && g.command != nil:
 		return printTo(stdout, g.command.help())
 	case g.code == helpAsked:
+		if g.unknown != "" {
+			return failure(stderr, fmt.Errorf("there is no command named %q.%s", harmless(g.unknown), didYouMean(g.unknown, commands())))
+		}
 		return printTo(stdout, overview())
 	case g.code == nothingAsked:
 		_ = printTo(stdout, overview())

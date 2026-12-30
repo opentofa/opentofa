@@ -140,3 +140,11 @@ func TestSubcommands(t *testing.T) {
 		t.Errorf("got %s, want nothing", found.name)
 	}
 }
+
+func TestHelpOfNothing(t *testing.T) {
+	stdout, stderr := run(t, ExitError, "", "-help", "plam")
+	if stdout != "" {
+		t.Errorf("got %q, want no help", stdout)
+	}
+	wantContains(t, stderr, `Did you mean "plan"?`)
+}
