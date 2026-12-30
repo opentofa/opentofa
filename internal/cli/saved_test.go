@@ -490,6 +490,26 @@ func TestShowSavedPlanOfSomeoneElse(t *testing.T) {
 	}
 }
 
+// TestSavedPlanInClearOfARelativeDirectory has what plan advises work, for a plan that is only
+// applied from the directory of its configuration.
+func TestSavedPlanInClearOfARelativeDirectory(t *testing.T) {
+	ownKey(t)
+	dir := configure(t, inClear+secretly(t))
+	planFile := filepath.Join(t.TempDir(), "plan")
+	t.Chdir(filepath.Dir(dir))
+	name := filepath.Base(dir)
+	for _, given := range []string{name, dir} {
+		stdout, _ := run(t, ExitOK, "", "-chdir="+given, "plan", "-out", planFile)
+		wantContains(t, stdout, "Apply it with: tofa -chdir="+given+" apply "+planFile)
+	}
+	stdout, _ := run(t, ExitOK, "", "-chdir="+name, "apply", planFile)
+	wantContains(t, stdout, "Changes applied: 1.")
+	t.Chdir(dir)
+	stdout, _ = run(t, ExitOK, "", "plan", "-out", planFile)
+	wantContains(t, stdout, "Apply it with: tofa apply "+planFile)
+	run(t, ExitOK, "", "apply", planFile)
+}
+
 func replaceIn(t *testing.T, path, former, next string) {
 	t.Helper()
 	text, err := os.ReadFile(path)
