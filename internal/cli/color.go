@@ -46,14 +46,18 @@ func addNoColor(flags *flagSet) { flags.Bool("no-color", false) }
 
 // disablesColor tells whether the arguments of the command line, before they are
 // parsed, have -no-color: a mistake in them is then shown without color too.
-func disablesColor(args []string) bool {
+func disablesColor(args []string) bool { return has(args, "no-color") }
+
+// has tells whether the arguments of the command line, before they are parsed, have an
+// option that takes no value.
+func has(args []string, wanted string) bool {
 	return slices.ContainsFunc(args, func(arg string) bool {
 		name, value, given := strings.Cut(arg, "=")
-		if name != "-no-color" {
+		if name != "--"+wanted && name != "-"+wanted {
 			return false
 		}
-		disabled, err := strconv.ParseBool(value)
-		return !given || err == nil && disabled
+		set, err := strconv.ParseBool(value)
+		return !given || err == nil && set
 	})
 }
 
