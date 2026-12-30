@@ -86,6 +86,8 @@ func (p *Plan) Apply(done func(*Change)) error {
 		if err != nil {
 			errs[i] = fmt.Errorf("%s: %w", change.Address, err)
 			stopped[i] = true
+		} else if p.engine != nil && change.object == nil {
+			p.engine.changed(change.Address)
 		}
 		switch change.Action {
 		case Create, Update, Replace, Delete, Run:

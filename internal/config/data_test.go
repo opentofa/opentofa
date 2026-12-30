@@ -62,7 +62,6 @@ output "name" { value = data.test_thing.inside.name }
 }
 
 func TestDataSourceErrors(t *testing.T) {
-	const file = "host \"me\" { connection = \"local\" }\nresource \"file\" \"f\" {\n  host = host.me\n  path = \"/f\"\n  content = \"\"\n}\n"
 	for name, tt := range map[string]struct{ text, want string }{
 		"type of tofa":      {`data "file" "a" {}`, `"file" belongs to none of the providers`},
 		"unknown type":      {declared + `data "test_other" "a" {}`, `no data source "test_other". It has: test_thing.`},
@@ -72,7 +71,6 @@ func TestDataSourceErrors(t *testing.T) {
 		"not declared":      {`output "a" { value = data.test_thing.a.id }`, "data.test_thing.a is not declared."},
 		"without a name":    {`output "a" { value = data.test_thing }`, "data.TYPE.NAME"},
 		"type named data":   {`resource "data" "a" {}`, "cannot be a resource type"},
-		"after a machine":   {declared + file + "data \"test_thing\" \"a\" {\n  name = \"a\"\n  depends_on = [file.f]\n}", "cannot wait for file.f, which is on a machine"},
 		"depends_on data":   {declared + "data \"test_thing\" \"a\" { name = \"a\" }\nresource \"test_thing\" \"b\" {\n  name = \"b\"\n  depends_on = [data.test_thing.a]\n}", "list of references to resources, modules or actions"},
 		"depends on itself": {declared + `data "test_thing" "a" { name = data.test_thing.a.id }`, "Dependency cycle"},
 	} {

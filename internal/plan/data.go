@@ -18,6 +18,9 @@ type dataSource struct {
 	declared cty.Value
 	// value is nil until it is read: something that it needs is not made yet.
 	value *cty.Value
+	// undecided holds the resources of machines that it comes after and that were
+	// not compared yet: they may change.
+	undecided []string
 }
 
 // Data returns the value of a data source. It is read once, as soon as what is
@@ -40,11 +43,11 @@ func (e *Engine) Data(source *config.Resource) (cty.Value, hcl.Diagnostics) {
 	if former != nil && former.value != nil && former.declared.RawEquals(declared) {
 		return *former.value, nil
 	}
-	read := &dataSource{declared: declared}
+	read := &dataSource{declared: declared, undecided: e.undecidedAmong(source.OnMachines)}
 	e.data[address] = read
 	diags := running.ValidateData(e.context, source.Type, declared)
 	_, configured := e.configured[source.Provider.Name]
-	if diags.HasErrors() || !configured || source.Held || !declared.IsWhollyKnown() || e.changing(source.After) {
+	if diags.HasErrors() || !configured || source.Held || !declared.IsWhollyKnown() || len(read.undecided) > 0 || e.changing(source.After) || e.changingOnMachines(source.OnMachines) {
 		return unknown, diags
 	}
 	logging.Debug("reading a data source", "address", address, "provider", source.Provider.Name)

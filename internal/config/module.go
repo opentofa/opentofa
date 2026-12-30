@@ -136,6 +136,8 @@ type caller struct {
 	// by address of variable, and after those that everything comes after.
 	inherited map[string][]string
 	after     []string
+	// behind holds those of machines that the variables name, for the data sources.
+	behind map[string][]string
 	// undetermined tells that the instances of the module are not known yet.
 	undetermined bool
 	// engine runs the providers, and sources holds those of all the modules by
@@ -169,6 +171,7 @@ func (r *resolver) addModule(block *Module) hcl.Diagnostics {
 					directories:  append(slices.Clone(r.directories), absolute(r.dir)),
 					hosts:        map[string]string{},
 					inherited:    map[string][]string{},
+					behind:       map[string][]string{},
 					after:        r.after,
 					undetermined: r.undetermined || one.suffix == unknownSuffix,
 					engine:       r.engine,
@@ -311,6 +314,7 @@ func (r *resolver) give(block *Module, module *Config, given caller, known scope
 			continue
 		}
 		given.inherited[variable.Address()] = r.dependencies(known, []hcl.Expression{attribute.Expr})
+		given.behind[variable.Address()] = r.onMachines(attribute.Expr.Variables())
 		if variable.host {
 			l, ok := linkOf(attribute.Expr)
 			if !ok || !r.isHost(l) {

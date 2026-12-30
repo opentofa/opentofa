@@ -205,6 +205,15 @@ func (p *Plan) Empty() bool {
 // nothing. The plan keeps the connections to the machines until it is closed, and
 // closes the engine of the configuration too.
 func New(configuration *config.Config, store *state.Store, connect Connect) (_ *Plan, diags hcl.Diagnostics) {
+	reached := newMachines(connect).limit(engineOf(configuration))
+	defer func() {
+		if diags.HasErrors() {
+			_ = reached.close()
+		}
+	}()
+	if configuration, diags = readAfterMachines(configuration, store, reached); diags.HasErrors() {
+		return nil, diags
+	}
 	waiting, diags := conditionsOf(configuration)
 	if diags.HasErrors() {
 		return nil, diags
@@ -237,13 +246,8 @@ func New(configuration *config.Config, store *state.Store, connect Connect) (_ *
 		return nil, append(diags, failure("Cannot read the state", err, nil))
 	}
 
-	plan := &Plan{state: recorded, store: store, machines: newMachines(connect).limit(engineOf(configuration)), outputs: given, later: unknown, conditions: waiting, configuration: configuration, rules: rules, engine: engineOf(configuration)}
+	plan := &Plan{state: recorded, store: store, machines: reached, outputs: given, later: unknown, conditions: waiting, configuration: configuration, rules: rules, engine: engineOf(configuration)}
 	plan.files = managedFiles(configuration, declared, recorded)
-	defer func() {
-		if diags.HasErrors() {
-			_ = plan.machines.close()
-		}
-	}()
 	diags = append(diags, plan.reachAll(configuration, slices.Concat(declared, actions))...)
 	if diags.HasErrors() {
 		return nil, diags

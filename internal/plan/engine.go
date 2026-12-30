@@ -62,8 +62,11 @@ type Engine struct {
 	objects    map[string]*object
 	// made holds the objects that have their final value, whose number is the
 	// generation.
-	made       map[string]provider.Object
-	data       map[string]*dataSource
+	made map[string]provider.Object
+	data map[string]*dataSource
+	// onMachines tells whether the resources of machines that data sources come after
+	// are still to be changed. One that was not compared yet is not there.
+	onMachines map[string]bool
 	generation int
 	// applying tells that changes are being made: an interruption then lets
 	// those under way end.
@@ -86,7 +89,7 @@ var errInterrupted = errors.New("the command is interrupted")
 func NewEngine(ctx context.Context, installed Installed) *Engine {
 	ctx, cancel := context.WithCancel(ctx)
 	e := &Engine{context: ctx, cancel: cancel, installed: installed, running: map[string]*provider.Provider{}, signals: make(chan os.Signal, 1), pipes: make(chan os.Signal, 1), handled: make(chan struct{}),
-		configured: map[string]cty.Value{}, sources: map[string]*config.Source{}, objects: map[string]*object{}, made: map[string]provider.Object{}, data: map[string]*dataSource{}}
+		configured: map[string]cty.Value{}, sources: map[string]*config.Source{}, objects: map[string]*object{}, made: map[string]provider.Object{}, data: map[string]*dataSource{}, onMachines: map[string]bool{}}
 	signal.Notify(e.pipes, syscall.SIGPIPE)
 	countEngine(1)
 	notify(e.signals)

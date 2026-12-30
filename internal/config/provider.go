@@ -361,9 +361,8 @@ func (r *resolver) addExternal(address string, block *Resource) hcl.Diagnostics 
 				if resource.Data {
 					// What uses it comes after what it depends on.
 					r.inherited[address] = union(r.inherited[address], resource.Dependencies)
-					if valueDiags = r.checkAfter(&resource); !valueDiags.HasErrors() {
-						value, valueDiags = r.engine.Data(&resource)
-					}
+					resource.OnMachines = union(r.notExternal(resource.After), r.onMachines(references))
+					value, valueDiags = r.engine.Data(&resource)
 				} else {
 					r.addObject(address, &resource)
 					value, valueDiags = r.engine.Value(&resource)

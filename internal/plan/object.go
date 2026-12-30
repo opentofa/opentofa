@@ -165,6 +165,10 @@ func (e *Engine) Value(resource *config.Resource) (cty.Value, hcl.Diagnostics) {
 	if diags.HasErrors() {
 		return cty.DynamicVal, diags
 	}
+	if !configured && len(e.undecided()) > 0 {
+		// The configuration of its provider may be known once a data source is read.
+		return schema.Unknown(resource.Declared), diags
+	}
 	logging.Debug("comparing an object", "address", address, "provider", resource.Provider.Name)
 	compared, compareDiags := e.compare(schema, address, resource, declared, former, configured)
 	if diags = append(diags, e.explain(resource.Provider.Name, compareDiags)...); diags.HasErrors() {

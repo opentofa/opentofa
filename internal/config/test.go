@@ -226,7 +226,7 @@ func (t *Test) call(r *resolver, known scope, check func(*Config) hcl.Diagnostic
 		return diags
 	}
 	t.parser.begin(t.dir, tested.trust)
-	given := caller{hosts: map[string]string{}, inherited: map[string][]string{}, engine: r.engine, sources: r.sources, external: r.external}
+	given := caller{hosts: map[string]string{}, inherited: map[string][]string{}, behind: map[string][]string{}, engine: r.engine, sources: r.sources, external: r.external}
 	block := &Module{Name: t.Name, Attributes: t.variables, Range: t.Range}
 	if diags = append(diags, r.give(block, tested, given, known)...); diags.HasErrors() {
 		return diags

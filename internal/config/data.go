@@ -52,17 +52,27 @@ func schemaOf(running *provider.Provider, block *Resource) (*provider.Schema, hc
 	}}
 }
 
-// checkAfter refuses a data source that waits for something on a machine: the
-// plan cannot tell yet whether that changes.
-func (r *resolver) checkAfter(data *Resource) hcl.Diagnostics {
-	for _, address := range data.After {
-		if !r.external[address] {
-			return hcl.Diagnostics{{
-				Severity: hcl.DiagError, Summary: "Invalid dependency",
-				Detail:  fmt.Sprintf("%s is read while the plan is made, and cannot wait for %s, which is on a machine. It can only depend on the resources of a provider.", data.Address(), address),
-				Subject: data.Range.Ptr(),
-			}}
+// onMachines returns the resources of machines, and the actions, that references name,
+// directly or through local values, hosts and the variables of a module. Those that
+// another data source waits for do not count: what it does not know yet tells it.
+func (r *resolver) onMachines(references []hcl.Traversal) []string {
+	var found []string
+	for _, reference := range references {
+		block, _ := target(reference)
+		if all, ok := r.instances[block]; ok {
+			found = union(found, r.notExternal(r.resources(all)))
+			continue
+		}
+		found = union(found, r.behind[block])
+		if root := reference.RootName(); root == "local" || root == "host" {
+			for _, expr := range r.nodes[block].expressions {
+				found = union(found, r.onMachines(expr.Variables()))
+			}
 		}
 	}
-	return nil
+	return found
+}
+
+func (r *resolver) notExternal(addresses []string) []string {
+	return slices.DeleteFunc(slices.Clone(addresses), func(address string) bool { return r.external[address] })
 }

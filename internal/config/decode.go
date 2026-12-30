@@ -90,9 +90,11 @@ type Resource struct {
 	Provider *Source
 	Declared cty.Value
 	// Data tells that it is a data source: it is only read. After holds the
-	// addresses of the objects that must be made before.
-	Data  bool
-	After []string
+	// addresses of what depends_on names, and OnMachines those of the resources of
+	// machines and of the actions among them, or that a reference names: their
+	// changes may change what is read.
+	Data              bool
+	After, OnMachines []string
 	// Undetermined tells that count or for_each depends on a variable without
 	// value: the resource stands for instances that are not known.
 	Undetermined bool
