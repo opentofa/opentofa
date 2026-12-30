@@ -54,6 +54,9 @@ func unexpected(flags *flagSet, argument string, stderr io.Writer) int {
 	if isDirectory(argument) {
 		return usageError(stderr, givenDirectory(flags, argument))
 	}
+	if flags.name == "destroy" {
+		return usageError(stderr, "destroy takes no saved plan: tofa plan -destroy -out=FILE saves one, and tofa apply FILE makes its changes")
+	}
 	return usageError(stderr, fmt.Sprintf("unexpected argument %q", argument))
 }
 

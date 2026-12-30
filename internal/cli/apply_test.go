@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -163,6 +164,49 @@ func TestDestroy(t *testing.T) {
 	wantContains(t, stdout, "Plan: 1 to delete.")
 	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("got %v, want no file", err)
+	}
+}
+
+// TestDestroyLeavesObjects tells the objects that nothing manages any more, and fails unless
+// they are accepted.
+func TestDestroyLeavesObjects(t *testing.T) {
+	for _, command := range [][]string{{"destroy"}, {"apply", "-destroy"}} {
+		for want, more := range map[int][]string{ExitError: nil, ExitOK: {"-suppress-forget-errors"}} {
+			path := filepath.Join(t.TempDir(), "f")
+			dir := configure(t, fmt.Sprintf("host \"me\" { connection = \"local\" }\nresource \"file\" \"a\" {\n  host = host.me\n  path = %q\n  content = \"x\"\n  lifecycle { destroy = false }\n}\n", path))
+			run(t, ExitOK, "", "-chdir="+dir, "apply", "-auto-approve")
+			_, stderr := run(t, want, "", slices.Concat([]string{"-chdir=" + dir}, command, []string{"-auto-approve"}, more)...)
+			if want == ExitError {
+				wantContains(t, stderr, "nothing manages it any more: file.a.")
+			}
+			if _, err := os.Stat(path); err != nil {
+				t.Error(err)
+			}
+			stdout, _ := run(t, ExitOK, "", "-chdir="+dir, "state", "list")
+			if stdout != "" {
+				t.Errorf("got %q in the state, want nothing", stdout)
+			}
+		}
+	}
+	_, stderr := run(t, ExitError, "", "destroy", "web.plan")
+	wantContains(t, stderr, "tofa plan -destroy -out=FILE")
+}
+
+// TestRefusedOptions checks that an option of tofu that tofa does not have tells why.
+func TestRefusedOptions(t *testing.T) {
+	for want, args := range map[string][]string{
+		"no rules to choose":         {"plan", "-lint=all"},
+		"tofa state pull":            {"apply", "-state=x"},
+		"tofa has no -backup here":   {"state", "mv", "-backup=x", "a", "b"},
+		"no import block":            {"plan", "-generate-config-out=x"},
+		"no signature to check":      {"init", "-plugin-dir=x"},
+		"the state block has all":    {"init", "-backend-config=x=y"},
+		"choose it with -chdir=DIR":  {"import", "-config=x", "a", "b"},
+		"not with events":            {"console", "-json"},
+		"TOFA_CACHE_DIR=DIR tofa in": {"providers", "lock", "-fs-mirror=x"},
+	} {
+		_, stderr := run(t, ExitError, "", args...)
+		wantContains(t, stderr, want)
 	}
 }
 

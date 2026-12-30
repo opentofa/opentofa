@@ -22,6 +22,7 @@ var (
 	waveOption          = option{"wave", "N", "change N machines, then the next ones if no more of them failed than allowed"}
 	failuresOption      = option{"max-failures", "LIMIT", "start the next wave when no more machines of one failed than this number, such as 2, or this share of them, such as 20%"}
 	refreshOption       = option{"refresh", isFalse, "do not read what is managed, and take the state for it: it is faster, and what changed outside of tofa is not seen. Each change still checks what it finds on its machine"}
+	forgetOption        = option{"suppress-forget-errors", "", "do not fail when the removal leaves objects that destroy = false spares"}
 	testDirectoryOption = option{"test-directory", "DIR", "the directory of the tests, instead of tests"}
 	refreshOnlyOption   = option{"refresh-only", "", "only record in the state what is there, whatever is declared"}
 	platformsOption     = option{"platform", "OS_ARCH", "get the providers for this platform, such as linux_arm64, instead of this one; can be repeated"}
@@ -35,6 +36,27 @@ var noValues = []option{
 	{"var", "NAME=VALUE", "changes nothing: the command needs no value"},
 	{"var-file", "FILE", "changes nothing: the command needs no value"},
 }
+
+// aboutMirrors tells why the mirrors of tofu are refused.
+const aboutMirrors = "the mirrors of tofu have no signature to check, and a provider is only installed with one. To install without the network, run tofa providers mirror DIR, then TOFA_CACHE_DIR=DIR tofa init"
+
+// aboutLint tells why there is no rule to choose.
+const aboutLint = "there are no rules to choose: validate, plan and apply always show all their warnings"
+
+// legacyOptions are the options that the help of tofu does not show: they are refused with a
+// reason, and not shown either.
+var legacyOptions = []option{
+	{"state", "FILE", aboutPlace}, {"state-out", "FILE", aboutPlace}, {"backup", "FILE", aboutPlace}, {"backup-out", "FILE", aboutPlace},
+}
+
+// aboutPlace tells why the options of the files of the state are refused.
+const aboutPlace = "the state is encrypted in .tofa, with its copies, or where the state block tells. tofa state pull and state push read and write it as a file"
+
+// noTests is the option of the directory of the tests, for the commands that install.
+var noTests = []option{{"test-directory", "DIR", "changes nothing: the tests need nothing more to be installed"}}
+
+// noRemote is the option of the versions of the remote workspaces.
+var noRemote = []option{{"ignore-remote-version", "", "changes nothing: no server has a version of tofa to compare with"}}
 
 // noSecret is the option of the sensitive values, for the commands that show no value.
 var noSecret = []option{{"show-sensitive", "", "changes nothing: the command shows no value"}}
@@ -85,9 +107,10 @@ func commands() []*command {
 				{"plan", "FILE", "install the providers of this saved plan, or of those of all its units, instead"},
 				lockTimeoutOption, inputOption,
 				{"force-copy", "", "move the state as with -migrate-state, without asking"}, {"reconfigure", "", "use the state that is where the configuration tells, and leave the former one where it is"}, {"backend", isFalse, "do not look whether the state is where the configuration keeps it"},
+				{"from-module", "SOURCE", "copy first the files of this module, a directory or a remote one, in a directory without configuration"}, {"get", isFalse, "do not install the remote modules: those that are there must do"}, {"lockfile", "MODE", "with readonly, refuse to change .tofa.lock.hcl"},
 			},
-			idle:    slices.Concat(noValues, noSecret),
-			refused: []option{{"lock", isFalse, "a state is only moved under its lock, or another command could lose what it did: use -lock-timeout to wait for it"}},
+			idle:    slices.Concat(noValues, noSecret, noTests, noRemote),
+			refused: []option{{"lock", isFalse, "a state is only moved under its lock, or another command could lose what it did: use -lock-timeout to wait for it"}, {"backend-config", "PATH", "the state block has all that tells where the state is, as every command reads it there"}, {"plugin-dir", "DIR", aboutMirrors}},
 			details: []string{
 				"A provider is only installed when its publisher signed it, unless -allow-unsigned names it. Those of the releases of a GitHub repository are checked with the keys of its trust block. The locked versions are kept until -upgrade is given. What is locked and in the cache needs no network.",
 				"With -migrate-state, the former state is only deleted once the new one has been read back, and no other state is ever replaced. The other commands refuse to run until the state is where the configuration keeps it. It also changes the form of the state, when encrypted = false is added or removed.",
@@ -106,7 +129,7 @@ func commands() []*command {
 				"It checks the syntax, the blocks, the references and the values, and shows the file and the line of each error. The variables do not need a value.",
 			},
 			options: []option{varOption, varFileOption, {"json", "", "write the errors as JSON"}, {"no-tests", "", "do not check the files of the tests"}, testDirectoryOption},
-			refused: []option{{"unit", "NAME", "it checks all the units of a stack"}},
+			refused: []option{{"unit", "NAME", "it checks all the units of a stack"}, {"lint", "RULES", aboutLint}},
 			details: []string{
 				"The providers must be installed, but they are not configured. A configuration whose variables have no value is checked with values that are not known.",
 			},
@@ -133,7 +156,8 @@ func commands() []*command {
 				inputOption,
 				sensitiveOption,
 			},
-			idle: noLock,
+			idle:    noLock,
+			refused: []option{{"lint", "RULES", aboutLint}, {"generate-config-out", "FILE", "the configuration has no import block: tofa discover writes the HCL of what is on a machine"}},
 			details: []string{
 				aboutChoice, aboutTarget, aboutReplace, aboutUnreachable,
 				"A resource that changed outside of tofa is shown with its drift: what was last applied and what was found. A sensitive value is only shown with -show-sensitive, and never in the JSON nor in a saved plan.",
@@ -158,7 +182,8 @@ func commands() []*command {
 				aboutUnits + " Given a PLAN that tofa plan saved, make its changes without asking.",
 				"The changes of a machine are made one by one, and those of several machines at the same time. A failure stops the rest of its machine and what depends on it. What was done is kept in the state.",
 			},
-			options: []option{varOption, varFileOption, refreshOnlyOption, refreshOption, {"destroy", "", "remove all that is managed, as tofa destroy"}, unitOption, hostOption, labelOption, targetOption, targetFileOption, excludeOption, excludeFileOption, replaceOption, sshOption, parallelismOption, waveOption, failuresOption, approveOption, lockOption, lockTimeoutOption, inputOption, sensitiveOption},
+			options: []option{varOption, varFileOption, refreshOnlyOption, refreshOption, {"destroy", "", "remove all that is managed, as tofa destroy"}, unitOption, hostOption, labelOption, targetOption, targetFileOption, excludeOption, excludeFileOption, replaceOption, sshOption, parallelismOption, waveOption, failuresOption, approveOption, lockOption, lockTimeoutOption, inputOption, sensitiveOption, forgetOption},
+			refused: []option{{"lint", "RULES", aboutLint}},
 			details: []string{
 				aboutChoice, aboutTarget, aboutReplace, aboutUnreachable, aboutWaves,
 				"After waves that stopped, the next apply starts with the machines that were not finished, and changes nothing else before they are well, with or without -wave.",
@@ -181,7 +206,7 @@ func commands() []*command {
 				"The units of a stack are taken backwards, and at the same time when they do not depend on each other.",
 				"The configuration is only used to reach the machines and to configure the providers.",
 			},
-			options: []option{varOption, varFileOption, unitOption, hostOption, labelOption, targetOption, targetFileOption, excludeOption, excludeFileOption, sshOption, parallelismOption, waveOption, failuresOption, approveOption, lockOption, lockTimeoutOption, inputOption, refreshOption, sensitiveOption},
+			options: []option{varOption, varFileOption, unitOption, hostOption, labelOption, targetOption, targetFileOption, excludeOption, excludeFileOption, sshOption, parallelismOption, waveOption, failuresOption, approveOption, lockOption, lockTimeoutOption, inputOption, refreshOption, sensitiveOption, forgetOption},
 			idle:    []option{{"replace", "ADDRESS", "changes nothing: what is removed is not made again"}},
 			refused: []option{{"destroy", "", "it is what the command does"}, {"refresh-only", "", "tofa apply -destroy or -refresh-only does one or the other"}},
 			details: []string{
@@ -221,6 +246,7 @@ func commands() []*command {
 			},
 			options: []option{varOption, varFileOption, unitOption, sshOption, inputOption, sensitiveOption},
 			idle:    noLock,
+			refused: []option{{"json", "", "it answers with values, not with events: jsonencode writes one as JSON"}, {"json-into", "FILE", "it answers with values, not with events: jsonencode writes one as JSON"}},
 			details: []string{
 				"A sensitive value is told and not shown. A value that only the next apply gives is told too. The data sources are read, and the state is neither locked nor written. Without a terminal, the first mistake ends the command with the exit code 1.",
 			},
@@ -320,7 +346,7 @@ func commands() []*command {
 				{"allow-unsigned", "NAME", "accept the modules of this repository without a signature; can be repeated"},
 				unitOption,
 			},
-			idle: noValues,
+			idle: slices.Concat(noValues, noTests),
 			details: []string{
 				"The git of this computer reaches the repositories, with its own configuration and credentials. A module is checked as init does.",
 			},
@@ -378,7 +404,8 @@ func commands() []*command {
 				"ADDRESS is the one of a declared resource, and ID what its provider names the object by. The object is not changed.",
 			},
 			options: []option{varOption, varFileOption, unitOption, sshOption, lockOption, lockTimeoutOption, inputOption},
-			idle:    noSecret,
+			idle:    slices.Concat(noSecret, noRemote, []option{{"parallelism", "N", "changes nothing: a single object is read"}}),
+			refused: []option{{"config", "DIR", "the configuration also tells where the state is: choose it with -chdir=DIR, before import"}},
 			details: []string{
 				"What is on a machine needs no import: apply adopts what is already there. The ID is in no message and in no log, as it may be a secret.",
 			},
@@ -469,7 +496,7 @@ func commands() []*command {
 				"The versions are those that .tofa.lock.hcl has. The remote modules must be installed.",
 			},
 			options: []option{unitOption},
-			idle:    noValues,
+			idle:    slices.Concat(noValues, noTests),
 			related: []string{"init", "version"},
 			run:     withoutInput(showProviders),
 			subcommands: []*command{
@@ -481,6 +508,7 @@ func commands() []*command {
 					},
 					options: []option{platformsOption, unsignedOption, unitOption},
 					idle:    noValues,
+					refused: []option{{"fs-mirror", "DIR", aboutMirrors}, {"net-mirror", "URL", aboutMirrors}, {"oci-mirror", "TEMPLATE", aboutMirrors}},
 					details: []string{
 						"init adds the hash of the platform it runs on, so the lock file changes when the first person with another computer runs it. This command adds them all at once. It downloads each provider again, whatever the cache has.",
 					},
@@ -545,6 +573,7 @@ func commands() []*command {
 			},
 			options: []option{varOption, varFileOption, unitOption, hostOption, labelOption, sshOption, parallelismOption, lockOption, lockTimeoutOption, inputOption, targetOption, targetFileOption, excludeOption, excludeFileOption, sensitiveOption},
 			idle:    []option{{"refresh-only", "", "changes nothing: refresh does only that"}, {"destroy", "", "changes nothing: refresh only records what is there"}, {"refresh", isFalse, "changes nothing: refresh always reads what is there"}, {"replace", "ADDRESS", "changes nothing: refresh makes nothing again"}},
+			refused: []option{{"lint", "RULES", aboutLint}},
 			details: []string{
 				"The state that was there is copied in .tofa/backups first. The outputs stay those of the last apply. A content that was found is not kept, only its sum. plan and apply do not need this command: they read what is there each time.",
 			},
@@ -604,7 +633,7 @@ func commands() []*command {
 				"ADDRESS is the one of an instance, as state list shows it. Only the state is changed now. What was there before tofa managed it cannot be replaced.",
 			},
 			options: []option{unitOption, lockOption, lockTimeoutOption, {"allow-missing", "", "only warn when nothing is managed at the address"}},
-			idle:    noValues,
+			idle:    slices.Concat(noValues, noRemote),
 			details: []string{
 				"The state that was there is copied in .tofa/backups first. The plan shows the replacement before it is made. To replace an object without changing the state first, use apply -replace. For an action, use tofa run.",
 			},
@@ -646,7 +675,7 @@ func commands() []*command {
 				"It takes taint back. It also keeps an object whose creation failed, once it is known to be right.",
 			},
 			options: []option{unitOption, lockOption, lockTimeoutOption, {"allow-missing", "", "only warn when nothing is managed at the address"}},
-			idle:    noValues,
+			idle:    slices.Concat(noValues, noRemote),
 			related: []string{"taint"},
 			run:     withoutInput(untaint),
 		},

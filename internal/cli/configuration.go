@@ -54,6 +54,8 @@ type source struct {
 	ask   func(question func() bool) bool
 	// asks tells that the changes need a yes.
 	asks bool
+	// mayForget accepts that a removal leaves objects that nothing manages any more.
+	mayForget bool
 	// saved is the plan to make again, nil to read the configuration.
 	saved *plan.Saved
 	// out is the file that gets the plan, empty for none.

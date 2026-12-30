@@ -92,6 +92,9 @@ func (c *Change) showObject(text *strings.Builder) {
 	text.WriteString("\n")
 }
 
+// Spares tells whether the object of a change stays although nothing manages it any more.
+func (c *Change) Spares() bool { return c.rules.Spared }
+
 // showForgotten tells why an object is only removed from the state.
 func (c *Change) showForgotten(text *strings.Builder) {
 	if c.rules.Spared {

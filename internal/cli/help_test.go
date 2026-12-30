@@ -41,9 +41,14 @@ func TestHelpTellsEveryOption(t *testing.T) {
 					told = append(told, option.name)
 				}
 			}
+			for _, option := range legacyOptions {
+				if !slices.Contains(told, option.name) {
+					told = append(told, option.name)
+				}
+			}
 			slices.Sort(told)
 			if !slices.Equal(parsed, told) {
-				t.Errorf("the command has the options %q, and its help tells %q", parsed, told)
+				t.Errorf("the command has the options %q, and its table has %q", parsed, told)
 			}
 		})
 	}
@@ -62,7 +67,7 @@ func TestHelpTellsEveryGlobalOption(t *testing.T) {
 	slices.Sort(parsed)
 	slices.Sort(told)
 	if !slices.Equal(parsed, told) {
-		t.Errorf("tofa has the options %q, and its help tells %q", parsed, told)
+		t.Errorf("tofa has the options %q, and its table has %q", parsed, told)
 	}
 }
 

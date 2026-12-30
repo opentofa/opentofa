@@ -40,6 +40,64 @@ func (t *Tree) List(dir string) ([]string, error) {
 	return names, nil
 }
 
+// Copy writes all the files of a directory of the tree, with those of its subdirectories, in
+// another directory, which must not have any of them. The mode tells which ones are programs.
+func (t *Tree) Copy(dir, to string) error {
+	if _, err := os.Stat(filepath.Join(t.dir, dir)); err != nil {
+		return t.problem(dir, err)
+	}
+	return CopyFiles(filepath.Join(t.dir, dir), to)
+}
+
+// CopyFiles copies the files of a directory and of its subdirectories in another one. The
+// links and the directories of git and of tofa are left out, and no file is replaced.
+func CopyFiles(from, to string) error {
+	source, sourceErr := filepath.Abs(from)
+	target, targetErr := filepath.Abs(to)
+	if err := errors.Join(sourceErr, targetErr); err != nil {
+		return err
+	}
+	if inside, err := filepath.Rel(source, target); err == nil && (inside == "." || filepath.IsLocal(inside)) {
+		return fmt.Errorf("%s is in %s: it would be copied in itself", to, from)
+	}
+	return filepath.WalkDir(from, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		name, err := filepath.Rel(from, path)
+		if err != nil {
+			return err
+		}
+		there := filepath.Join(to, name)
+		switch {
+		case entry.IsDir() && (entry.Name() == ".git" || entry.Name() == ".tofa"):
+			return filepath.SkipDir
+		case entry.IsDir():
+			return os.MkdirAll(there, 0o750)
+		case !entry.Type().IsRegular():
+			return nil
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		content, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		mode := os.FileMode(0o644)
+		if info.Mode()&0o100 != 0 {
+			mode = 0o755
+		}
+		file, err := os.OpenFile(there, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+		if err != nil {
+			return err
+		}
+		_, err = file.Write(content)
+		return errors.Join(err, file.Close())
+	})
+}
+
 // Read returns what a file holds.
 func (t *Tree) Read(path string) ([]byte, error) {
 	content, err := os.ReadFile(filepath.Join(t.dir, path))

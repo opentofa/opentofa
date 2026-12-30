@@ -308,3 +308,78 @@ func TestGet(t *testing.T) {
 	stdout, _ = run(t, ExitOK, "", "-chdir="+configure(t, "locals {}\n"), "get")
 	wantContains(t, stdout, "no remote module to install")
 }
+
+// TestInitFromModule starts a configuration with a copy of a module.
+func TestInitFromModule(t *testing.T) {
+	remoteModules(t)
+	module := configure(t, "output \"a\" { value = file(\"files/a.txt\") }\n")
+	if err := os.Mkdir(filepath.Join(module, "files"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	overwrite(t, filepath.Join(module, "files", "a.txt"), "text")
+	for _, hidden := range []string{".git", ".tofa"} {
+		if err := os.Mkdir(filepath.Join(module, hidden), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dir := t.TempDir()
+	stdout, _ := run(t, ExitOK, "", "-chdir="+dir, "init", "-from-module="+module)
+	wantContains(t, stdout, "Copied from "+module)
+	stdout, _ = run(t, ExitOK, "", "-chdir="+dir, "plan")
+	wantContains(t, stdout, `a: "text"`)
+	if _, err := os.Stat(filepath.Join(dir, ".git")); !os.IsNotExist(err) {
+		t.Errorf("got %v, want no directory of git", err)
+	}
+	_, stderr := run(t, ExitError, "", "-chdir="+dir, "init", "-from-module="+module)
+	wantContains(t, stderr, "already has one")
+
+	// No file is replaced, and nothing is copied in itself.
+	other := t.TempDir()
+	overwrite(t, filepath.Join(other, "files"), "mine")
+	run(t, ExitError, "", "-chdir="+other, "init", "-from-module="+module)
+	wantText(t, filepath.Join(other, "files"), "mine")
+	other = t.TempDir()
+	if err := os.Mkdir(filepath.Join(other, "files"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	overwrite(t, filepath.Join(other, "files", "a.txt"), "mine")
+	run(t, ExitError, "", "-chdir="+other, "init", "-from-module="+module)
+	wantText(t, filepath.Join(other, "files", "a.txt"), "mine")
+	_, stderr = run(t, ExitError, "", "-chdir="+filepath.Join(module, "files"), "init", "-from-module="+module)
+	wantContains(t, stderr, "copied in itself")
+
+	remote := t.TempDir()
+	source := "github.com/org/modules//file?ref=v1.0.0"
+	run(t, ExitError, "", "-chdir="+remote, "init", "-from-module="+source)
+	stdout, _ = run(t, ExitOK, "", "-chdir="+remote, "init", "-from-module="+source, "-allow-unsigned=github.com/org/modules")
+	wantContains(t, stdout, "Copied from github.com/org/modules@v1.0.0")
+	if _, err := os.Stat(filepath.Join(remote, "main.hcl")); err != nil {
+		t.Error(err)
+	}
+	_, stderr = run(t, ExitError, "", "-chdir="+t.TempDir(), "init", "-allow-unsigned=github.com/org/modules", "-from-module=github.com/org/modules//none?ref=v1.0.0")
+	wantContains(t, stderr, "github.com/org/modules@v1.0.0 has no none")
+	run(t, ExitError, "", "-chdir="+t.TempDir(), "init", "-from-module=nothing")
+}
+
+func TestInitKeepsTheVersions(t *testing.T) {
+	_, repository, key := remoteModules(t)
+	dir := configure(t, strings.Replace(useModule, "PATH", "/a", 1))
+	overwrite(t, filepath.Join(dir, "key.pub"), key.Public())
+	at := "-chdir=" + dir
+	_, stderr := run(t, ExitError, "", at, "init", "-get=false")
+	wantContains(t, stderr, "tofa init")
+	_, stderr = run(t, ExitError, "", at, "init", "-lockfile=readonly")
+	wantContains(t, stderr, "-lockfile=readonly refuses it")
+	wantAbsent(t, filepath.Join(dir, registry.LockFile))
+	run(t, ExitOK, "", at, "init")
+	repository.Tag("v1.1.0", repository.Commit(moduleFiles("two"), nil), key)
+	run(t, ExitOK, "", at, "init", "-lockfile=readonly")
+	run(t, ExitOK, "", at, "init", "-get=false")
+	text, err := os.ReadFile(filepath.Join(dir, registry.LockFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantContains(t, string(text), "v1.0.0")
+	run(t, ExitError, "", at, "init", "-lockfile=readonly", "-upgrade")
+	run(t, ExitError, "", at, "init", "-lockfile=other")
+}

@@ -84,6 +84,10 @@ func change(command string, planned planner, args []string, stdin io.Reader, std
 	if command == "apply" {
 		most = 1
 	}
+	mayForget := false
+	if command != "run" {
+		flags.BoolVar(&mayForget, "suppress-forget-errors")
+	}
 	var from source
 	addSource(flags, &from)
 	if code, ok := parseArguments(flags, args, count, most, missing, stderr); !ok {
@@ -102,6 +106,7 @@ func change(command string, planned planner, args []string, stdin io.Reader, std
 		return usageError(stderr, problem)
 	}
 	from.sshConfig, from.parallelism, from.options = *sshConfig, *parallelism, *options
+	from.mayForget = mayForget
 	from.asks, from.tolerant = !*confirmed, command != "run"
 	if planned == nil {
 		planned = from.options.Plan
@@ -268,6 +273,11 @@ func changeIn(saved *state.Store, command string, planned planner, from source, 
 			return code
 		}
 	}
+	if left := spared(changes); (command == "destroy" || from.options.Destroy) && len(left) > 0 && !from.mayForget {
+		// The other units go on.
+		_ = failure(stderr, fmt.Errorf("what destroy = false spares is left as it is, and nothing manages it any more: %s. With -suppress-forget-errors, this is no error", strings.Join(left, ", ")))
+		return incomplete
+	}
 	if command != "apply" || len(changes.Outputs()) == 0 {
 		return from.complete(changes, stderr)
 	}
@@ -279,6 +289,17 @@ func changeIn(saved *state.Store, command string, planned planner, from source, 
 		return failure(stderr, err)
 	}
 	return from.complete(changes, stderr)
+}
+
+// spared returns the addresses that were removed from the state without their objects.
+func spared(changes *plan.Plan) []string {
+	var left []string
+	for _, change := range changes.Changes {
+		if change.Action == plan.Forget && change.Spares() {
+			left = append(left, change.Address)
+		}
+	}
+	return left
 }
 
 func orPlan(command string) string {

@@ -181,6 +181,9 @@ func (l Locked) Write(dir string) error {
 	return err
 }
 
+// String returns the lock file.
+func (l Locked) String() string { return string(l.text()) }
+
 func (l Locked) text() []byte {
 	file := hclwrite.NewEmptyFile()
 	body := file.Body()

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"slices"
 	"time"
 )
 
@@ -52,7 +53,10 @@ func (c *command) addOptions(flags *flagSet, shown *view) {
 			flags.String(option.name)
 		}
 	}
-	for _, option := range c.refused {
+	for _, option := range slices.Concat(c.refused, legacyOptions) {
+		if slices.Contains(flags.names(), option.name) {
+			continue
+		}
 		flags.add([]string{option.name}, func(string) error {
 			flags.refused = "tofa has no -" + option.name + " here: " + option.text
 			return errors.New("refused")
