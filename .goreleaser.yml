@@ -1,0 +1,63 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Chris <goabonga@pm.me>
+
+# Builds one archive per platform holding the tofa command, its manual pages,
+# its completion scripts and the licences of the code of others that it
+# contains, and their SHA-256 sums. The release workflow signs the sums and
+# uploads everything; nothing is published from here.
+
+version: 2
+
+project_name: opentofa
+
+# The command embeds the agents, and the archives have the manual pages and the
+# completion scripts.
+before:
+  hooks:
+    - make agents
+    - make man
+    - make completions
+    - make licenses
+
+builds:
+  - main: ./cmd/tofa
+    binary: tofa
+    env:
+      - CGO_ENABLED=0
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+    goos:
+      - linux
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+    # The list is read in each program, which has not the same code on every
+    # platform. A licence that is missing or not accepted stops the build.
+    hooks:
+      post:
+        - cmd: bin/licenses "{{ .Path }}" dist/licenses/{{ .Os }}_{{ .Arch }}/THIRD_PARTY_LICENSES
+
+archives:
+  - formats:
+      - tar.gz
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - LICENSE
+      - README.md
+      - man/*.1
+      - completions/*
+      - src: dist/licenses/{{ .Os }}_{{ .Arch }}/THIRD_PARTY_LICENSES
+        strip_parent: true
+        info:
+          mtime: "{{ .CommitDate }}"
+
+checksum:
+  name_template: "{{ .ProjectName }}_{{ .Version }}_SHA256SUMS"
+  algorithm: sha256
+
+changelog:
+  disable: true

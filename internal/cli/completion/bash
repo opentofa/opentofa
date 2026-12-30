@@ -1,0 +1,72 @@
+# bash completion of tofa, written by: tofa completion bash
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Chris <goabonga@pm.me>
+
+@COMMON@
+
+# __tofa_reply proposes a word, without the part that bash has already set apart.
+__tofa_reply() {
+    if [[ $1 == "$current"* ]]; then
+        COMPREPLY+=("${1#"$before"}")
+    fi
+}
+
+_tofa() {
+    local IFS=$' \t\n' current=$2 before='' glued='' last line word i
+    local name pending moved closed fresh seen expected kind
+    local about=() parts=()
+    COMPREPLY=()
+    # Bash itself completes the paths, and only when it is asked to.
+    compopt +o default 2>/dev/null
+    # Bash cuts the words at the equals signs and at the colons: put them together.
+    for ((i = 1; i <= COMP_CWORD; i++)); do
+        word=${COMP_WORDS[i]}
+        last=$((${#parts[@]} - 1))
+        if ((last >= 0)) && [[ -n $glued || ($word == [=:]* && $word != *[!=:]*) ]]; then
+            if ((i == COMP_CWORD)); then
+                before=${parts[last]}
+                [[ $word == [=:]* && $word != *[!=:]* ]] && before+=$word current=''
+                current=$before$current
+                unset "parts[last]"
+            else
+                parts[last]+=$word
+                glued=''
+                [[ $word == [=:]* && $word != *[!=:]* ]] && glued=1
+            fi
+        elif ((i < COMP_CWORD)); then
+            parts+=("$word")
+        fi
+    done
+    __tofa_read ${parts[@]+"${parts[@]}"} || return 0
+    __tofa_expect "$current"
+    case $expected in
+    options | subcommands)
+        # The options also take two dashes.
+        last=''
+        [[ $expected == options ]] && last=-
+        [[ $current == --* ]] && last=--
+        for line in "${about[@]}"; do
+            if [[ $line == "${expected%s}|"* ]]; then
+                line=${line#*"|"}
+                __tofa_reply "$last${line%%"|"*}"
+            fi
+        done
+        ;;
+    esac
+    case $kind in
+    '' | any) ;;
+    files) compopt -o default 2>/dev/null ;;
+    directories) compopt -o plusdirs 2>/dev/null ;;
+    *)
+        last=''
+        [[ $expected == value ]] && last=${current%%=*}=
+        for word in ${kind//,/ }; do
+            __tofa_reply "$last$word"
+        done
+        ;;
+    esac
+    return 0
+}
+
+# Without compopt, as in the bash of macOS, the paths are proposed when nothing else is.
+complete -o default -F _tofa tofa

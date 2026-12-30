@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Chris <goabonga@pm.me>
+
+version: v2
+inputs:
+  - directory: internal/provider
+plugins:
+  - local: [go, tool, -modfile=tools/protoc-gen-go/go.mod, protoc-gen-go]
+    out: internal/provider
+    opt: paths=source_relative
+  - local: [go, tool, -modfile=tools/protoc-gen-go/go.mod, protoc-gen-go-grpc]
+    out: internal/provider
+    opt: paths=source_relative

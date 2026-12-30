@@ -1,0 +1,10 @@
+/.bin/
+/bin/
+/dist/
+/man/
+/completions/
+/lab/.terraform/
+/lab/terraform.tfvars
+.tofa/
+*.tfstate
+*.tfstate.*
