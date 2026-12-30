@@ -61,7 +61,7 @@ func TestProvidersOfGitHub(t *testing.T) {
 		}
 	}
 	write(`providers {
-  demo   = { source = "github.com/Org/tofu-demo", version = "~> 1.0" }
+  demo   = { source = "github.com/Org/tofa-demo", version = "~> 1.0" }
   google = { source = "github.com/org/terraform-provider-google-beta" }
 }
 trust "github.com/org" { keys = ["./org.asc"] }
@@ -74,13 +74,13 @@ trust "github.com/org" { keys = ["./org.asc"] }
 	for _, one := range required.List {
 		got = append(got, one.Address.String()+" "+one.Address.Type)
 	}
-	if want := []string{"github.com/org/tofu-demo//demo demo", "github.com/org/terraform-provider-google-beta google-beta"}; !slices.Equal(got, want) {
+	if want := []string{"github.com/org/tofa-demo//demo demo", "github.com/org/terraform-provider-google-beta google-beta"}; !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 	if len(required.Trusted) != 1 || required.Trusted[0].Name != "github.com/org" {
 		t.Errorf("got %+v, want the keys of the organisation", required.Trusted)
 	}
-	write(`providers { Demo = { source = "github.com/org/tofu-demo" } }`)
+	write(`providers { Demo = { source = "github.com/org/tofa-demo" } }`)
 	if _, diags := config.ReadRequirements(dir, nil, nil); !diags.HasErrors() || !strings.Contains(diags.Error(), "cannot be the name of a provider") {
 		t.Errorf("got %v, want an invalid name", diags)
 	}

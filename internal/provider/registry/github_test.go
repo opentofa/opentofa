@@ -18,7 +18,7 @@ import (
 	"github.com/opentofa/opentofa/internal/provider/registry/registrytest"
 )
 
-const repository = "github.com/org/tofu-demo"
+const repository = "github.com/org/tofa-demo"
 
 // newGitHub returns a world whose provider comes from the releases of a repository, and a
 // function that trusts keys for it.
@@ -61,7 +61,7 @@ func (w *world) attach(version string, change func(files map[string][]byte)) {
 	if change != nil {
 		change(files)
 	}
-	w.server.Attach("org/tofu-demo", "v"+version, files)
+	w.server.Attach("org/tofa-demo", "v"+version, files)
 }
 
 func demoFile(rest string) string { return "terraform-provider-demo_1.0.0_" + rest }
@@ -74,8 +74,8 @@ func TestInstallFromGitHub(t *testing.T) {
 		w.attach(version, nil)
 	}
 	// Releases of something else.
-	w.server.Attach("org/tofu-demo", "v3.0.0", map[string][]byte{"modules.tar.gz": nil})
-	w.server.Attach("org/tofu-demo", "nightly", nil)
+	w.server.Attach("org/tofa-demo", "v3.0.0", map[string][]byte{"modules.tar.gz": nil})
+	w.server.Attach("org/tofa-demo", "nightly", nil)
 	trust := trusting(w.key)
 	if said := w.mustInstall(trust, "~> 1.0"); !strings.Contains(said, repository+"//demo 1.1.0: installed, signed by "+w.key.Fingerprint()) {
 		t.Errorf("got %q", said)
@@ -110,7 +110,7 @@ func TestInstallFromAnotherTag(t *testing.T) {
 	w, trusting := newGitHub(t)
 	release := w.release("1.0.0")
 	release.Name = "demo"
-	w.server.Attach("org/tofu-demo", "1.0.0", w.server.Files(release))
+	w.server.Attach("org/tofa-demo", "1.0.0", w.server.Files(release))
 	w.mustInstall(trusting(w.key), "")
 }
 
@@ -129,7 +129,7 @@ func TestInstallWithTheNamesOfTofa(t *testing.T) {
 			for name, content := range w.server.Files(other) {
 				files[name] = content
 			}
-			w.server.Attach("org/tofu-demo", tt.tag, files)
+			w.server.Attach("org/tofa-demo", tt.tag, files)
 			trust := trusting(w.key)
 			if said := w.mustInstall(trust, ""); !strings.Contains(said, "installed, signed by "+w.key.Fingerprint()) {
 				t.Errorf("got %q", said)
@@ -144,7 +144,7 @@ func TestInstallWithTheNamesOfTofa(t *testing.T) {
 			w.cache = t.TempDir()
 			w.mustInstall(trust, "")
 			files[tt.start+"_1.0.0_"+thisArchive][40] ^= 1
-			w.server.Attach("org/tofu-demo", tt.tag, files)
+			w.server.Attach("org/tofa-demo", tt.tag, files)
 			w.cache = t.TempDir()
 			_, err := w.install(trust, "")
 			w.wantError(err, "the archive was altered")
@@ -208,7 +208,7 @@ func TestMovedReleaseOfGitHub(t *testing.T) {
 	w.mustInstall(trust, "")
 	release := w.release("1.0.0")
 	release.Name, release.Program = "demo", []byte("another program")
-	w.server.Attach("org/tofu-demo", "v1.0.0", w.server.Files(release))
+	w.server.Attach("org/tofa-demo", "v1.0.0", w.server.Files(release))
 	w.cache = t.TempDir()
 	_, err := w.install(trust, "")
 	w.wantError(err, "has not the sum of .tofa.lock.hcl")
@@ -240,7 +240,7 @@ func TestUnsignedReleaseOfGitHub(t *testing.T) {
 	}
 	// What was signed is not accepted without a signature.
 	w.attach("1.0.0", func(files map[string][]byte) { delete(files, demoFile("SHA256SUMS.sig")) })
-	w.server.Handle("/org/tofu-demo/releases/download/v1.0.0/"+demoFile("SHA256SUMS.sig"), http.NotFound)
+	w.server.Handle("/org/tofa-demo/releases/download/v1.0.0/"+demoFile("SHA256SUMS.sig"), http.NotFound)
 	w.cache = t.TempDir()
 	_, err = w.install(func(i *registry.Installer) { trusting(w.key)(i); i.Unsigned = []registry.Address{w.address} }, "")
 	w.wantError(err, "and now the sums of the release are not signed")
@@ -299,7 +299,7 @@ func TestAnswersOfGitHub(t *testing.T) {
 	_, err := w.install(trusting(w.key), "")
 	w.wantError(err, "GitHub has no public repository with this name")
 
-	w.server.Handle("/repos/org/tofu-demo/releases", func(rw http.ResponseWriter, _ *http.Request) {
+	w.server.Handle("/repos/org/tofa-demo/releases", func(rw http.ResponseWriter, _ *http.Request) {
 		rw.Header().Set("X-RateLimit-Remaining", "0")
 		rw.Header().Set("X-RateLimit-Reset", "1893456000")
 		rw.WriteHeader(http.StatusForbidden)
@@ -316,7 +316,7 @@ func TestAnswersOfGitHub(t *testing.T) {
 		}
 		return strings.Join(list, ",")
 	}
-	w.server.Handle("/repos/org/tofu-demo/releases", func(rw http.ResponseWriter, r *http.Request) {
+	w.server.Handle("/repos/org/tofa-demo/releases", func(rw http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("page") == "1" {
 			_, _ = fmt.Fprintf(rw, "[%s]", page(1, 100))
 			return
@@ -339,7 +339,7 @@ func TestAddressOfARepository(t *testing.T) {
 		"github.com/org/tofa-demo-provider//else":      "github.com/org/tofa-demo-provider//else",
 		"github.com/org/tofa--provider":                "github.com/org/tofa--provider//local",
 		"github.com/org/tofa-provider":                 "github.com/org/tofa-provider//local",
-		"github.com/org/tofu-demo":                     "github.com/org/tofu-demo//local",
+		"github.com/org/tofa-demo":                     "github.com/org/tofa-demo//local",
 		"github.com/org/tofu.demo_2//demo":             "github.com/org/tofu.demo_2//demo",
 	} {
 		address, err := registry.ParseAddress(text)
@@ -358,7 +358,7 @@ func TestAddressOfARepository(t *testing.T) {
 			t.Errorf("%s: got %+v, want an error", text, address)
 		}
 	}
-	address, err := registry.ParseAddress("github.com/org/tofu-demo")
+	address, err := registry.ParseAddress("github.com/org/tofa-demo")
 	if err != nil {
 		t.Fatal(err)
 	}
