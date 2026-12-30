@@ -340,3 +340,16 @@ func TestInterruptionDuringAWave(t *testing.T) {
 	}
 	r.wantUnfinished()
 }
+
+// TestAllowedFailureIsNotFinished has a failure that the limit allows in the first wave: the
+// machine is still the first one of the next apply.
+func TestAllowedFailureIsNotFinished(t *testing.T) {
+	r := newRolling(t, "a", "b", "c")
+	r.breaks("a")
+	made, err := r.changes(r.roll(1, "1", r.files("1", 1)...))
+	wantErrors(t, err, "file.a0: it is broken", "so the next waves were started: a")
+	if len(made) != 2 {
+		t.Errorf("got the changes %v, want those of b and c", made)
+	}
+	r.wantUnfinished("a")
+}
