@@ -119,3 +119,34 @@ func TestLostMachine(t *testing.T) {
 	}
 	ssh.WantNothingLeft(t, 2)
 }
+
+// TestRefusedKey has a server without an expected key: it is there, whatever else ssh
+// writes.
+func TestRefusedKey(t *testing.T) {
+	host := Host{Address: "web", Keys: otherKey}
+	for name, text := range map[string]string{
+		"another key":   "tofa-host-key ED25519 SHA256:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB\nssh: connect to host web port 22: No route to host",
+		"wrong setting": "",
+	} {
+		t.Run(name, func(t *testing.T) {
+			settings := "echo hostkeyalgorithms ssh-ed25519; exit 0"
+			if text == "" {
+				settings = "echo 'ssh: connect to host web port 22: No route to host' >&2; exit 255"
+			}
+			scripted(t, "[ \"$1\" != -G ] || { "+settings+"; }\ncat >&2 <<'END'\n"+text+"\nEND\nexit 255")
+			_, err := Connector{}.Connect(host)
+			wantUnreachable(t, err, false, false)
+			var refused *Refused
+			if errors.As(err, &refused) != (text != "") {
+				t.Errorf("got %#v", err)
+			}
+			_, err = Connector{}.Send(t.Context(), host, false, nil)
+			wantUnreachable(t, err, false, false)
+			wantUnreachable(t, tunnel(t, Connector{}, host, "127.0.0.1:1").Reach(), false, false)
+		})
+	}
+	// With the expected key, the machine can still be off.
+	scripted(t, "[ \"$1\" != -G ] || { echo hostkeyalgorithms ssh-ed25519; exit 0; }\necho 'ssh: connect to host web port 22: No route to host' >&2; exit 255")
+	_, err := Connector{}.Connect(host)
+	wantUnreachable(t, err, true, false)
+}
