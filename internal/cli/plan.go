@@ -31,6 +31,7 @@ func showPlan(args []string, stdout, stderr io.Writer) int {
 	flags.BoolVar(&options.Destroy, "destroy")
 	addReplace(flags, options)
 	addTarget(flags, &options.Choice)
+	addRefresh(flags, options)
 	addWaves(flags, options)
 	detailed := flags.Bool(detailedOption.name, false)
 	from, code, ok := parseSource(flags, args, stderr)
@@ -141,6 +142,11 @@ func addOptions(flags *flagSet) *plan.Options {
 	return options
 }
 
+// addRefresh adds the option that takes the state for what is there.
+func addRefresh(flags *flagSet, options *plan.Options) {
+	flags.add([]string{"refresh"}, not(&options.NoRefresh), true)
+}
+
 // planner makes a plan, as plan.New does.
 type planner func(*config.Config, *state.Store, plan.Connect) (*plan.Plan, hcl.Diagnostics)
 
@@ -194,6 +200,7 @@ func makePlan(planned planner, recall bool, from source, store *state.Store, std
 	}
 	engine.Choose(from.options.Choice, from.several)
 	engine.Replace(from.options.Replace)
+	engine.FromState(from.options.NoRefresh)
 	configuration, diags := engine.Load(func() (*config.Config, hcl.Diagnostics) { return from.load(engine) })
 	if diags.HasErrors() {
 		return nil, report(stderr, configuration, diags)

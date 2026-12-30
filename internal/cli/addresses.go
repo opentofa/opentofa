@@ -93,6 +93,9 @@ func checkAddresses(options plan.Options) string {
 	if options.Choice != nil && len(options.Choice.Targets) > 0 && len(options.Choice.Excludes) > 0 {
 		return "-target tells all that is chosen, and -exclude all that is not: give one of them"
 	}
+	if options.RefreshOnly && options.NoRefresh {
+		return "-refresh-only reads what is there, and -refresh=false does not: give one of them"
+	}
 	return checkReplace(options)
 }
 

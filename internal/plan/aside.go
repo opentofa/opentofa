@@ -337,12 +337,15 @@ type scope struct {
 
 // around makes a plan. When the engine sets aside the machines that cannot be reached,
 // it is made again as long as there is another one.
-func around(configuration *config.Config, store *state.Store, connect Connect, what scope, compute func(*config.Config, *machines) (*Plan, hcl.Diagnostics)) (_ *Plan, diags hcl.Diagnostics) {
+func around(configuration *config.Config, store *state.Store, connect Connect, what scope, compute func(*config.Config, *machines) (*Plan, hcl.Diagnostics)) (made *Plan, diags hcl.Diagnostics) {
 	engine := engineOf(configuration)
 	reached := newMachines(connect).limit(engine)
 	defer func() {
-		if diags.HasErrors() {
+		switch {
+		case diags.HasErrors():
 			_ = reached.close()
+		case made != nil && engine != nil:
+			made.options.NoRefresh = engine.fromState
 		}
 	}()
 	if what.shape != nil {

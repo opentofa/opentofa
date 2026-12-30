@@ -65,11 +65,13 @@ func change(command string, planned planner, args []string, stdin io.Reader, std
 		options = addOptions(flags)
 		addReplace(flags, options)
 		addTarget(flags, &options.Choice)
+		addRefresh(flags, options)
 		flags.BoolVar(&options.Destroy, "destroy")
 		addWaves(flags, options)
 	case "destroy":
 		addChoice(flags, &options.Choice)
 		addTarget(flags, &options.Choice)
+		addRefresh(flags, options)
 		addWaves(flags, options)
 	default:
 		flags.IntVar(&options.Wave, "wave")
@@ -116,6 +118,9 @@ func change(command string, planned planner, args []string, stdin io.Reader, std
 		}
 		if from.options.RefreshOnly {
 			return usageError(stderr, "a saved plan already tells what is done: apply takes no -refresh-only with it")
+		}
+		if from.options.NoRefresh {
+			return usageError(stderr, "a saved plan already tells what was read: apply takes no -refresh with it")
 		}
 		if from.options.Destroy {
 			return usageError(stderr, "a saved plan already tells what is done: apply takes no -destroy with it")

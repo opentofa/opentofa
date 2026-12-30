@@ -4,13 +4,17 @@
 package plan
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
+	"maps"
 	"slices"
 	"strings"
 
 	"github.com/hashicorp/hcl/v2"
 
 	"github.com/opentofa/opentofa/internal/config"
+	"github.com/opentofa/opentofa/internal/resource"
 	"github.com/opentofa/opentofa/internal/state"
 )
 
@@ -34,6 +38,30 @@ func CheckReplaced(text string) error {
 
 // Replace has the engine make objects again although no change needs it, by address.
 func (e *Engine) Replace(addresses []string) { e.replaced = addresses }
+
+// FromState has the engine take what the state has for what is there: nothing that is managed
+// is read before the changes. Each change still checks what it finds on a machine.
+func (e *Engine) FromState(only bool) { e.fromState = only }
+
+// find reads an object on its machine, or takes what the state has of it when nothing else is
+// to be read. The resource is the one that has the object in the state, nil when none does.
+func (p *Plan) find(at place, key string, brought map[string]string, recorded *state.Resource) (*resource.Object, error) {
+	if p.engine == nil || !p.engine.fromState || recorded == nil {
+		return at.read(key, brought)
+	}
+	object := &resource.Object{Attributes: maps.Clone(recorded.Attributes), Brought: maps.Clone(recorded.Brought)}
+	if sum := digest(recorded); sum != "" {
+		content, err := p.store.Content(sum)
+		if errors.Is(err, fs.ErrNotExist) {
+			// Only its sum is known.
+			return at.read(key, brought)
+		} else if err != nil {
+			return nil, err
+		}
+		object.Content = append([]byte{}, content...)
+	}
+	return object, nil
+}
 
 func (e *Engine) replaces(address string) bool {
 	return e != nil && slices.Contains(e.replaced, address)

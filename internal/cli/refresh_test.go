@@ -6,66 +6,55 @@ package cli
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
-
-	"github.com/opentofa/opentofa/internal/provider/providertest"
 )
 
-func TestRefresh(t *testing.T) {
-	dir, files := several(t, "")
-	drift := func(text string) {
-		overwrite(t, filepath.Join(files, "a"), text)
-		overwrite(t, filepath.Join(files, "secret"), "letmein "+text)
-	}
-	drift("found\n")
-	if err := os.Remove(providertest.Path(files, "a")); err != nil {
+// TestPlanFromTheState checks that -refresh=false does not see what changed outside of tofa,
+// and that the apply never replaces it without a word.
+func TestPlanFromTheState(t *testing.T) {
+	dir, path := managed(t)
+	at := "-chdir=" + dir
+	run(t, ExitOK, "", at, "apply", "-auto-approve")
+	if err := os.WriteFile(path, []byte("by hand\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	stdout, _ := run(t, ExitOK, "", "-chdir="+dir, "plan", "-refresh-only")
-	wantContains(t, stdout, `file.many["a"] on me: refresh`)
-	wantContains(t, stdout, "test_thing.a: forget\n  drift: deleted outside of tofa")
-	wantContains(t, stdout, "Plan: 2 to refresh, 1 to forget.")
-	wantNo(t, stdout, "hunter2")
-	wantNo(t, stdout, "letmein")
-
-	stdout, _ = run(t, ExitError, "no\n", "-chdir="+dir, "apply", "-refresh-only")
-	wantContains(t, stdout, "Nothing was changed.")
-	planFile := filepath.Join(t.TempDir(), "plan")
-	run(t, ExitOK, "", "-chdir="+dir, "plan", "-refresh-only", "-out", planFile)
-	asJSON, _ := run(t, ExitOK, "", "show", "-json", planFile)
-	wantContains(t, asJSON, `"action":"forget"`)
-	wantNo(t, asJSON, "letmein")
-
-	stdout, stderr := run(t, ExitOK, "", "-chdir="+dir, "refresh")
-	wantContains(t, stdout, "Changes applied: 3.")
-	wantContains(t, stderr, "The former state is in")
-	wantText(t, filepath.Join(files, "a"), "found\n")
-	stdout, _ = run(t, ExitOK, "", "-chdir="+dir, "refresh")
-	wantContains(t, stdout, "No changes: the state has what is there.")
-	_, stderr = run(t, ExitError, "", "-chdir="+dir, "apply", planFile)
-	wantContains(t, stderr, "the state changed since the plan was made")
-
-	stdout, _ = run(t, ExitOK, "", "-chdir="+dir, "plan")
-	wantNo(t, stdout, "drift")
-	wantContains(t, stdout, "Plan: 1 to create, 2 to update.")
-
-	// A saved plan does the same.
-	drift("again\n")
-	run(t, ExitOK, "", "-chdir="+dir, "plan", "-refresh-only", "-out", planFile)
-	run(t, ExitError, "", "-chdir="+dir, "apply", "-refresh-only", planFile)
-	stdout, _ = run(t, ExitOK, "", "-chdir="+dir, "apply", planFile)
-	wantContains(t, stdout, "Changes applied: 2.")
-	wantText(t, filepath.Join(files, "a"), "again\n")
-}
-
-func TestRefreshOfAStack(t *testing.T) {
-	parent, files := environments(t, func(string) string { return "" })
-	stack := filepath.Join(parent, "prod")
-	run(t, ExitOK, "", "-chdir="+stack, "apply", "-auto-approve")
-	overwrite(t, filepath.Join(files, "prod", "web"), "found")
-	stdout, _ := run(t, ExitOK, "", "-chdir="+stack, "refresh")
-	wantContains(t, stdout, "== unit.web\nfile.a on me: refresh")
-	stdout, _ = run(t, ExitOK, "", "-chdir="+stack, "refresh", "-unit", "web")
+	stdout, _ := run(t, ExitOK, "", at, "plan", "-refresh=false")
 	wantContains(t, stdout, "No changes")
-	run(t, ExitError, "", "-chdir="+stack, "refresh", "-auto-approve")
+	wantContains(t, stdout, "what changed outside of tofa is not shown")
+	stdout, _ = run(t, ExitOK, "", at, "plan")
+	wantContains(t, stdout, "Plan: 1 to update.")
+
+	// What was not read is not lost.
+	text, err := os.ReadFile(filepath.Join(dir, "main.hcl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rewrite(t, dir, strings.Replace(string(text), "hello", "bye", 1))
+	stdout, _ = run(t, ExitOK, "", at, "plan", "-refresh=false")
+	wantContains(t, stdout, "-hello")
+	wantContains(t, stdout, "+bye")
+	for _, command := range []string{"apply", "destroy"} {
+		_, stderr := run(t, ExitError, "", at, command, "-auto-approve", "-refresh=false")
+		wantContains(t, stderr, "changed since the plan was made")
+		wantText(t, path, "by hand\n")
+	}
+	saved := filepath.Join(t.TempDir(), "plan")
+	run(t, ExitOK, "", at, "plan", "-refresh=false", "-out="+saved)
+	_, stderr := run(t, ExitError, "", at, "apply", saved)
+	wantContains(t, stderr, "changed since the plan was made")
+
+	if err := os.WriteFile(path, []byte("hello\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0o644); err != nil { //nolint:gosec // It is the mode of the resource.
+		t.Fatal(err)
+	}
+	run(t, ExitOK, "", at, "apply", "-auto-approve", "-refresh=false")
+	wantText(t, path, "bye\n")
+	run(t, ExitOK, "", at, "destroy", "-auto-approve", "-refresh=false")
+	wantAbsent(t, path)
+
+	_, stderr = run(t, ExitError, "", at, "plan", "-refresh-only", "-refresh=false")
+	wantContains(t, stderr, "give one of them")
 }

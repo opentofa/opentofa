@@ -502,7 +502,7 @@ func (p *Plan) compare(configuration *config.Config, t target, claimed map[strin
 	if r := change.Recorded; r != nil && r.Attributes[t.kind.Key()] == key && lastHost(configuration, r).Endpoint() == t.host.Endpoint() {
 		change.brought, change.keptFrom = r.Brought, r
 	}
-	actual, err := at.read(key, change.brought)
+	actual, err := p.find(at, key, change.brought, change.keptFrom)
 	if err != nil && !errors.As(err, &change.unanswered) {
 		return nil, err
 	}
@@ -543,7 +543,7 @@ func (p *Plan) compare(configuration *config.Config, t target, claimed map[strin
 		if t.matches != nil {
 			change.before.matches = t.matches
 		}
-		if change.Previous, err = change.before.read(oldKey, change.Recorded.Brought); err != nil {
+		if change.Previous, err = p.find(change.before, oldKey, change.Recorded.Brought, change.Recorded); err != nil {
 			return nil, err
 		}
 		return change, p.drift(change, change.Previous, nil, change.before.matches)
@@ -727,7 +727,7 @@ func (p *Plan) compareRemoved(configuration *config.Config, change *Change, clai
 		return nil
 	}
 	change.brought = change.Recorded.Brought
-	if change.Actual, err = change.at.read(key, change.brought); err != nil || change.Actual == nil {
+	if change.Actual, err = p.find(change.at, key, change.brought, change.Recorded); err != nil || change.Actual == nil {
 		change.absent = err == nil
 		return err
 	}

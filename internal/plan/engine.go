@@ -76,6 +76,8 @@ type Engine struct {
 	ofUnit bool
 	// replaced holds the addresses of what is made again although no change needs it.
 	replaced []string
+	// fromState takes what the state has for what is there.
+	fromState bool
 	// stale tells what the state lacks of the objects that are left out, by address.
 	stale map[string]string
 }

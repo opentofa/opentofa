@@ -20,6 +20,8 @@ import (
 type Options struct {
 	// RefreshOnly only records in the state what is there.
 	RefreshOnly bool `json:"refresh_only,omitempty"`
+	// NoRefresh takes what the state has for what is there, instead of reading it.
+	NoRefresh bool `json:"no_refresh,omitempty"`
 	// Destroy removes all that is managed.
 	Destroy bool `json:"destroy,omitempty"`
 	// Replace holds the addresses of what is made again although no change needs it.
@@ -38,7 +40,7 @@ func (o Options) Recalls() bool { return o.RefreshOnly || o.Destroy }
 
 // sameAs tells whether two plans were made for the same thing. The waves can be told later.
 func (o Options) sameAs(other Options) bool {
-	return o.RefreshOnly == other.RefreshOnly && o.Destroy == other.Destroy && slices.Equal(o.Replace, other.Replace) && o.Choice.String() == other.Choice.String()
+	return o.RefreshOnly == other.RefreshOnly && o.NoRefresh == other.NoRefresh && o.Destroy == other.Destroy && slices.Equal(o.Replace, other.Replace) && o.Choice.String() == other.Choice.String()
 }
 
 // Plan makes the plan that the options ask for.

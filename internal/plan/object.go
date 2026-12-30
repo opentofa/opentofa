@@ -303,6 +303,10 @@ func (e *Engine) read(running *provider.Provider, o *object) hcl.Diagnostics {
 	if diags.HasErrors() {
 		return diags
 	}
+	if e.fromState {
+		o.last, o.found = last, provider.Object{Value: last, Private: o.recorded.Private}
+		return diags
+	}
 	found, readDiags := running.Read(e.context, o.typeName, provider.Object{Value: last, Private: o.recorded.Private})
 	o.last, o.found = last, found
 	return append(diags, readDiags...)

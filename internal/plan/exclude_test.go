@@ -4,8 +4,11 @@
 package plan
 
 import (
+	"os"
 	"slices"
 	"testing"
+
+	"github.com/opentofa/opentofa/internal/provider/providertest"
 )
 
 func without(addresses ...string) *Choice { return &Choice{Excludes: addresses} }
@@ -93,4 +96,18 @@ func TestExcludeOfObjects(t *testing.T) {
 	o.apply(o.expect([]string{"test_thing.b: create", `test_thing.c["b-1"]: create`}, a, b, c, d))
 	o.choice = without("test_thing.d")
 	o.expect([]string{`test_thing.c["b-1"]: delete`, "test_thing.b: delete", "test_thing.a: delete"})
+}
+
+// TestObjectsFromTheState checks that an object that its provider lost is only seen when it is
+// read.
+func TestObjectsFromTheState(t *testing.T) {
+	o := newObjects(t)
+	a := thing("a", "name = \"a\"\nsize = 1")
+	o.apply(o.expect([]string{"test_thing.a: create"}, a))
+	o.check(os.Remove(providertest.Path(o.dir, "a")))
+	o.fromState = true
+	o.shows(o.expect(nil, a), "what changed outside of tofa is not shown")
+	o.expect([]string{"test_thing.a: update"}, thing("a", "name = \"a\"\nsize = 2"))
+	o.fromState = false
+	o.expect([]string{"test_thing.a: create"}, a)
 }

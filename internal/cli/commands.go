@@ -21,6 +21,7 @@ var (
 	replaceOption     = option{"replace", "ADDRESS", "make this resource, or this instance, again although nothing changed in it; can be repeated"}
 	waveOption        = option{"wave", "N", "change N machines, then the next ones if no more of them failed than allowed"}
 	failuresOption    = option{"max-failures", "LIMIT", "start the next wave when no more machines of one failed than this number, such as 2, or this share of them, such as 20%"}
+	refreshOption     = option{"refresh", isFalse, "do not read what is managed, and take the state for it: it is faster, and what changed outside of tofa is not seen. Each change still checks what it finds on its machine"}
 	refreshOnlyOption = option{"refresh-only", "", "only record in the state what is there, whatever is declared"}
 	platformsOption   = option{"platform", "OS_ARCH", "get the providers for this platform, such as linux_arm64, instead of this one; can be repeated"}
 	unsignedOption    = option{"allow-unsigned", "NAME", "accept this provider without a signature; can be repeated"}
@@ -120,7 +121,7 @@ func commands() []*command {
 			},
 			options: []option{
 				varOption, varFileOption, unitOption, hostOption, labelOption, targetOption, targetFileOption, excludeOption, excludeFileOption, sshOption, parallelismOption,
-				replaceOption, waveOption, failuresOption, refreshOnlyOption,
+				replaceOption, waveOption, failuresOption, refreshOnlyOption, refreshOption,
 				{"destroy", "", "show what destroy removes, instead of the changes to make"},
 				{"out", "FILE", "save the plan in a file, encrypted as the state is, to apply it later"},
 				{"json", "", "write the plan as JSON, without the sensitive values"},
@@ -152,7 +153,7 @@ func commands() []*command {
 				aboutUnits + " Given a PLAN that tofa plan saved, make its changes without asking.",
 				"The changes of a machine are made one by one, and those of several machines at the same time. A failure stops the rest of its machine and what depends on it. What was done is kept in the state.",
 			},
-			options: []option{varOption, varFileOption, refreshOnlyOption, {"destroy", "", "remove all that is managed, as tofa destroy"}, unitOption, hostOption, labelOption, targetOption, targetFileOption, excludeOption, excludeFileOption, replaceOption, sshOption, parallelismOption, waveOption, failuresOption, approveOption, lockOption, lockTimeoutOption, inputOption},
+			options: []option{varOption, varFileOption, refreshOnlyOption, refreshOption, {"destroy", "", "remove all that is managed, as tofa destroy"}, unitOption, hostOption, labelOption, targetOption, targetFileOption, excludeOption, excludeFileOption, replaceOption, sshOption, parallelismOption, waveOption, failuresOption, approveOption, lockOption, lockTimeoutOption, inputOption},
 			details: []string{
 				aboutChoice, aboutTarget, aboutReplace, aboutUnreachable, aboutWaves,
 				"After waves that stopped, the next apply starts with the machines that were not finished, and changes nothing else before they are well, with or without -wave.",
@@ -175,7 +176,7 @@ func commands() []*command {
 				"The units of a stack are taken backwards, and at the same time when they do not depend on each other.",
 				"The configuration is only used to reach the machines and to configure the providers.",
 			},
-			options: []option{varOption, varFileOption, unitOption, hostOption, labelOption, targetOption, targetFileOption, excludeOption, excludeFileOption, sshOption, parallelismOption, waveOption, failuresOption, approveOption, lockOption, lockTimeoutOption, inputOption},
+			options: []option{varOption, varFileOption, unitOption, hostOption, labelOption, targetOption, targetFileOption, excludeOption, excludeFileOption, sshOption, parallelismOption, waveOption, failuresOption, approveOption, lockOption, lockTimeoutOption, inputOption, refreshOption},
 			idle:    []option{{"replace", "ADDRESS", "changes nothing: what is removed is not made again"}},
 			refused: []option{{"destroy", "", "it is what the command does"}, {"refresh-only", "", "tofa apply -destroy or -refresh-only does one or the other"}},
 			details: []string{

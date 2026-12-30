@@ -37,6 +37,8 @@ type objects struct {
 	away     []Away
 	choice   *Choice
 	replaced []string
+	// fromState reads nothing of what is managed.
+	fromState bool
 }
 
 func newObjects(t *testing.T) *objects {
@@ -70,6 +72,7 @@ func (o *objects) planned(planner func(*config.Config, *state.Store, Connect) (*
 	}
 	engine.Choose(o.choice, false)
 	engine.Replace(o.replaced)
+	engine.FromState(o.fromState)
 	configuration, diags := engine.Load(func() (*config.Config, hcl.Diagnostics) { return config.Load(o.configuration, nil, engine) })
 	if diags.HasErrors() {
 		engine.Close()
