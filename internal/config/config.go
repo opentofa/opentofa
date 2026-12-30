@@ -87,10 +87,11 @@ type Given struct {
 }
 
 // Load reads the configuration of a unit like the function Load. Its variables get
-// values instead of texts. A sensitive value needs a sensitive variable.
-func (s *Stack) Load(unit *Unit, values map[string]Given, engine Engine) (*Config, hcl.Diagnostics) {
+// values instead of texts. A sensitive value needs a sensitive variable. The outputs are
+// those of the units that it depends on, by the name of the unit.
+func (s *Stack) Load(unit *Unit, values map[string]Given, outputs map[string]map[string]RemoteOutput, engine Engine) (*Config, hcl.Diagnostics) {
 	files := newReader()
-	files.trusted = trustedBy(s.trust)
+	files.trusted, files.units = trustedBy(s.trust), outputs
 	return evaluate(files, unit.Dir, nil, values, engine)
 }
 

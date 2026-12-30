@@ -33,6 +33,8 @@ type source struct {
 	stack  *config.Stack
 	unit   *config.Unit
 	values map[string]config.Given
+	// outputs are those of the units that this one depends on, by the name of the unit.
+	outputs map[string]map[string]config.RemoteOutput
 	// inputs are the values given to the variables.
 	inputs map[string]string
 	// sshConfig is the configuration file given to ssh.
@@ -60,7 +62,7 @@ func (s source) load(engine config.Engine) (*config.Config, hcl.Diagnostics) {
 		return s.trial.load(engine)
 	}
 	if s.unit != nil {
-		configuration, diags := s.stack.Load(s.unit, s.values, engine)
+		configuration, diags := s.stack.Load(s.unit, s.values, s.outputs, engine)
 		// The values come from the files of the stack.
 		maps.Copy(configuration.Files, s.stack.Files)
 		return configuration, diags

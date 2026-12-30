@@ -29,7 +29,7 @@ output "x" { value = "${var.x.name} ${var.x.size}" }
 	x := Given{Value: cty.ObjectVal(map[string]cty.Value{"size": cty.StringVal("2")})}
 	good := map[string]Given{"x": x, "secret": {Value: cty.NumberIntVal(3).Mark(sensitive)}}
 	unit := &Unit{Dir: dir}
-	first, diags := new(Stack).Load(unit, good, nil)
+	first, diags := new(Stack).Load(unit, good, nil, nil)
 	if diags.HasErrors() {
 		t.Fatal(diags)
 	}
@@ -46,7 +46,7 @@ output "x" { value = "${var.x.name} ${var.x.size}" }
 			t.Errorf("got %#v", got)
 		}
 	}
-	if _, diags := new(Stack).Load(unit, map[string]Given{"x": {Value: cty.DynamicVal}, "secret": {Value: cty.UnknownVal(cty.String)}}, nil); diags.HasErrors() {
+	if _, diags := new(Stack).Load(unit, map[string]Given{"x": {Value: cty.DynamicVal}, "secret": {Value: cty.UnknownVal(cty.String)}}, nil, nil); diags.HasErrors() {
 		t.Errorf("unknown values: %v", diags)
 	}
 	for want, given := range map[string]Given{
@@ -54,7 +54,7 @@ output "x" { value = "${var.x.name} ${var.x.size}" }
 		"var.open":    {Value: cty.NumberIntVal(3).Mark(sensitive)},
 		"var.secret":  {Value: cty.StringVal("hunter2").Mark(sensitive)},
 	} {
-		_, diags := new(Stack).Load(unit, map[string]Given{"x": x, strings.TrimPrefix(want, "var."): given}, nil)
+		_, diags := new(Stack).Load(unit, map[string]Given{"x": x, strings.TrimPrefix(want, "var."): given}, nil, nil)
 		if !strings.Contains(diags.Error(), want) || strings.Contains(diags.Error(), "hunter2") {
 			t.Errorf("got %v, want %q", diags, want)
 		}

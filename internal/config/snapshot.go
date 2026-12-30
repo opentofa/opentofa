@@ -33,6 +33,15 @@ type Snapshot struct {
 	// Modules holds the names of the files of the remote modules, by what their
 	// source asks for.
 	Modules map[string]string `json:"modules,omitempty"`
+	// Units holds the outputs of the other units that the configuration reads, by the
+	// name of the unit.
+	Units map[string]map[string]savedOutput `json:"units,omitempty"`
+}
+
+// savedOutput is an output of another unit, whose value has its type.
+type savedOutput struct {
+	Value     json.RawMessage `json:"value"`
+	Sensitive bool            `json:"sensitive,omitempty"`
 }
 
 // Snapshot returns what was read to evaluate the configuration.
@@ -59,6 +68,23 @@ func (c *Config) Snapshot() (*Snapshot, error) {
 		}
 		snapshot.Values[name] = text
 	}
+	for _, remote := range c.RemoteStates {
+		outputs, ok := c.parser.units[remote.Unit]
+		if !ok {
+			continue
+		}
+		if snapshot.Units == nil {
+			snapshot.Units = map[string]map[string]savedOutput{}
+		}
+		snapshot.Units[remote.Unit] = map[string]savedOutput{}
+		for name, output := range outputs {
+			text, err := ctyjson.Marshal(output.Value, cty.DynamicPseudoType)
+			if err != nil {
+				return nil, fmt.Errorf("unit.%s.%s: %w", remote.Unit, name, err)
+			}
+			snapshot.Units[remote.Unit][name] = savedOutput{Value: text, Sensitive: output.Sensitive}
+		}
+	}
 	return snapshot, nil
 }
 
@@ -73,7 +99,19 @@ func (s *Snapshot) Load(engine Engine) (*Config, hcl.Diagnostics) {
 		}
 		values[name] = Given{Value: value}
 	}
-	return evaluate(s.reader(), s.Dir, s.Inputs, values, engine)
+	files := s.reader()
+	files.units = map[string]map[string]RemoteOutput{}
+	for unit, outputs := range s.Units {
+		files.units[unit] = map[string]RemoteOutput{}
+		for name, output := range outputs {
+			value, err := ctyjson.Unmarshal(output.Value, cty.DynamicPseudoType)
+			if err != nil {
+				return &Config{}, hcl.Diagnostics{{Severity: hcl.DiagError, Summary: "Invalid saved plan", Detail: "The value of unit." + unit + "." + name + " cannot be read."}}
+			}
+			files.units[unit][name] = RemoteOutput{Value: value, Sensitive: output.Sensitive}
+		}
+	}
+	return evaluate(files, s.Dir, s.Inputs, values, engine)
 }
 
 // Requirements returns the published providers that the configuration needs.

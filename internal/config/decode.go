@@ -142,7 +142,7 @@ var rootSchema = &hcl.BodySchema{
 		trustHeader,
 		{Type: "provider", LabelNames: []string{"name"}},
 		stateHeader,
-		{Type: "remote_state", LabelNames: []string{"name"}},
+		remoteStateHeader,
 		{Type: tunnelRoot, LabelNames: []string{"name"}},
 		{Type: removedRoot},
 	},

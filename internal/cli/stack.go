@@ -108,6 +108,7 @@ func (s *source) fill() error {
 }
 
 func (s *source) give(outputs map[string]map[string]config.RemoteOutput) error {
+	s.outputs = outputs
 	var diags hcl.Diagnostics
 	if s.values, diags = s.stack.Inputs(s.unit, outputs); diags.HasErrors() {
 		return &configurationError{Diagnostics: diags, files: s.stack.Files}

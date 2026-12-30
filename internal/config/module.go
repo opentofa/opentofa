@@ -233,6 +233,16 @@ func (r *resolver) call(block *Module, address string, given caller, known scope
 			Subject:  module.Hosts[name].Range.Ptr(),
 		})
 	}
+	for _, name := range slices.Sorted(maps.Keys(module.RemoteStates)) {
+		if remote := module.RemoteStates[name]; remote.Unit != "" {
+			diags = append(diags, &hcl.Diagnostic{
+				Severity: hcl.DiagError,
+				Summary:  "Unit read in a module",
+				Detail:   "Only the configuration of a unit reads the outputs of another one: it gives them to the module through variables.",
+				Subject:  remote.Range.Ptr(),
+			})
+		}
+	}
 	if module.state != nil {
 		diags = append(diags, &hcl.Diagnostic{
 			Severity: hcl.DiagError,

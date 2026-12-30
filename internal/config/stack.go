@@ -42,7 +42,8 @@ type Unit struct {
 	// Dir is the directory of the configuration, which several units can share.
 	Dir   string
 	Range hcl.Range
-	// Dependencies holds the names of the units that it depends on directly.
+	// Dependencies holds the names of the units that it depends on directly: those of
+	// its block, and those that its configuration reads.
 	Dependencies []string
 
 	inputs hcl.Expression
@@ -109,6 +110,7 @@ func ReadStack(dir string) (*Stack, hcl.Diagnostics) {
 	}
 	for _, name := range slices.Sorted(maps.Keys(stack.Units)) {
 		diags = append(diags, stack.checkSource(stack.Units[name])...)
+		diags = append(diags, stack.addRead(stack.Units[name])...)
 	}
 	return stack, append(diags, stack.sort()...)
 }
@@ -267,6 +269,45 @@ func withoutValues(diags hcl.Diagnostics) hcl.Diagnostics {
 	for _, diagnostic := range diags {
 		diagnostic.EvalContext, diagnostic.Expression = nil, nil
 	}
+	return diags
+}
+
+// addRead adds to the dependencies of a unit the others whose outputs its configuration
+// reads. Its other mistakes are told once it is loaded.
+func (s *Stack) addRead(unit *Unit) hcl.Diagnostics {
+	files := newReader()
+	paths, diags := files.list(unit.Dir)
+	if diags.HasErrors() {
+		return nil
+	}
+	depends := map[string]bool{}
+	for _, name := range unit.Dependencies {
+		depends[name] = true
+	}
+	for _, path := range paths {
+		file, _ := files.ParseHCLFile(path)
+		if file == nil || file.Body == nil {
+			continue
+		}
+		content, _, _ := file.Body.PartialContent(&hcl.BodySchema{Blocks: []hcl.BlockHeaderSchema{remoteStateHeader}})
+		for _, block := range content.Blocks {
+			read, _, _ := block.Body.PartialContent(&hcl.BodySchema{Attributes: []hcl.AttributeSchema{{Name: "unit"}}})
+			attribute, ok := read.Attributes["unit"]
+			if !ok {
+				continue
+			}
+			name, nameDiags := unitName(attribute.Expr)
+			if nameDiags.HasErrors() {
+				continue
+			}
+			if s.Units[name] == nil {
+				diags = append(diags, &hcl.Diagnostic{Severity: hcl.DiagError, Summary: "Unknown reference", Detail: "unit." + name + ", which remote_state." + block.Labels[0] + " reads in " + path + ", is not declared.", Subject: unit.Range.Ptr()})
+				continue
+			}
+			depends[name] = true
+		}
+	}
+	unit.Dependencies = slices.Sorted(maps.Keys(depends))
 	return diags
 }
 

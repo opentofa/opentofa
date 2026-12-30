@@ -30,6 +30,9 @@ type reader struct {
 	texts map[string]string
 	// saved is where the files come from, nil for the disk.
 	saved *Snapshot
+	// units holds the outputs of the units that the configuration can read, by the name
+	// of the unit.
+	units map[string]map[string]RemoteOutput
 	// modules opens the remote modules, given the keys that are trusted. trees
 	// holds their files by name, such as github.com/org/modules@v1.2.3, which the
 	// paths of these files start with. entered holds these names by what the

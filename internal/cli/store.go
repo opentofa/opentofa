@@ -125,6 +125,9 @@ func lock(saved *state.Store, stderr io.Writer) (unlock func(), err error) {
 // remoteOutputs reads the outputs of the state of another configuration. It does
 // not wait for its lock: a state is replaced at once.
 func remoteOutputs(source *config.RemoteState) (map[string]*state.Output, error) {
+	if source.Unit != "" {
+		return nil, fmt.Errorf("unit.%s is in a stack, and this configuration is used on its own: name its stack, and its unit with -unit", source.Unit)
+	}
 	var saved *state.Store
 	from := source.Directory
 	if source.Backend != nil {

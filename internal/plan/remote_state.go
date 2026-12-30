@@ -25,6 +25,9 @@ type remoteStates struct {
 
 // remotePlace names the place of a remote state.
 func remotePlace(source *config.RemoteState) string {
+	if source.Unit != "" {
+		return "unit." + source.Unit
+	}
 	if source.Backend != nil {
 		return fmt.Sprintf("%q", *source.Backend)
 	}

@@ -8,8 +8,11 @@ import (
 	"strings"
 
 	"github.com/hashicorp/hcl/v2"
+	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"github.com/zclconf/go-cty/cty"
 )
+
+var remoteStateHeader = hcl.BlockHeaderSchema{Type: "remote_state", LabelNames: []string{"name"}}
 
 // RemoteState is the state of another configuration, whose outputs are read.
 type RemoteState struct {
@@ -18,6 +21,9 @@ type RemoteState struct {
 	// is. It is empty when Backend tells it.
 	Directory string
 	Backend   *Backend
+	// Unit is the name of a unit of the stack that has the configuration, empty when
+	// the state is elsewhere.
+	Unit string
 	// Clear tells that the state in the Backend can be in clear.
 	Clear bool
 	Range hcl.Range
@@ -41,16 +47,23 @@ type RemoteReader interface {
 
 func (c *Config) decodeRemoteState(block *hcl.Block) hcl.Diagnostics {
 	content, diags := block.Body.Content(&hcl.BodySchema{
-		Attributes: []hcl.AttributeSchema{{Name: "source"}},
+		Attributes: []hcl.AttributeSchema{{Name: "source"}, {Name: "unit"}},
 		Blocks:     []hcl.BlockHeaderSchema{stateHeader},
 	})
 	remote := &RemoteState{Name: block.Labels[0], Range: block.DefRange}
 	source, hasSource := content.Attributes["source"]
-	if hasSource == (len(content.Blocks) > 0) && !diags.HasErrors() {
+	unit, hasUnit := content.Attributes["unit"]
+	ways := 0
+	for _, given := range []bool{hasSource, hasUnit, len(content.Blocks) > 0} {
+		if given {
+			ways++
+		}
+	}
+	if ways != 1 && !diags.HasErrors() {
 		diags = append(diags, &hcl.Diagnostic{
 			Severity: hcl.DiagError,
 			Summary:  "Invalid remote state",
-			Detail:   "It has either a source, the directory of the other configuration, or a state block, which tells where its state is.",
+			Detail:   "It has either a source, the directory of the other configuration, or a unit, the name of another one of the same stack, or a state block, which tells where its state is.",
 			Subject:  block.DefRange.Ptr(),
 		})
 	}
@@ -61,6 +74,11 @@ func (c *Config) decodeRemoteState(block *hcl.Block) hcl.Diagnostics {
 			diags = append(diags, invalid(source.Expr, "A remote module does not read the directories of this computer: its caller gives it the outputs of another configuration.")...)
 		}
 		remote.Directory = filepath.Join(c.dir, path)
+	}
+	if hasUnit {
+		var unitDiags hcl.Diagnostics
+		remote.Unit, unitDiags = unitName(unit.Expr)
+		diags = append(diags, unitDiags...)
 	}
 	place, placeDiags := decodeBackends(content.Blocks)
 	diags = append(diags, placeDiags...)
@@ -78,6 +96,22 @@ func (c *Config) decodeRemoteState(block *hcl.Block) hcl.Diagnostics {
 	}
 	c.RemoteStates[remote.Name] = remote
 	return diags
+}
+
+// unitName reads the name of a unit, before anything has a value: the order of the
+// units depends on it.
+func unitName(expr hcl.Expression) (string, hcl.Diagnostics) {
+	value, diags := expr.Value(nil)
+	if !diags.HasErrors() {
+		value, diags = convertTo(value, cty.String, expr)
+	}
+	if diags.HasErrors() {
+		return "", diags
+	}
+	if value.IsNull() || !hclsyntax.ValidIdentifier(value.AsString()) {
+		return "", invalid(expr, "This is the name of another unit of the stack, such as \"network\" for unit.network.")
+	}
+	return value.AsString(), nil
 }
 
 // otherDirectory reads the path of another configuration, before anything has a
@@ -99,6 +133,9 @@ func otherDirectory(expr hcl.Expression, what string) (string, hcl.Diagnostics) 
 // outputsOf reads the outputs of another configuration. They are unknown to an
 // engine that reaches nothing.
 func (r *resolver) outputsOf(remote *RemoteState) (cty.Value, hcl.Diagnostics) {
+	if outputs, ok := r.parser.units[remote.Unit]; ok {
+		return outputValues(outputs), nil
+	}
 	reader, ok := r.engine.(RemoteReader)
 	if !ok {
 		return cty.DynamicVal, nil
