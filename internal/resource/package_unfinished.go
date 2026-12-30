@@ -25,15 +25,19 @@ var unfinishedInstalls = "/var/lib/tofa/packages"
 // writeDisks has all that was written go to the disks. The tests do not wait for them.
 var writeDisks = syscall.Sync
 
-// unfinished is an installation that started. Rpm does not tell that one was
-// interrupted: for it, a package is installed before its scripts run and before its
-// files are on the disk.
+// unfinished is an installation that started. Neither rpm nor pacman tell that one was
+// interrupted: for them, a package is installed before its scripts run and before its
+// files are on the disk, and pacman also gives the version of a half unpacked one.
 type unfinished struct {
 	// Name and Version are what was asked.
 	Name    string `json:"name"`
 	Version string `json:"version,omitempty"`
 	// Before holds what was installed of each package that it changes.
 	Before map[string][]string `json:"before"`
+	// Explicit are those of them that somebody had asked for, for pacman.
+	Explicit []string `json:"explicit,omitempty"`
+	// Unpacked are those that it began to unpack, for pacman.
+	Unpacked []string `json:"unpacked,omitempty"`
 }
 
 // resumer is a package manager that does not end by itself what was interrupted.

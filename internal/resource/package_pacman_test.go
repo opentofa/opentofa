@@ -13,12 +13,14 @@ import (
 // sh. Its installed version is in $FAKE/version.
 func fakePacman(t *testing.T) (dir string) {
 	t.Helper()
+	noteElsewhere(t)
 	return fakeCommands(t, map[string]string{
 		// Tools that do not manage the machine.
 		"dpkg-query": "exit 1\n",
 		"rpm":        "echo 'package rpm is not installed'; exit 1\n",
 		"pacman": `for name; do :; done
 case " $* " in
+" --query " | *" --explicit "*) [ ! -f "$FAKE/version" ] || echo "tool $(cat "$FAKE/version")" ;;
 *" --query "*)
   [ "$name" != pacman ] || { echo "pacman 7"; exit; }
   case $name in tool|sh) [ -f "$FAKE/version" ] ;; *) false ;; esac || { echo "error: package '$name' was not found" >&2; exit 1; }
