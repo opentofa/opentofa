@@ -210,7 +210,6 @@ jobs:
       attestations: write
     env:
       TAG: ${{ needs.release.outputs.tag }}
-      GH_TOKEN: ${{ secrets.GH_PAT }}
       GH_REPO: ${{ github.repository }}
     steps:
       # A release is never published without signed checksums.
@@ -256,10 +255,16 @@ jobs:
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist/*.tar.gz
+      # The token is only given to the steps that publish: the tests, the
+      # build and their dependencies never see it.
       - name: Upload to the GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
         run: |
           gh release upload "$TAG" dist/*.tar.gz dist/*_SHA256SUMS dist/*_SHA256SUMS.sig --clobber
       - name: Publish the release
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
         run: gh release edit "$TAG" --draft=false
       - name: Remove signing credentials
         if: always()
