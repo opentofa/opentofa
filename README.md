@@ -3385,7 +3385,7 @@ tofa state list module.web 'file.motd["web1"]' host.db1
 ```
 
 `tofa state show ADDRESS` shows the attributes of a resource as they were last applied, and
-what it depends on. The sensitive values are hidden, also with `-json`.
+what it depends on. The sensitive values are hidden, also with `-json`, unless `-show-sensitive` is given.
 
 ### Copying the state
 
@@ -3666,6 +3666,10 @@ of the computer: `TOFA_VAR_password`. Only the content of a file and a
 sensitive output can use a sensitive value. The plan then tells that the content changes, without a
 difference or a sum. The file on the machine is in clear: without a `mode`, only
 its owner can read it.
+
+`-show-sensitive` shows these values, with `plan`, `apply`, `destroy`, `refresh`, `console`, `output`, `show` and
+`state show`: they then stay in the terminal, and in the logs of a CI. The JSON of a plan and a saved plan never
+have them.
 
 `nonsensitive` removes this protection: its result is visible in the plan and in
 the outputs. Only call it on what holds no secret, such as
