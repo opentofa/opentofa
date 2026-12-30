@@ -245,6 +245,28 @@ func TestStateSubcommandsElsewhere(t *testing.T) {
 	}
 }
 
+func TestShowOfTheState(t *testing.T) {
+	dir, _ := several(t, "output \"secret\" {\n  value     = var.password\n  sensitive = true\n}\noutput \"name\" { value = test_thing.a.name }\n")
+	text, _ := run(t, ExitOK, "", "-chdir="+dir, "show")
+	for _, want := range []string{`# file.many["a"] on me`, "# file.secret on me", "content = (sensitive value)", "# test_thing.a of the provider test", `Outputs: name = "a"`} {
+		wantContains(t, words(text), want)
+	}
+	asJSON, _ := run(t, ExitOK, "", "-chdir="+dir, "show", "-json")
+	if want, _ := run(t, ExitOK, "", "-chdir="+dir, "show", "-json"); asJSON != want {
+		t.Errorf("got %s, want what tofa state writes", asJSON)
+	}
+	t.Chdir(dir)
+	if here, _ := run(t, ExitOK, "", "show"); here != text {
+		t.Errorf("got %s, want the state of the current directory", here)
+	}
+	wantNo(t, text+asJSON, "hunter2")
+
+	stdout, _ := run(t, ExitOK, "", "-chdir="+configure(t, "locals {}\n"), "show")
+	wantContains(t, stdout, "There is no state yet")
+	run(t, ExitOK, "", "plan", "-out", "a.plan")
+	run(t, ExitUsage, "", "show", "-unit", "web", "a.plan")
+}
+
 func TestStateRemoveOfAHost(t *testing.T) {
 	for _, name := range []string{"file.motd", "host.me"} {
 		t.Run(name, func(t *testing.T) {
