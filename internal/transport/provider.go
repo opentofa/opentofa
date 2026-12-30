@@ -86,7 +86,7 @@ func (c Connector) Send(ctx context.Context, host Host, privileged bool, program
 	}
 	platform, err := sendAgent(p.process, c.agents())
 	if err != nil {
-		return nil, fmt.Errorf("cannot reach %s: %w", p.name(), host.refusal(err))
+		return nil, fmt.Errorf("cannot reach %s: %w", p.name(), p.explained(err))
 	}
 	p.output = p.process.Output.(*bufio.Reader)
 	p.answered.Store(true)
@@ -107,7 +107,7 @@ func (c Connector) Send(ctx context.Context, host Host, privileged bool, program
 		}
 	}
 	if err != nil {
-		return nil, fmt.Errorf("cannot send the provider to %s: %w", p.name(), p.process.Fail(err))
+		return nil, fmt.Errorf("cannot send the provider to %s: %w", p.name(), p.explained(p.process.Fail(err)))
 	}
 	if ctx.Err() != nil {
 		// It may only see it later.
@@ -150,7 +150,7 @@ func (p *Provider) Launch(ctx context.Context, environment []string) (string, er
 	p.ended = make(chan struct{})
 	if err != nil {
 		defer close(p.ended)
-		p.failure = fmt.Errorf("the provider does not start on %s: %s", p.name(), excerpt(p.process.Fail(err).Error()))
+		p.failure = p.explained(fmt.Errorf("the provider does not start on %s: %s", p.name(), excerpt(p.process.Fail(err).Error())))
 		return "", p.failure
 	}
 	var far net.Conn
@@ -178,15 +178,22 @@ func (p *Provider) end() {
 	_, _ = io.Copy(io.Discard, p.output)
 	_ = p.process.Command.Wait()
 	what := "the provider stopped on " + p.name()
-	// A signal that stops ssh stops its connection.
-	if code := p.process.Command.ProcessState.ExitCode(); !p.host.Local && (code == lostCode || code < 0) {
+	if !p.host.Local && lost(p.process.Command) {
 		what = "the connection to " + p.name() + " is lost"
 	}
 	if text := excerpt(p.process.Messages()); text != "" {
 		what += ": " + text
 	}
-	p.failure = errors.New(what)
+	p.failure = p.explained(errors.New(what))
 	logging.Debug("connection of a provider ended", "machine", p.host.Name(), "code", p.process.Command.ProcessState.ExitCode())
+}
+
+// explained tells whether an error comes from the connection to the machine.
+func (p *Provider) explained(err error) error {
+	if p.host.Local {
+		return err
+	}
+	return explained(p.process.Command, p.host, err)
 }
 
 func (p *Provider) kill() { _ = syscall.Kill(-p.process.Command.Process.Pid, syscall.SIGKILL) }

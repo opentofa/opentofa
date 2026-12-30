@@ -58,7 +58,7 @@ func sendAgent(process *agent.Process, agents fs.FS) (string, error) {
 	process.Output = output
 	platform, err := readPlatform(output)
 	if err != nil {
-		return "", process.Fail(fmt.Errorf("the machine did not answer: %w", err))
+		return "", silent{process.Fail(fmt.Errorf("the machine did not answer: %w", err))}
 	}
 	program, err := fs.ReadFile(agents, "agents/tofa-agent_"+platform+".gz")
 	if err != nil {

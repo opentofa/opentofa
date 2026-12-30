@@ -81,13 +81,14 @@ func (c Connector) Connect(host Host) (Machine, error) {
 		if err != nil {
 			return nil, err
 		}
-		client, err := deploy(exec.Command("ssh", arguments...), c.agents())
+		command := exec.Command("ssh", arguments...)
+		client, err := deploy(command, c.agents())
 		if err != nil {
 			logging.Debug("connection failed", "machine", host.Name(), logging.Failure(err), logging.Since(start))
-			return nil, host.refusal(err)
+			return nil, explained(command, host, err)
 		}
 		logging.Info("machine reached", "machine", host.Name(), logging.Since(start))
-		return client, nil
+		return &remote{Client: client, host: host, command: command}, nil
 	}
 	server := &agent.Server{Root: "/"}
 	if os.Geteuid() != 0 {

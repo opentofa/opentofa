@@ -5,6 +5,7 @@ package transport
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -53,10 +55,13 @@ type Tunnel struct {
 	// group counts what runs for the tunnel.
 	group sync.WaitGroup
 	once  sync.Once
+	// tried tells that ssh was started, whether or not it reached the machine.
+	tried atomic.Bool
 	// directory holds the sockets of ssh. It is set, with what follows, once ssh
 	// was started: ended is closed when ssh stops, and refused gets the
 	// reasons of the connections that the machine could not make.
 	directory string
+	command   *exec.Cmd
 	ended     chan struct{}
 	refused   chan string
 	messages  *lines
@@ -92,6 +97,29 @@ func (t *Tunnel) Err() error {
 	t.mutex.Lock()
 	defer t.mutex.Unlock()
 	return t.failure
+}
+
+// Reach opens the connection of ssh before anything needs it.
+func (t *Tunnel) Reach() error {
+	done := make(chan error, 1)
+	t.group.Go(func() {
+		t.begin()
+		if t.broken != nil {
+			t.report(t.broken)
+		}
+		done <- t.broken
+	})
+	return <-done
+}
+
+// Tried tells whether the machine was reached, or could not be.
+func (t *Tunnel) Tried() bool { return t.tried.Load() }
+
+func (t *Tunnel) begin() {
+	t.once.Do(func() {
+		t.broken = t.start()
+		t.tried.Store(true)
+	})
 }
 
 // Close ends the connections and ssh, and waits for their end.
@@ -160,8 +188,7 @@ func (t *Tunnel) relay(local net.Conn) error {
 	if !t.keep(local) {
 		return errTunnelClosed
 	}
-	t.once.Do(func() { t.broken = t.start() })
-	if t.broken != nil {
+	if t.begin(); t.broken != nil {
 		return t.broken
 	}
 	remote, err := net.Dial("unix", t.socket())
@@ -220,7 +247,7 @@ func (e *ending) Read(into []byte) (int, error) {
 func (t *Tunnel) reason(refused <-chan string, otherwise error) error {
 	select {
 	case <-t.ended:
-		return fmt.Errorf("the connection to %s is lost%s", t.host.Address, t.messages.after())
+		return explained(t.command, t.host, fmt.Errorf("the connection to %s is lost%s", t.host.Address, t.messages.after()))
 	case text := <-refused:
 		if strings.Contains(text, "prohibited") {
 			return fmt.Errorf("the SSH server of %s refuses a tunnel to %s: %s", t.host.Address, t.target, text)
@@ -259,7 +286,8 @@ func (t *Tunnel) start() error {
 			}
 		}
 	}}
-	command := t.command(arguments)
+	command := t.ssh(arguments)
+	t.command = command
 	command.Stderr = t.messages
 	opened := sync.OnceFunc(func() { close(ready) })
 	command.Stdout = &lines{found: func(line string) {
@@ -280,11 +308,8 @@ func (t *Tunnel) start() error {
 	select {
 	case <-ready:
 	case <-t.ended:
-		messages := t.messages.after()
-		if text := t.host.explain(messages); text != "" {
-			messages = ": " + text
-		}
-		return fmt.Errorf("cannot reach %s%s", t.host.Address, messages)
+		text := cmp.Or(strings.TrimPrefix(t.messages.after(), ": "), "ssh stopped without telling why")
+		return fmt.Errorf("cannot reach %s: %w", t.host.Address, explained(command, t.host, silent{errors.New(text)}))
 	}
 	bounded, cancel := context.WithTimeout(t.context, forwardTimeout)
 	defer cancel()
@@ -295,10 +320,10 @@ func (t *Tunnel) start() error {
 	return nil
 }
 
-// command returns ssh, which stops with the tunnel. It has its own group, with
+// ssh returns the command, which stops with the tunnel. It has its own group, with
 // the programs that it starts: an interruption typed in the terminal would
 // otherwise stop it before what uses it.
-func (t *Tunnel) command(arguments []string) *exec.Cmd {
+func (t *Tunnel) ssh(arguments []string) *exec.Cmd {
 	command := exec.CommandContext(t.context, "ssh", arguments...)
 	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	command.Cancel = func() error { return syscall.Kill(-command.Process.Pid, syscall.SIGTERM) }

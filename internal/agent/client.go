@@ -5,6 +5,7 @@ package agent
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -28,7 +29,17 @@ type Client struct {
 	requests  *json.Encoder
 	responses *json.Decoder
 	errors    *tail
+	// closing waits for the end of the process once.
+	closing func() error
 }
+
+// Stopped reports an agent that ended instead of answering.
+type Stopped struct {
+	// Reason is what its process wrote, or how it ended.
+	Reason string
+}
+
+func (s *Stopped) Error() string { return "the agent stopped: " + s.Reason }
 
 // Process is a started command whose input and output reach an agent.
 type Process struct {
@@ -90,6 +101,7 @@ func (p *Process) Client() (*Client, error) {
 		responses: json.NewDecoder(p.Output),
 		errors:    p.errors,
 	}
+	client.closing = sync.OnceValue(client.stop)
 	var first hello
 	if err := client.responses.Decode(&first); err != nil {
 		return nil, p.Fail(fmt.Errorf("the agent did not start: %w", err))
@@ -108,10 +120,7 @@ func (c *Client) Do(request Request) (*resource.Object, error) {
 		err = c.responses.Decode(&response)
 	}
 	if err != nil {
-		if text := c.errors.String(); text != "" {
-			return nil, fmt.Errorf("the agent stopped: %s", text)
-		}
-		return nil, fmt.Errorf("the agent stopped: %w", err)
+		return nil, &Stopped{Reason: cmp.Or(c.errors.String(), err.Error())}
 	}
 	if response.Unanswered != "" {
 		return nil, &resource.Unanswered{Reason: response.Unanswered}
@@ -123,7 +132,9 @@ func (c *Client) Do(request Request) (*resource.Object, error) {
 }
 
 // Close stops the agent and waits for its end.
-func (c *Client) Close() error {
+func (c *Client) Close() error { return c.closing() }
+
+func (c *Client) stop() error {
 	_ = c.input.Close()
 	timer := time.AfterFunc(closeTimeout, func() { _ = c.command.Process.Kill() })
 	defer timer.Stop()

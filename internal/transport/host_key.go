@@ -137,13 +137,19 @@ func (h Host) explain(messages string) string {
 		shown[2], shown[1], strings.Join(strings.Fields(h.Keys), " or "))
 }
 
+// Refused reports a machine that answered and does not have an expected key: whatever ssh
+// wrote, it is not unreachable.
+type Refused struct{ Reason string }
+
+func (r *Refused) Error() string { return r.Reason }
+
 // refusal returns an error, or what it means when the server does not have an expected key.
 func (h Host) refusal(err error) error {
 	if err == nil {
 		return nil
 	}
 	if text := h.explain(err.Error()); text != "" {
-		return errors.New(text)
+		return &Refused{Reason: text}
 	}
 	return err
 }
