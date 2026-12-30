@@ -64,8 +64,11 @@ type Engine struct {
 	// waits holds the names of the hosts that wait for something, compared or not.
 	waits      map[string]bool
 	generation int
-	aside      asides
-	trust      trust
+	// before holds the objects that the state had when it was read: the apply changes the
+	// state while others are still compared.
+	before map[string]*state.Object
+	aside  asides
+	trust  trust
 	// choice tells which hosts count, nil for all, and nothingChosen that none does.
 	choice        *Choice
 	nothingChosen bool

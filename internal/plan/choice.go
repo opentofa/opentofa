@@ -143,7 +143,7 @@ func (e *Engine) wayLeft(source *config.Source) string {
 func (e *Engine) lastValue(running *provider.Provider, declared *config.Resource) (value cty.Value, stale string, diags hcl.Diagnostics) {
 	schema := running.Resources[declared.Type]
 	unknown := schema.Unknown(declared.Declared)
-	recorded := e.saved.Objects[declared.Address()]
+	recorded := e.before[declared.Address()]
 	switch {
 	case recorded == nil || recorded.Type != declared.Type:
 		return unknown, neverApplied, nil

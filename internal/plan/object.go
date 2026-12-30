@@ -6,6 +6,7 @@ package plan
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/hashicorp/hcl/v2"
@@ -76,7 +77,7 @@ func (o *object) value(schema *provider.Schema) cty.Value {
 // Compare makes the engine read the objects of a state and plan their changes,
 // instead of only checking what is declared.
 func (e *Engine) Compare(saved *state.State) {
-	e.saved = saved
+	e.saved, e.before = saved, maps.Clone(saved.Objects)
 	e.trust.remember(saved)
 }
 
@@ -155,7 +156,7 @@ func (e *Engine) Value(resource *config.Resource) (cty.Value, hcl.Diagnostics) {
 	defer e.values.Unlock()
 	address := resource.Address()
 	if e.recall {
-		recorded := e.saved.Objects[address]
+		recorded := e.before[address]
 		if recorded == nil || recorded.Type != resource.Type {
 			return schema.Unknown(resource.Declared), nil
 		}
@@ -214,7 +215,7 @@ func (e *Engine) Value(resource *config.Resource) (cty.Value, hcl.Diagnostics) {
 // there is one, gives the object that was found.
 func (e *Engine) compare(schema *provider.Schema, address string, resource *config.Resource, declared cty.Value, former *object, configured bool) (*object, hcl.Diagnostics) {
 	none := provider.Object{Value: cty.NullVal(schema.Type())}
-	o := &object{source: resource.Provider, typeName: resource.Type, recorded: e.saved.Objects[address], found: none, last: none.Value, declared: declared, action: Create, machine: e.machineOf(resource.Provider.Name)}
+	o := &object{source: resource.Provider, typeName: resource.Type, recorded: e.before[address], found: none, last: none.Value, declared: declared, action: Create, machine: e.machineOf(resource.Provider.Name)}
 	o.sensitive = sensitiveNames(schema, resource.Declared)
 	if o.recorded != nil && o.recorded.Type != resource.Type {
 		return nil, hcl.Diagnostics{failure("Another type", fmt.Errorf("the state has a %s at this address", o.recorded.Type), nil)}
