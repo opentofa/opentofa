@@ -32,6 +32,9 @@ type fleet struct {
 	roots map[string]string
 	// asked holds the addresses of the machines that were tried by the last plan.
 	asked map[string]int
+	// choice is the one of the next plans, and labels are those of the machines, in HCL.
+	choice *Choice
+	labels map[string]string
 }
 
 func newFleet(t *testing.T, names ...string) *fleet {
@@ -54,7 +57,7 @@ func (f *fleet) on(names ...string) {
 func (f *fleet) hosts() string {
 	text := ""
 	for _, name := range slices.Sorted(maps.Keys(f.roots)) {
-		text += fmt.Sprintf("host %q { address = %q }\n", name, name)
+		text += fmt.Sprintf("host %q {\n  address = %q\n  labels = {%s}\n}\n", name, name, f.labels[name])
 	}
 	return text
 }
@@ -71,6 +74,7 @@ func (f *fleet) planned(planner func(*config.Config, *state.Store, Connect) (*Pl
 	configuration := f.load(append(blocks, f.hosts())...)
 	engine := NewEngine(f.Context(), nil)
 	engine.SetAside(away)
+	engine.Choose(f.choice, false)
 	configuration.Engine = engine
 	f.asked = map[string]int{}
 	connected := make(chan string, 1000)

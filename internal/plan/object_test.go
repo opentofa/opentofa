@@ -35,6 +35,7 @@ type objects struct {
 	// that are away, which are known, if there are some.
 	tolerant bool
 	away     []Away
+	choice   *Choice
 }
 
 func newObjects(t *testing.T) *objects {
@@ -66,6 +67,7 @@ func (o *objects) planned(planner func(*config.Config, *state.Store, Connect) (*
 	if o.tolerant {
 		engine.SetAside(o.away)
 	}
+	engine.Choose(o.choice, false)
 	configuration, diags := engine.Load(func() (*config.Config, hcl.Diagnostics) { return config.Load(o.configuration, nil, engine) })
 	if diags.HasErrors() {
 		engine.Close()
