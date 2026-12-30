@@ -218,8 +218,11 @@ func makePlan(planned planner, recall bool, from source, store *state.Store, std
 	}
 	if err == nil && (from.out != "" || from.keep != nil) {
 		var saved *plan.Saved
-		if saved, err = changes.Save(store.Home(), sum, installed.Locks()); err == nil && from.keep != nil {
-			from.keep(saved)
+		if saved, err = changes.Save(store.Home(), sum, installed.Locks()); err == nil {
+			saved.Commit = from.commit()
+			if from.keep != nil {
+				from.keep(saved)
+			}
 		}
 		if err == nil && from.out != "" {
 			err = savePlan(saved, saved.Clear, from.out, messages, stderr)

@@ -53,6 +53,9 @@ type Saved struct {
 	Clear bool `json:"clear,omitempty"`
 	// Sealed tells that the file that was read is encrypted.
 	Sealed bool `json:"-"`
+	// Commit is the commit of git that the configuration was at, empty when it is not
+	// known.
+	Commit string `json:"commit,omitempty"`
 	// State is the sum of the state.
 	State string `json:"state"`
 	// Options tell which plan was made.

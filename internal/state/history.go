@@ -54,7 +54,9 @@ type Entry struct {
 	// them, and Actor a name that was given. Nothing proves them.
 	Account string `json:"account"`
 	Actor   string `json:"actor,omitempty"`
-	// PlannedAt is when the saved plan was made, if there was one.
+	// Commit is the commit of git that the configuration was at, and PlannedAt when the
+	// saved plan was made, if there was one.
+	Commit    string    `json:"commit,omitempty"`
 	PlannedAt time.Time `json:"planned_at,omitzero"`
 	// SerialBefore and Serial are the numbers of the state before the command and after
 	// what it did so far.

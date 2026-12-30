@@ -27,7 +27,7 @@ const (
 
 // entry returns what the history tells of a command, without its changes.
 func (s source) entry(command string) (state.Entry, error) {
-	entry := state.Entry{Command: command, Version: version.Version, Account: state.Account(), Actor: os.Getenv(actorVariable)}
+	entry := state.Entry{Command: command, Version: version.Version, Account: state.Account(), Actor: os.Getenv(actorVariable), Commit: s.commit()}
 	if utf8.RuneCountInString(entry.Actor) > longestActor || strings.ContainsFunc(entry.Actor, func(r rune) bool { return !unicode.IsPrint(r) }) {
 		return entry, fmt.Errorf("%s names who runs the command in the history: it is one line of at most %d characters. Nothing was changed", actorVariable, longestActor)
 	}
@@ -35,6 +35,19 @@ func (s source) entry(command string) (state.Entry, error) {
 		entry.PlannedAt = s.saved.MadeAt
 	}
 	return entry, nil
+}
+
+// commit returns the commit of git that the configuration is at, or was at when its plan
+// was saved. It is empty when it is not known.
+func (s source) commit() string {
+	switch {
+	case s.saved != nil:
+		return s.saved.Commit
+	case s.stack != nil:
+		// Its files choose the units and give their values.
+		return commitOf(stackOfHome(s.home))
+	}
+	return commitOf(s.dir)
 }
 
 func resultOf(err error) state.Result {
@@ -111,6 +124,9 @@ func historyText(stdout io.Writer, entries []*state.Entry, complete bool) string
 			who = one.Actor + " (" + one.Account + ")"
 		}
 		text.WriteString("  by " + harmless(who) + "\n")
+		if one.Commit != "" {
+			text.WriteString("  commit " + harmless(one.Commit) + "\n")
+		}
 		if !one.PlannedAt.IsZero() {
 			text.WriteString("  plan saved on " + localTime(one.PlannedAt) + "\n")
 		}

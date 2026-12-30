@@ -317,6 +317,7 @@ func commands() []*command {
 			details: []string{
 				"The last 500 commands are kept. A command is written before its first change: one that was killed is there too, without an end, and what it had not told yet is not known.",
 				"The user, the computer, its clock and the name that TOFA_ACTOR gives are what the command was told: they are declared, and nothing proves them.",
+				"The commit is the one of git that the configuration was at. It does not tell whether files had changes that were not committed.",
 			},
 			examples: []example{
 				{"tofa history -last=5", "Show the last five commands."},
