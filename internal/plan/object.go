@@ -472,19 +472,17 @@ func (p *Plan) applyObject(change *Change, done func(*Change)) error {
 	}
 	none := provider.Object{Value: cty.NullVal(schema.Type())}
 	undeleted := false
-	save := func(made provider.Object, unfinished, finished bool) error {
-		p.mutex.Lock()
-		defer p.mutex.Unlock()
+	recorded := func(made provider.Object, unfinished, finished bool) (bool, error) {
 		if made.Value.IsNull() {
 			delete(p.state.Objects, change.Address)
 			if finished {
 				p.setPending(change)
 			}
-			return p.store.Write(p.state)
+			return true, nil
 		}
 		recorded, err := o.record(made, schema, change.dependsOn)
 		if err != nil {
-			return err
+			return false, err
 		}
 		recorded.Unfinished, recorded.Spared = unfinished, change.rules.Spared
 		// Its deletion failed: it is still the same object.
@@ -496,7 +494,10 @@ func (p *Plan) applyObject(change *Change, done func(*Change)) error {
 		if finished {
 			p.setPending(change)
 		}
-		return p.store.Write(p.state)
+		return true, nil
+	}
+	save := func(made provider.Object, unfinished, finished bool) error {
+		return p.record(func() (bool, error) { return recorded(made, unfinished, finished) })
 	}
 	result := o.found
 	// The former object is not deleted now: the state has it until there is another one.

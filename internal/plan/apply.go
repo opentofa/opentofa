@@ -239,9 +239,7 @@ func (p *Plan) apply(change *Change, expected bool, done func(*Change)) error {
 	}
 	// What came with it may have changed since the plan was made.
 	leftover := p.broughtBy(change)
-	p.mutex.Lock()
-	err = p.save(change, found)
-	p.mutex.Unlock()
+	err = p.record(func() (bool, error) { return p.save(change, found) })
 	if err == nil && len(leftover) > 0 {
 		err = p.prune(change, leftover)
 	}
@@ -257,19 +255,20 @@ func (p *Plan) apply(change *Change, expected bool, done func(*Change)) error {
 }
 
 // save records a change that was made in the state, with the object found on
-// the machine after it.
-func (p *Plan) save(change *Change, found *resource.Object) error {
+// the machine after it. It tells whether the state has something else, which is to be
+// written.
+func (p *Plan) save(change *Change, found *resource.Object) (bool, error) {
 	if found == nil {
 		delete(p.state.Resources, change.Address)
 		p.setPending(change)
-		return p.store.Write(p.state)
+		return true, nil
 	}
 
 	digest := ""
 	if found.Content != nil {
 		var err error
 		if digest, err = p.store.PutContent(found.Content); err != nil {
-			return err
+			return false, err
 		}
 	}
 	resource := change.at.recorded(change.Host)
@@ -282,12 +281,12 @@ func (p *Plan) save(change *Change, found *resource.Object) error {
 	}
 	resource.Record(digest, time.Now())
 	if !p.setPending(change) && change.Former == "" && change.Recorded != nil && same(change.Recorded, resource) {
-		return nil
+		return false, nil
 	}
 	delete(p.state.Resources, change.Former)
 	p.state.Resources[change.Address] = resource
 	p.keepFormer(change)
-	return p.store.Write(p.state)
+	return true, nil
 }
 
 // run changes the machine and returns the object it then has. It refuses when

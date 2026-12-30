@@ -351,15 +351,17 @@ func (p *Plan) operate(change *Change, done func(*Change)) error {
 	if err != nil {
 		return err
 	}
-	p.mutex.Lock()
-	defer p.mutex.Unlock()
-	if p.keep(change) || p.state.Pending[change.Address] || p.state.Undo[change.Address] != nil {
+	err = p.record(func() (bool, error) {
+		kept := p.keep(change) || p.state.Pending[change.Address] || p.state.Undo[change.Address] != nil
 		delete(p.state.Pending, change.Address)
 		delete(p.state.Undo, change.Address)
-		if err := p.store.Write(p.state); err != nil {
-			return err
-		}
+		return kept, nil
+	})
+	if err != nil {
+		return err
 	}
+	p.mutex.Lock()
+	defer p.mutex.Unlock()
 	done(change)
 	return nil
 }

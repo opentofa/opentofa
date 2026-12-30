@@ -161,7 +161,9 @@ type Plan struct {
 	WaveSize int
 
 	// mutex protects the state while the changes are made.
-	mutex    sync.Mutex
+	mutex sync.Mutex
+	// recorder writes the state for the changes that end together.
+	recorder recorder
 	state    *state.State
 	store    *state.Store
 	machines *machines
