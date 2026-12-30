@@ -103,8 +103,8 @@ func NewEngine(ctx context.Context, installed Installed) *Engine {
 	go func() {
 		defer close(e.handled)
 		received, ok := <-e.signals
-		if ok && e.applying.Load() && e.busy() {
-			// An object that is being made would be lost.
+		if ok && e.applying.Load() {
+			// What is being made would be lost.
 			e.interrupted.Store(true)
 			_, _ = fmt.Fprintln(os.Stderr, "Interrupted: waiting for the changes under way. Interrupt again to stop at once.")
 			received, ok = <-e.signals
@@ -138,13 +138,6 @@ func (e *Engine) Close() {
 	<-e.handled
 	e.stop()
 	e.cancel()
-}
-
-// busy tells whether a provider runs.
-func (e *Engine) busy() bool {
-	e.mutex.Lock()
-	defer e.mutex.Unlock()
-	return len(e.running) > 0
 }
 
 func (e *Engine) stop() {
