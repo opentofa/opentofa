@@ -2554,6 +2554,61 @@ replace the key of a machine, add the new one first, then remove the former one.
 When it is gone for good, `tofa state rm host.NAME` removes its resources
 from the state.
 
+### Certificates and jump hosts
+
+`tofa` runs the `ssh` of the computer: short-lived certificates and jump hosts are a matter of
+its configuration, and need nothing in the files of `tofa`. This one, given with
+`-ssh-config` or in `~/.ssh/config`, reaches the machines of a site through its jump host, with
+the certificate of the user, and accepts the machines whose key an authority signed:
+
+```text
+Host *.paris.example.org !jump.paris.example.org
+  ProxyJump jump.paris.example.org
+
+Host *.example.org
+  User deploy
+  IdentityFile ~/.ssh/deploy
+  CertificateFile ~/.ssh/deploy-cert.pub
+  UserKnownHostsFile ~/.ssh/known_hosts_example
+```
+
+```text
+# ~/.ssh/known_hosts_example
+@cert-authority *.example.org ssh-ed25519 AAAA... authority of the machines
+```
+
+- **The certificate of the user** must be valid each time a connection starts. Each command opens
+  its own, during its plan for most of the machines, and an `apply` goes on over them once the
+  certificate has expired. A machine that is only reached later, such as one behind a
+  [tunnel](#tunnels) or one that restarts, needs a certificate that is still valid then. A
+  [saved plan](#saved-plan) has no certificate: `apply` opens new connections.
+- A certificate in the `ssh-agent` works too, without `IdentityFile` nor `CertificateFile`:
+  a tool that signs keys for some hours can add it there.
+- The server refuses an expired certificate as any unknown key, with `Permission denied`, and
+  this is an error that stops the plan: the machine is not
+  [set aside](#machines-that-cannot-be-reached). `ssh-keygen -L -f ~/.ssh/deploy-cert.pub`
+  shows until when a certificate is valid.
+- **The certificate of a machine** has names, and `ssh` looks there for the one that it connects
+  to: the `address` of the host, or the `HostName` of its configuration when it has one. When
+  this is an IP address, `HostKeyAlias` gives the name of the certificate:
+
+  ```text
+  Host web1.paris.example.org
+    HostName 10.36.10.11
+    HostKeyAlias web1.paris.example.org
+  ```
+
+- **With [`host_key`](#key-of-a-host)**, the certificate of the machine is not looked at, neither
+  its authority, its names nor its end: only the key of the machine counts, and a machine that has
+  a certificate still shows it. The fingerprint of the authority is refused. Choose one for each
+  host: `host_key` for a machine that has no certificate yet, such as one that was just installed,
+  and the authority for the others. A configuration of SSH whose `HostKeyAlgorithms` only has
+  certificates cannot be used with `host_key`.
+- `host_key` does not check the jump host: its key, or the authority that signed it, must be in the
+  `known_hosts` files.
+
+`tofa` signs no key, and does not renew a certificate.
+
 ### Hosts that leave
 
 With `for_each` or `count`, hosts can leave without any change of the files, and what they have
