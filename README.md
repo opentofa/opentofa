@@ -40,6 +40,7 @@ tofa apply -wave=N -max-failures=20%  # as long as few of them fail
 tofa apply -parallelism=N             # do at most N operations at the same time
 tofa run ACTION                       # do an action, once confirmed
 tofa show -json                       # show the state to another program
+tofa history                          # show who changed the state, and what was done; -json too
 tofa state list                       # list the addresses of what is managed
 tofa state show ADDRESS               # show what the state has about one of them
 tofa state pull                       # write the whole state, as it is kept
@@ -2137,6 +2138,32 @@ In both, what is `false` or empty is absent. The text `"sensitive"` replaces the
 sensitive content, an attribute whose name is in `sensitive`, and the value of a sensitive
 output. The contents, what the providers keep for themselves and what undoes the changes are left out.
 
+### JSON of the history
+
+`tofa history -json` writes the [history of the changes](#history-of-the-changes). Its
+exit code is 1 when an entry cannot be read, and the others are still there.
+
+| Member | Content |
+| --- | --- |
+| `format`, `tofa_version` | `1` and the version |
+| `entries` | the commands, the last one first |
+
+An entry has:
+
+| Member | Content |
+| --- | --- |
+| `number` | its place in the history, which grows by one |
+| `command` | the name of the command, such as `apply` or `state mv` |
+| `tofa_version` | the version that ran it |
+| `started_at`, `ended_at` | when it started and ended; `ended_at` is absent as long as it runs, or when it was killed |
+| `result` | `done` or `failed`, absent as `ended_at` is |
+| `account` | the user and the computer |
+| `actor` | the name that `TOFA_ACTOR` gave, if any |
+| `commit` | the commit of the configuration, if it is known |
+| `planned_at` | when the saved plan was made, if there was one |
+| `serial_before`, `serial` | the `serial` of the state before the command and after it |
+| `changes` | what it changed: `address`; `former`, if it had another address; `host`, if any; `action`, as in the [JSON of a plan](#json-of-a-plan), or `import`, `taint` or `untaint`; `erases`, `purged` and `restarts`, `true` when a disk that was not empty is erased, a package is deleted with its configuration files, or the machine restarts on the system that was installed; `result`, `done`, `failed` or `not made`, absent when it is not known |
+
 ### JSON of the outputs
 
 `tofa output -json` writes the outputs of the last apply, by name: `value`, `type` and
@@ -3033,6 +3060,57 @@ sends the state that a former command could not send to its bucket.
 The commands that change the state by hand first copy it in `.tofa/backups/`, on this
 computer even when the state is in a bucket, and tell how to put it back. The last ten
 copies are kept, encrypted as the state. A copy that was made in clear stays in clear.
+
+### History of the changes
+
+`tofa history` shows who changed the state, when, and what was done, the last command first:
+
+```text
+42  2026-12-30 14:03:11 +0100  apply: failed
+  by deploy 481 (runner@ci-7)
+  commit 2a6c198f0f0d6c3e1f3b8f2f4f1a7f0f5a7c9d10
+  plan saved on 2026-12-30 13:50:02 +0100
+  state 107 to 109
+  file.motd on web1: update, done
+  disk.data on web2: update, erases a disk, failed
+  file.list on web2: create, not made
+```
+
+```bash
+tofa history -last=100
+tofa -chdir=live/prod history -unit=web
+# Who changed file.motd?
+tofa history -json -last=500 | jq -r '.entries[]
+  | select(any(.changes[]; .address == "file.motd")) | [.started_at, .actor // .account, .command] | @tsv'
+```
+
+- Each command that changes the state is there: `apply`, `destroy`, `run`, `refresh`, `import`,
+  `taint`, `untaint`, `init -migrate-state`, and `state mv`, `rm`, `push` and `replace-provider`. One
+  that has nothing to do, or that is refused before its first change, is not.
+- The history has the addresses, the hosts, the actions and their results. It never has a value, a
+  content, the text of an error, nor the options of the command, as they may hold a secret.
+- A `failed` change may be done in part. `not made` means that it was not started. What was
+  [set aside](#machines-that-cannot-be-reached) is not a change, and is not there.
+- **It is declared, not proved.** The user, the name of the computer and the time are those that the
+  computer gives. `TOFA_ACTOR` gives a name to add, of one line and at most 200 characters, such as
+  the person or the job for which a CI runs: whoever can run `tofa` can write any name there. When
+  the state is encrypted, only the owners of its key can write an entry, but all of them can, and
+  whoever can write in the bucket can delete some. For a proof, use the logs of the bucket and of the CI.
+- The commit is the one of git that the configuration was at or, for a [saved plan](#saved-plan),
+  the one that it was at when the plan was made. `tofa` reads it in the files of the repository,
+  and runs neither `git` nor anything that the repository names. It does not tell that files had
+  changes that were not committed.
+- Each unit of a [stack](#stacks) and each [workspace](#workspaces) has its own history. It is next to the state, in `history/`, also in a bucket, and encrypted as the state is.
+  `tofa init -migrate-state` moves it too, `tofa workspace delete` deletes it, and `tofa state pull` does not
+  have it. The last 500 commands are kept.
+- An entry is written before the first change, or nothing is changed. A command that is killed
+  leaves it without an end: its changes whose result is not known may be done or not, and the next
+  `tofa plan` tells. The results are saved every ten seconds at most. When the network is lost, the
+  entry waits with the state, and `tofa push` sends both.
+- Reading it takes no lock. An entry that cannot be read is an error, and the others are still shown.
+- An older `tofa` still reads and writes the state, but does not write its history: `tofa history`
+  tells when the state changed in the meantime. The history starts with the first command of a
+  version that has it.
 
 ### Changing the state by hand
 
