@@ -34,7 +34,18 @@ func stateCommands() []*command {
 			examples: []example{
 				{"tofa state pull >copy.age", "Keep a copy of the state."},
 			},
-			run: withoutInput(pullState),
+			related: []string{"state push"},
+			run:     withoutInput(pullState),
+		},
+		{
+			name: "state push", arguments: "[options] FILE",
+			summary: "replace the whole state by the one of a file",
+			description: []string{
+				"FILE is what state pull wrote, one of the copies in .tofa/backups, or a state in clear. Given -, it is read from the standard input. A state that is older, or the one of something else, is refused.",
+				"It is not push, which sends the state that a former command could not send.",
+			},
+			options: []option{{"force", "", "replace the state even by an older one"}, unitOption},
+			run:     pushState,
 		},
 		{
 			name: "state rm", arguments: "[options] ADDRESS",

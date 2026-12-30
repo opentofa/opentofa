@@ -126,6 +126,63 @@ func notManaged(recorded *state.State, address string) error {
 	return fmt.Errorf("nothing in the state is %s", address)
 }
 
+// editState changes a state that is locked, once a copy of it is kept. The function
+// tells what it did. When it is only a trial, nothing is written.
+func editState(from source, trial bool, stdout, stderr io.Writer, edit func(*state.Store, *state.State) (string, error)) int {
+	from, err := one(from)
+	if err != nil {
+		return failure(stderr, err)
+	}
+	saved, key, err := store(from)
+	if err != nil {
+		return failure(stderr, err)
+	}
+	defer func() { warnNewKey(stderr, saved, key) }()
+	unlock, err := lock(saved, stderr)
+	if err != nil {
+		return failure(stderr, err)
+	}
+	defer unlock()
+	former, err := saved.Read()
+	if err != nil {
+		return failure(stderr, err)
+	}
+	recorded, err := former.Clone()
+	if err != nil {
+		return failure(stderr, err)
+	}
+	done, err := edit(saved, recorded)
+	if errors.Is(err, errDeclined) {
+		_ = printTo(stdout, "Nothing was changed.\n")
+		return ExitError
+	}
+	if err != nil {
+		return failure(stderr, err)
+	}
+	if trial {
+		return printTo(stdout, done)
+	}
+	backup, err := saved.Backup(former)
+	if err != nil {
+		return failure(stderr, fmt.Errorf("the state is not changed, as no copy of it can be kept: %w", err))
+	}
+	_, _ = io.WriteString(stderr, paint(stderr, yellow, saved.Notice()))
+	if err := saved.Write(recorded); err != nil {
+		return failure(stderr, err)
+	}
+	// The contents stay until the next apply: the copy may be put back.
+	if err := saved.Convert(); err != nil {
+		return failure(stderr, err)
+	}
+	if code := printTo(stdout, done); code != ExitOK || backup == "" {
+		return code
+	}
+	return printTo(stderr, "The former state is in "+fromStart(backup)+". To put it back: "+inDirectory("", "state push -force "+shellWord(backup))+"\n")
+}
+
+// errDeclined tells that a change was not confirmed.
+var errDeclined = errors.New("not confirmed")
+
 // removeState removes resources from the state without reaching any machine.
 func removeState(args []string, stdout, stderr io.Writer) int {
 	name, from, code, ok := parseNamed(newFlags("state rm"), args, "state rm needs the address of a resource, such as file.motd, or a host, such as host.web1", stderr)
@@ -222,4 +279,39 @@ func isTerminal(w io.Writer) bool {
 	}
 	info, err := file.Stat()
 	return err == nil && info.Mode()&os.ModeCharDevice != 0
+}
+
+// pushState replaces the whole state by the one of a file.
+func pushState(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	flags := newFlags("state push")
+	force := flags.Bool("force", false)
+	path, from, code, ok := parseNamed(flags, args, "state push needs the file of a state. To send the one that a former command could not send, run tofa push", stderr)
+	if !ok {
+		return code
+	}
+	var text []byte
+	var err error
+	if path == standardInput {
+		path = standardInputName
+		text, err = io.ReadAll(stdin)
+	} else {
+		text, err = os.ReadFile(path)
+	}
+	if err != nil {
+		return failure(stderr, err)
+	}
+	return editState(from, false, stdout, stderr, func(saved *state.Store, recorded *state.State) (string, error) {
+		next, err := saved.Parse(path, text)
+		if err == nil {
+			err = recorded.CanBecome(next)
+		}
+		if err != nil && (!*force || next == nil) {
+			if next != nil {
+				err = fmt.Errorf("%w. Nothing was changed. To replace it all the same: tofa state push -force", err)
+			}
+			return "", err
+		}
+		recorded.Become(next)
+		return "The state is replaced: it now manages " + fmt.Sprint(countOf(recorded)) + " resources.\n", nil
+	})
 }
