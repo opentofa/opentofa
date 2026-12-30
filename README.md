@@ -556,7 +556,8 @@ resource "check" "web" {
 
 `apply` stops there when it does not, and what depends on it is not changed.
 The command must change nothing: `plan` runs it too, and has nothing to show
-when it succeeds.
+when it succeeds. To check a machine after any of its changes, and before the
+next machines are changed, use a [health check](#health-checks).
 
 ### Scheduled commands
 
@@ -1940,7 +1941,7 @@ tofa show -json web.plan | jq -r '.changes[]
 | `outputs` | the outputs that change, by name |
 | `unreachable` | the machines that cannot be reached, if any: `hosts`, their names, `address` and `reason`, what `ssh` told |
 | `set_aside` | what stays as it is because of them, if any: `address`, `host` if any, `reason`, and `unreachable`, the address of the machine |
-| `waves` | with [`-wave`](#waves): `hosts`, the names of the hosts of each wave, and `max_failures`, such as `2` or `20%` |
+| `waves` | with [`-wave`](#waves): `hosts`, the names of the hosts of each wave, and `max_failures`, such as `2` or `20%`, and `health_checks`, the addresses of the [health checks](#health-checks) to do |
 | `choice` | [the hosts that are chosen](#some-of-the-hosts), if not all: `hosts`, their names, and `labels`, the values by name |
 | `left_out` | the addresses of what the choice leaves out, if any |
 | `variables` | by name: `sensitive`; `value`, absent when it is sensitive or when the variable has none |
@@ -2133,6 +2134,7 @@ action "service_reload" "nginx" {
 | `service_reload` | `name` | reloads a unit of systemd |
 | `service_restart` | `name` | restarts a unit of systemd |
 | `command` | `command` | runs a command with `sh` |
+| `health_check` | `command`, `tries`, `delay`, `timeout` | waits until the machine is well: see [Health checks](#health-checks) |
 
 The plan shows the actions to do. They come after all the changes of their
 machine, except those that something waits for with `depends_on`, which come
@@ -2167,6 +2169,40 @@ Once `file.sshd` is deleted from the machine, sshd reads its files again. The st
 the action for that: it is done even if it is no longer declared, as with
 `tofa destroy`, just after the removal and before the one of what the file
 depends on. Its command must then succeed without the file.
+
+### Health checks
+
+A health check tells whether a machine is still well once it is changed. With
+[`-wave`](#waves), the next wave waits for it:
+
+```hcl
+action "health_check" "web" {
+  for_each = { web1 = "10.0.0.11", web2 = "10.0.0.12" }
+  host     = host.web[each.key]
+  command  = "curl -fsS --max-time 5 http://${each.value}/healthz > /dev/null"
+  tries    = 10
+  delay    = 3
+  timeout  = 60
+}
+```
+
+| Argument | Meaning |
+| --- | --- |
+| `command` | command to run on the machine with `sh`, which succeeds when the machine is well |
+| `tries` | the largest number of tries; as many as `timeout` allows without it |
+| `delay` | seconds between two tries, 1 by default |
+| `timeout` | seconds for all the tries, 60 by default; a command that lasts longer is stopped |
+
+- It has no `triggered_by`: any change of its machine asks for it, a removal or another action
+  included. What only changes the state does not.
+- It comes last: after all the changes of its machine, and of the other machines of its wave.
+  Without `-wave`, it comes after all the changes. Nothing can have it in its
+  `depends_on`: use a [`check`](#conditions) to wait for something in the middle of the changes.
+- A machine that is not well [failed](#waves). Its changes are kept, and the check
+  stays to do, as any other action: the next `apply` does it again.
+- `tofa run action.health_check.NAME` does it on demand. The command must change nothing.
+- An interruption does not wait for the next tries: the check stays to do.
+- It is one of the operations that `-parallelism` counts, for all its tries.
 
 ## Rollback
 
@@ -2485,6 +2521,7 @@ tofa apply web.plan
 ```text
 Waves: web1, web2, web3 | web4, web5, web6 | web7.
   the next ones are not started when more than 20% of the machines of a wave fail
+  health checks before the next ones: 7 (action.health_check.web)
 ```
 
 - `plan`, `apply`, `destroy` and `run` take `-wave`. The machines are in the order of their
@@ -2495,6 +2532,8 @@ Waves: web1, web2, web3 | web4, web5, web6 | web7.
 - Without `-max-failures`, one failure is enough: the next waves are not started.
   `-max-failures=2` allows two machines of each wave to fail, and `-max-failures=20%` a share
   of the machines of the wave: one out of five, and none out of four.
+- The [health checks](#health-checks) of the machines come at the end of their wave, and a machine
+  that is not well failed. Without any, a wave is done once its changes are.
 - What was allowed is still a failure: the command tells each one and exits with 1, and the
   outputs are not saved. What depends on a machine that failed is not changed, in any wave.
 - A machine that is lost during the changes failed. One that
