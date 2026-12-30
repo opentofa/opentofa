@@ -145,3 +145,15 @@ func TestLoopErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestErrorOfAnInstance(t *testing.T) {
+	const inventory = "locals { machines = { \"1\" = \"a\", \"2\" = null } }\nhost \"m\" {\n  for_each = local.machines\n  address  = each.value\n}\n"
+	_, err := loadText(t, inventory)
+	if err == nil || !strings.Contains(err.Error(), `This is about the instance ["2"] of the block.`) {
+		t.Errorf("got %v", err)
+	}
+	// A block that is declared once has no instance to name.
+	if _, err = loadText(t, "host \"m\" { address = \"\" }\n"); err == nil || strings.Contains(err.Error(), "instance") {
+		t.Errorf("got %v", err)
+	}
+}
