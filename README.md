@@ -101,7 +101,7 @@ resource "file" "motd" {
 | --- | --- | --- |
 | `variable "NAME"` | `type`, `default`, `description`, `sensitive` and `validation` blocks, all optional | `var.NAME` |
 | `locals` | any named values | `local.NAME` |
-| `host "NAME"` | `connection` (`"ssh"`, the default, or `"local"`), `address` (required unless local), `user`, `port`, [`host_key`](#key-of-a-host), [`labels`](#some-of-the-hosts) | `host.NAME` |
+| `host "NAME"` | `connection` (`"ssh"`, the default, or `"local"`), `address` (required unless local), `user`, `port`, [`host_key`](#key-of-a-host), [`labels`](#some-of-the-hosts) and a `lifecycle` block with [`max_removed`](#hosts-that-leave) | `host.NAME` |
 | `removed` | [what to do with a resource that is no longer declared](#objects-that-stay): `from` and `lifecycle` | |
 | `resource "TYPE" "NAME"` | `host`, optionally `depends_on`, `privileged`, `rollback`, `create_only` and a [`lifecycle`](#arguments-that-change-by-themselves) block, and the arguments of the type | `TYPE.NAME` |
 | `action "TYPE" "NAME"` | `host`, optionally `triggered_by`, `privileged` and `rollback`, and the arguments of the type | |
@@ -1944,6 +1944,7 @@ tofa show -json web.plan | jq -r '.changes[]
 | `unreachable` | the machines that cannot be reached, if any: `hosts`, their names, `address` and `reason`, what `ssh` told |
 | `set_aside` | what stays as it is because of them, if any: `address`, `host` if any, `reason`, and `unreachable`, the address of the machine |
 | `waves` | with [`-wave`](#waves), or [after waves that stopped](#after-waves-that-stopped): `hosts`, the names of the hosts of each wave, and `max_failures`, such as `2` or `20%`, and `health_checks`, the addresses of the [health checks](#health-checks) to do; `unfinished`, the hosts [that come first](#after-waves-that-stopped), and `lost`, those of them that cannot be reached |
+| `gone_hosts` | [the hosts that leave](#hosts-that-leave), if any, by block: `block`, its address, `hosts`, their names, and `known`, how many hosts of the block the state has |
 | `choice` | [the hosts that are chosen](#some-of-the-hosts), if not all: `hosts`, their names, and `labels`, the values by name |
 | `left_out` | the addresses of what the choice leaves out, if any |
 | `variables` | by name: `sensitive`; `value`, absent when it is sensitive or when the variable has none |
@@ -2435,7 +2436,8 @@ A host whose connection is `"local"` is the computer that runs tofa.
 
 A resource whose host changes is deleted from the old machine. Renaming a host
 that keeps its address changes nothing on the machine. The resources of a host
-that is no longer declared are deleted too: the host must still be reachable.
+that is no longer declared are deleted too: the host must still be reachable. A plan names
+[the hosts that leave](#hosts-that-leave).
 
 ### Key of a host
 
@@ -2479,6 +2481,41 @@ replace the key of a machine, add the new one first, then remove the former one.
 - `tofa test -machine` does not use it: another machine takes the place of the host.
 When it is gone for good, `tofa state rm host.NAME` removes its resources
 from the state.
+
+### Hosts that leave
+
+With `for_each` or `count`, hosts can leave without any change of the files, and what they have
+is then removed. The plan names them at its end:
+
+```text
+No longer declared, with their resources:
+  2 of the 40 hosts of host.web: web["17"], web["23"]
+```
+
+`max_removed` limits how many hosts of a block may leave in one plan:
+
+```hcl
+host "web" {
+  for_each = local.machines
+  address  = each.value.address
+  lifecycle {
+    max_removed = "5%"
+  }
+}
+```
+
+- It is a number, such as `2`, or a share of the hosts of the block that the state has, such as `"5%"`.
+  With more, `plan` and `apply` stop and nothing is changed. Without it, there is no limit.
+- 5% of 10 hosts is none. `0` lets no host leave.
+- It can use a variable, for the day when many must leave: `max_removed = var.max_removed`, with
+  `-var max_removed=100%`. It is read even when no host is left, so it cannot use `each`.
+- A machine that has another key and the same address and port does not leave: only the state
+  changes. One that [cannot be reached](#machines-that-cannot-be-reached) does not count, as
+  nothing of it is removed.
+- It does not count the objects of a [provider that runs on](#providers-on-a-machine) the host, and
+  does not protect a resource whose own `for_each` loses a key.
+- **When the whole block is removed from the files, its limit is too.** `destroy` does not have it.
+- `tofa state rm 'host.web["17"]'` takes a machine that is gone for good out of the state.
 
 ## Plan and apply
 
