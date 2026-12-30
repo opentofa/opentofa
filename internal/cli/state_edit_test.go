@@ -194,6 +194,26 @@ func TestStatePullAndPush(t *testing.T) {
 	run(t, ExitUsage, "", "-chdir="+dir, "state", "pull", "-var", "a=b")
 }
 
+func TestStateReplaceProvider(t *testing.T) {
+	dir, files := several(t, "")
+	stdout, _ := run(t, ExitError, "no\n", "-chdir="+dir, "state", "replace-provider", "test", "other")
+	wantContains(t, stdout, "manage these objects of test:\ntest_thing.a\n")
+	wantContains(t, stdout, "Nothing was changed.")
+	stdout, _ = run(t, ExitOK, "", "-chdir="+dir, "state", "replace-provider", "-auto-approve", "test", "other")
+	wantContains(t, stdout, "The provider other now manages the objects of test: 1.")
+
+	// What is no longer declared is deleted by the provider that has the new name.
+	rewrite(t, dir, fmt.Sprintf("providers { other = { source = \"./terraform-provider-test\" } }\nprovider \"other\" { dir = %q }\n", files))
+	stdout, _ = run(t, ExitOK, "", "-chdir="+dir, "plan")
+	wantContains(t, stdout, "test_thing.a: delete")
+
+	_, stderr := run(t, ExitError, "", "-chdir="+dir, "state", "replace-provider", "test", "other")
+	wantContains(t, stderr, "no object of the provider test")
+	_, stderr = run(t, ExitUsage, "", "-chdir="+dir, "state", "replace-provider", "hashicorp/random", "org/random")
+	wantContains(t, stderr, "change it in the providers block")
+	run(t, ExitUsage, "", "state", "replace-provider", "test")
+}
+
 func TestStateRemoveOfAHost(t *testing.T) {
 	for _, name := range []string{"file.motd", "host.me"} {
 		t.Run(name, func(t *testing.T) {
