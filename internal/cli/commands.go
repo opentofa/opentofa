@@ -189,6 +189,10 @@ func commands() []*command {
 				"ID is the one of the lock, which the command that finds it shows. Only a state in a bucket needs it: the lock of a local one ends with its command. Check first that the command no longer runs.",
 			},
 			options: []option{{"force", "", "remove it without asking"}, unitOption},
+			details: []string{
+				"A command that has lost its lock stops before its next change, and never replaces the state of another.",
+			},
+			related: []string{"push"},
 			run:     forceUnlock,
 		},
 
