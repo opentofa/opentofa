@@ -1,0 +1,42 @@
+#compdef tofa
+# zsh completion of tofa, written by: tofa completion zsh
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Chris <goabonga@pm.me>
+
+@COMMON@
+
+_tofa() {
+    local name pending moved closed fresh seen expected kind line dash ret=1
+    local -a about shown
+    __tofa_read "${(@Q)words[2,CURRENT-1]}" || return 1
+    __tofa_expect "$PREFIX"
+    case $expected in
+    options | subcommands)
+        # The options also take two dashes.
+        [[ $expected == options ]] && dash=-
+        [[ $PREFIX == --* ]] && dash=--
+        for line in "${about[@]}"; do
+            if [[ $line == "${expected%s}|"* ]]; then
+                line=${line#*"|"}
+                shown+=("$dash${line%%"|"*}:${line#*"|"*"|"}")
+            fi
+        done
+        _describe -t $expected ${expected%s} shown && ret=0
+        ;;
+    value) compset -P '*=' ;;
+    esac
+    case $kind in
+    '' | any) ;;
+    files) _files && ret=0 ;;
+    directories) _files -/ && ret=0 ;;
+    *) compadd -- ${(s:,:)kind} && ret=0 ;;
+    esac
+    return ret
+}
+
+# It is either a file of $fpath, whose first run is a completion, or sourced.
+if [[ ${funcstack[1]} == _tofa ]]; then
+    _tofa "$@"
+else
+    compdef _tofa tofa
+fi

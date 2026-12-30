@@ -136,6 +136,23 @@ func commands() []*command {
 			run:     destroy,
 		},
 		{
+			name: "completion", arguments: "[options] SHELL",
+			summary: "write the script that completes the commands in a shell",
+			description: []string{
+				"SHELL is bash, zsh or fish. The script goes to the standard output: no file is changed.",
+				"It completes the commands, their options, the files and the directories. It never runs tofa, so write it again after an update, unless the shell reads it from this command each time it starts.",
+			},
+			details: []string{
+				"The names of a configuration or of its state, such as those of the resources, are not completed.",
+			},
+			examples: []example{
+				{"source <(tofa completion bash)", "Complete in this shell. In ~/.bashrc, it does so in all the next ones."},
+				{"tofa completion zsh >~/.zfunc/_tofa", "Write it for zsh, in a directory of its fpath."},
+				{"tofa completion fish >~/.config/fish/completions/tofa.fish", "Write it for fish, which finds it there."},
+			},
+			run: withoutInput(showCompletion),
+		},
+		{
 			name: "console", arguments: "[options]",
 			summary: "show the values of expressions",
 			description: []string{

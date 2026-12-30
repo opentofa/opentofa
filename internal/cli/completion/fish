@@ -1,0 +1,149 @@
+# fish completion of tofa, written by: tofa completion fish
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Chris <goabonga@pm.me>
+
+# __tofa_about writes what can follow the name of a command. Each line has a type, a
+# name, the kind of its value and a text.
+function __tofa_about
+    switch "$argv[1]"
+@TABLE@
+    end
+end
+
+# __tofa_values completes a value of a kind, after a prefix such as -out=.
+function __tofa_values -a kind prefix value
+    switch "$kind"
+        case '' any
+        case files
+            for path in (__fish_complete_path "$value")
+                printf '%s\n' "$prefix$path"
+            end
+        case directories
+            for path in (__fish_complete_directories "$value" '')
+                printf '%s\n' "$prefix$path"
+            end
+        case '*'
+            for word in (string split , -- $kind)
+                printf '%s\n' "$prefix$word"
+            end
+    end
+end
+
+function __tofa_complete
+    set -l words (commandline -opc)
+    set -e words[1]
+    set -l current (commandline -ct)
+    set -l about (__tofa_about '')
+    set -l name ''
+    set -l pending ''
+    set -l moved 0
+    set -l closed 0
+    set -l fresh 1
+    set -l seen 0
+    for word in $words
+        if test -n "$pending"
+            set pending ''
+            if test $moved = next
+                set moved 1
+            end
+            continue
+        end
+        if test $closed = 0
+            if test "$word" = --
+                set closed 1
+                continue
+            end
+            if string match -qr -- '^-.' "$word"
+                set -l option (string replace -r -- '^--?' '' "$word")
+                # The value is the next word, unless it follows an equals sign.
+                for line in $about
+                    set -l part (string split -m 3 '|' -- $line)
+                    if test "$part[1]" = option -a "$part[2]" = "$option"
+                        set pending "$part[3]"
+                    end
+                end
+                if test "$option" = chdir
+                    set moved next
+                else if string match -q -- 'chdir=*' "$option"
+                    set moved 1
+                end
+                if test -n "$name"
+                    set fresh 0
+                end
+                continue
+            end
+        end
+        set -l found 0
+        if test $fresh = 1
+            for line in $about
+                set -l part (string split -m 3 '|' -- $line)
+                if test "$part[1]" = subcommand -a "$part[2]" = "$word"
+                    set found 1
+                end
+            end
+        end
+        if test $found = 1
+            set name (string trim -- "$name $word")
+            set about (__tofa_about "$name")
+            set closed 0
+            set seen 0
+        else if test -z "$name"
+            return
+        else
+            set fresh 0
+            set seen (math $seen + 1)
+        end
+    end
+
+    set -l kind "$pending"
+    set -l prefix ''
+    set -l value "$current"
+    if test -z "$pending"
+        set -l open 0
+        if test $closed = 0
+            set open 1
+        end
+        if test $open = 1; and string match -q -- '-*=*' "$current"
+            set -l option (string replace -r -- '^--?([^=]*)=.*$' '$1' "$current")
+            set prefix (string replace -r -- '=.*$' '=' "$current")
+            set value (string replace -r -- '^[^=]*=' '' "$current")
+            for line in $about
+                set -l part (string split -m 3 '|' -- $line)
+                if test "$part[1]" = option -a "$part[2]" = "$option"
+                    set kind "$part[3]"
+                end
+            end
+        else if test $open = 1; and string match -q -- '-*' "$current"
+            # The options also take two dashes.
+            set -l dash -
+            if string match -q -- '--*' "$current"
+                set dash --
+            end
+            for line in $about
+                set -l part (string split -m 3 '|' -- $line)
+                if test "$part[1]" = option
+                    printf '%s\t%s\n' "$dash$part[2]" "$part[4]"
+                end
+            end
+            return
+        else
+            for line in $about
+                set -l part (string split -m 3 '|' -- $line)
+                if test "$part[1]" = subcommand -a $fresh = 1
+                    printf '%s\t%s\n' "$part[2]" "$part[4]"
+                else if test "$part[1]" = argument
+                    if test "$part[2]" = $seen -o "$part[2]" = ...
+                        set kind "$part[3]"
+                    end
+                end
+            end
+        end
+    end
+    # The paths start from the directory of -chdir, which is not the one of the shell.
+    if test $moved = 1; and contains -- "$kind" files directories
+        return
+    end
+    __tofa_values "$kind" "$prefix" "$value"
+end
+
+complete -c tofa -f -a '(__tofa_complete)'

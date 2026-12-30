@@ -20,7 +20,7 @@ func TestDirectoryAsAnArgument(t *testing.T) {
 		"state push": {"file"}, "state replace-provider": {"a", "b"}, "state show": {"file.a"}, "taint": {"file.a"},
 		"untaint": {"file.a"}, "workspace delete": {"a"}, "workspace new": {"a"}, "workspace select": {"a"},
 	}
-	takePaths := map[string]bool{"fmt": true, "login": true, "logout": true, "validate": true}
+	takePaths := map[string]bool{"completion": true, "fmt": true, "login": true, "logout": true, "validate": true}
 	for _, one := range allCommands() {
 		if one.run == nil || takePaths[one.name] {
 			continue
