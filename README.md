@@ -11,62 +11,63 @@ opentofa is the project, `tofa` its command.
 ## Usage
 
 ```bash
-tofa init                            # install the published providers and the remote modules
-tofa init -platform=linux_arm64      # also for a machine that runs one of them
-tofa get                             # install the remote modules only
-tofa login HOST                      # keep the token of a registry of providers
-tofa logout HOST                     # forget it
-tofa providers                       # show which module needs which provider
-tofa validate                        # check the configuration of a directory; -json too
-tofa test                            # run the tests of a configuration or a module
-tofa test -machine HOST=ADDRESS      # also apply them on a disposable machine
-tofa docs                            # show the documentation of a module, in Markdown or JSON
-tofa console                         # show the values of expressions
-tofa graph                           # show what waits for what, in the DOT language
-tofa fmt [PATH...]                   # write the files in the canonical format
-tofa plan                            # show the changes to make
-tofa apply                           # show the changes, then make them once confirmed
-tofa apply -auto-approve             # make them without asking
-tofa plan -out=FILE                  # save the plan
-tofa plan -json                      # show the changes to another program
-tofa plan -destroy                   # show what destroy removes
-tofa plan -detailed-exitcode         # exit with 2 when there are changes to make
-tofa show FILE                       # show a saved plan
-tofa show                            # show the state, for a person
-tofa apply FILE                      # make its changes, without asking
-tofa destroy                         # remove all that is managed, once confirmed
-tofa apply -wave=N                   # change N machines, then the next ones
-tofa apply -parallelism=N            # do at most N operations at the same time
-tofa run ACTION                      # do an action, once confirmed
-tofa show -json                      # show the state to another program
-tofa state list                      # list the addresses of what is managed
-tofa state show ADDRESS              # show what the state has about one of them
-tofa state pull                      # write the whole state, as it is kept
-tofa state push FILE                 # replace the whole state
-tofa state mv FROM TO                # give another address to what is managed
-tofa state replace-provider FROM TO  # follow the new name of a provider
-tofa state rm ADDRESS...             # stop managing resources, a module or a host
-tofa refresh                         # record what is there in the state, and change nothing else
-tofa taint ADDRESS                   # make the next apply replace an object
-tofa untaint ADDRESS                 # keep it after all
-tofa import ADDRESS ID               # start managing an object that exists
-tofa discover HOST -package=NAME     # write what declares a package as it is
-tofa init -migrate-state             # move the state to where the configuration keeps it
-tofa workspace new NAME              # keep another state of the same configuration
-tofa workspace select NAME           # go to it; list, show and delete too
-tofa push                            # send a state that a former command could not send
-tofa force-unlock ID                 # remove the lock of a command that was killed
-tofa plan -var NAME=VALUE            # give a value to a variable
-tofa plan -unit=NAME                 # of a stack, work on one unit only
-tofa apply -host=NAME                # work on some hosts only, by their name
-tofa apply -label NAME=VALUE         # or by their labels
-tofa plan -ssh-config=FILE           # give a configuration file to ssh
-tofa plan -no-color                  # show no color, with any command
-tofa -chdir=DIR plan                 # go to a directory first, with any command
-tofa completion SHELL                # write the completion script of bash, zsh or fish
-tofa version                         # show the version, and those of the providers; -json too
-tofa -help                           # show the commands
-tofa plan -help                      # show the options of a command, any of them
+tofa init                             # install the published providers and the remote modules
+tofa init -platform=linux_arm64       # also for a machine that runs one of them
+tofa get                              # install the remote modules only
+tofa login HOST                       # keep the token of a registry of providers
+tofa logout HOST                      # forget it
+tofa providers                        # show which module needs which provider
+tofa validate                         # check the configuration of a directory; -json too
+tofa test                             # run the tests of a configuration or a module
+tofa test -machine HOST=ADDRESS       # also apply them on a disposable machine
+tofa docs                             # show the documentation of a module, in Markdown or JSON
+tofa console                          # show the values of expressions
+tofa graph                            # show what waits for what, in the DOT language
+tofa fmt [PATH...]                    # write the files in the canonical format
+tofa plan                             # show the changes to make
+tofa apply                            # show the changes, then make them once confirmed
+tofa apply -auto-approve              # make them without asking
+tofa plan -out=FILE                   # save the plan
+tofa plan -json                       # show the changes to another program
+tofa plan -destroy                    # show what destroy removes
+tofa plan -detailed-exitcode          # exit with 2 when there are changes to make
+tofa show FILE                        # show a saved plan
+tofa show                             # show the state, for a person
+tofa apply FILE                       # make its changes, without asking
+tofa destroy                          # remove all that is managed, once confirmed
+tofa apply -wave=N                    # change N machines, then the next ones
+tofa apply -wave=N -max-failures=20%  # as long as few of them fail
+tofa apply -parallelism=N             # do at most N operations at the same time
+tofa run ACTION                       # do an action, once confirmed
+tofa show -json                       # show the state to another program
+tofa state list                       # list the addresses of what is managed
+tofa state show ADDRESS               # show what the state has about one of them
+tofa state pull                       # write the whole state, as it is kept
+tofa state push FILE                  # replace the whole state
+tofa state mv FROM TO                 # give another address to what is managed
+tofa state replace-provider FROM TO   # follow the new name of a provider
+tofa state rm ADDRESS...              # stop managing resources, a module or a host
+tofa refresh                          # record what is there in the state, and change nothing else
+tofa taint ADDRESS                    # make the next apply replace an object
+tofa untaint ADDRESS                  # keep it after all
+tofa import ADDRESS ID                # start managing an object that exists
+tofa discover HOST -package=NAME      # write what declares a package as it is
+tofa init -migrate-state              # move the state to where the configuration keeps it
+tofa workspace new NAME               # keep another state of the same configuration
+tofa workspace select NAME            # go to it; list, show and delete too
+tofa push                             # send a state that a former command could not send
+tofa force-unlock ID                  # remove the lock of a command that was killed
+tofa plan -var NAME=VALUE             # give a value to a variable
+tofa plan -unit=NAME                  # of a stack, work on one unit only
+tofa apply -host=NAME                 # work on some hosts only, by their name
+tofa apply -label NAME=VALUE          # or by their labels
+tofa plan -ssh-config=FILE            # give a configuration file to ssh
+tofa plan -no-color                   # show no color, with any command
+tofa -chdir=DIR plan                  # go to a directory first, with any command
+tofa completion SHELL                 # write the completion script of bash, zsh or fish
+tofa version                          # show the version, and those of the providers; -json too
+tofa -help                            # show the commands
+tofa plan -help                       # show the options of a command, any of them
 ```
 
 ## Configuration
@@ -1939,6 +1940,7 @@ tofa show -json web.plan | jq -r '.changes[]
 | `outputs` | the outputs that change, by name |
 | `unreachable` | the machines that cannot be reached, if any: `hosts`, their names, `address` and `reason`, what `ssh` told |
 | `set_aside` | what stays as it is because of them, if any: `address`, `host` if any, `reason`, and `unreachable`, the address of the machine |
+| `waves` | with [`-wave`](#waves): `hosts`, the names of the hosts of each wave, and `max_failures`, such as `2` or `20%` |
 | `choice` | [the hosts that are chosen](#some-of-the-hosts), if not all: `hosts`, their names, and `labels`, the values by name |
 | `left_out` | the addresses of what the choice leaves out, if any |
 | `variables` | by name: `sensitive`; `value`, absent when it is sensitive or when the variable has none |
@@ -2353,7 +2355,7 @@ other at the same time, within the limit of `-parallelism`. `destroy` goes backw
 - An interruption lets the changes under way end in every unit, and starts nothing else.
 - A machine that several units manage is changed by one of them at a time. When a unit
   needs what another one does there, tell it with `depends_on`: no other order is kept.
-- With `-wave`, the units come one after the other: the waves are those of one unit.
+- With `-wave`, the units come one after the other: the [waves](#waves) are those of one unit.
 
 `-unit=NAME` works on one unit only, and the other commands need it:
 
@@ -2457,7 +2459,7 @@ It only answers the question: all that is refused otherwise still is.
   step. A failure stops the rest of its machine and what depends on it; the
   other machines go on. What was done is kept.
 - With `-wave=N`, `apply` changes N machines, with their actions, and goes on
-  with the next ones only when all went well.
+  with the next ones only when all went well: see [Waves](#waves).
 - With `-parallelism=N`, `plan`, `apply`, `destroy` and `run` do at most N
   operations at the same time: connections to the machines and requests to them
   during the plan, then changes, those of the objects of the
@@ -2470,6 +2472,43 @@ It only answers the question: all that is refused otherwise still is.
   option, are handled at the same time.
 - `apply` refuses to touch a resource that changed since the plan was shown,
   and checks each one after its change.
+
+### Waves
+
+A change that breaks the machines must not reach all of them:
+
+```bash
+tofa plan -wave=10 -max-failures=20% -out=web.plan
+tofa apply web.plan
+```
+
+```text
+Waves: web1, web2, web3 | web4, web5, web6 | web7.
+  the next ones are not started when more than 20% of the machines of a wave fail
+```
+
+- `plan`, `apply`, `destroy` and `run` take `-wave`. The machines are in the order of their
+  first change in the plan, and a wave only starts once the former one is done.
+- A machine **failed** when one of its resources or actions did, or was not made because of
+  another one: it counts once, whatever the number of its resources. The other machines
+  of its wave go on.
+- Without `-max-failures`, one failure is enough: the next waves are not started.
+  `-max-failures=2` allows two machines of each wave to fail, and `-max-failures=20%` a share
+  of the machines of the wave: one out of five, and none out of four.
+- What was allowed is still a failure: the command tells each one and exits with 1, and the
+  outputs are not saved. What depends on a machine that failed is not changed, in any wave.
+- A machine that is lost during the changes failed. One that
+  [cannot be reached](#machines-that-cannot-be-reached) when the plan is made is in no wave, and
+  does not count.
+- An object of a [provider](#providers) is on no machine: when one fails, no other wave starts,
+  whatever `-max-failures` allows.
+- What a machine needs must be in the same wave or in a former one: the plan is
+  refused otherwise, and larger waves are needed.
+- `-parallelism` still tells how many machines of the wave change at the same time.
+  `-host` and `-label` choose the machines, and the waves are made of these ones.
+- In a [stack](#stacks), the units come one after the other, and the waves are those of one
+  unit. When too many machines of a wave failed, no other unit starts either.
+- A [saved plan](#saved-plan) keeps its waves and its limit: `apply` then takes no other ones.
 
 ### Some of the hosts
 
@@ -2552,7 +2591,7 @@ Not complete: 3 set aside because of a machine that cannot be reached.
   machine does it.
 - A machine that is lost during the plan is set aside as well. When it is lost during the
   changes, its change fails, and the error names each change that was not made because of it.
-  With `-wave`, the next machines are not changed.
+  With `-wave`, it is one of the machines of the wave that [failed](#waves).
 - A [saved plan](#saved-plan) leaves what it set aside, even if the machine is back when it
   is applied: `apply` does not contact it. If another machine cannot be reached by then, nothing
   is changed.
