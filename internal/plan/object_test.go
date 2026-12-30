@@ -423,3 +423,18 @@ func TestConforms(t *testing.T) {
 		}
 	}
 }
+
+// TestCompareDuringTheApply compares an object again while others are written in the state.
+func TestCompareDuringTheApply(t *testing.T) {
+	o := newObjects(t)
+	blocks := []string{thing("many", "count = 8\nname = \"m${count.index}\"")}
+	for _, name := range []string{"a", "b", "c", "d"} {
+		blocks = append(blocks, thing(name, "name = \""+name+"\""), thing(name+"_next", "name = \"next ${test_thing."+name+".id}\""))
+	}
+	plan, diags := o.planned(New, false, blocks...)
+	if diags.HasErrors() || len(plan.Changes) != 16 {
+		t.Fatal(diags)
+	}
+	o.apply(plan)
+	o.expect(nil, blocks...)
+}
