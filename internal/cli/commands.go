@@ -28,6 +28,9 @@ const aboutUnits = "The units of a stack are taken at the same time when they do
 // aboutChoice tells what the options of the hosts leave.
 const aboutChoice = "With -host and -label, the other hosts are neither contacted nor changed, nor is what the providers that run on none of the chosen hosts manage. A host needs one of the names, and one of the values given for each label. A change that needs something that is left out is refused, unless the state has it as it is declared."
 
+// aboutUnreachable tells what happens without some of the machines.
+const aboutUnreachable = "A machine that cannot be reached is set aside with all that needs it, and the others go on. The exit code is then 1, whatever was done."
+
 // commands returns the commands of tofa, in the order of the help.
 func commands() []*command {
 	return []*command{
@@ -91,7 +94,7 @@ func commands() []*command {
 				detailedOption,
 			},
 			details: []string{
-				aboutChoice,
+				aboutChoice, aboutUnreachable,
 				"A resource that changed outside of tofa is shown with its drift: what was last applied and what was found. A sensitive value is never shown.",
 				"A saved plan holds the configuration and the values of the variables. It is refused by apply once the state or a machine has changed.",
 				"The saved plan of a stack holds the plan of each unit. A unit that reads what the plan of another one changes is left out, and needs another plan after the apply.",
@@ -115,7 +118,7 @@ func commands() []*command {
 			},
 			options: []option{varOption, refreshOnlyOption, unitOption, hostOption, labelOption, sshOption, parallelismOption, waveOption, approveOption},
 			details: []string{
-				aboutChoice,
+				aboutChoice, aboutUnreachable,
 				"Only yes confirms. The state is locked from the plan to the last change, and saved after each one. A resource that changed since the plan was shown is not touched.",
 			},
 			examples: []example{
