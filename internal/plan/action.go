@@ -91,13 +91,17 @@ func (p *Plan) addActions(actions []target) error {
 		change.unprotected = change.rollback > 0 && !p.undoable(change)
 		p.Changes = append(p.Changes, change)
 	}
+	return nil
+}
+
+// dropActions drops what the state has of actions that are no longer declared.
+func (p *Plan) dropActions(actions []target) {
 	// What an action that is no longer declared had to do is dropped.
 	declared := func(address string) bool {
 		return p.engine.leavesState(address) || slices.ContainsFunc(actions, func(t target) bool { return t.action.Address() == address })
 	}
 	maps.DeleteFunc(p.state.Pending, func(address string, _ bool) bool { return !declared(address) && p.state.Actions[address] == nil })
 	maps.DeleteFunc(p.state.Undo, func(address string, _ []state.Undo) bool { return !declared(address) })
-	return nil
 }
 
 // awaitActions keeps the actions that are set aside: a change that triggers one is made,
@@ -289,12 +293,10 @@ func RunAction(address string) func(*config.Config, *state.Store, Connect) (*Pla
 			return nil, append(diags, failure("Cannot read the state", err, nil))
 		}
 		plan := &Plan{state: recorded, store: store, machines: newMachines(connect).limit(engineOf(configuration)), configuration: configuration, engine: engineOf(configuration)}
-		pending, undo := maps.Clone(recorded.Pending), maps.Clone(recorded.Undo)
 		if err := plan.addActions(actions[i : i+1]); err != nil {
 			_ = plan.machines.close()
 			return nil, append(diags, failure("Unreachable host", err, actions[i].declared.Range.Ptr()))
 		}
-		recorded.Pending, recorded.Undo = pending, undo
 		plan.Changes[0].Action = Run
 		return plan, diags
 	}
