@@ -70,6 +70,27 @@ func TestStateList(t *testing.T) {
 	}
 }
 
+func TestStateShow(t *testing.T) {
+	dir, files := several(t, "")
+	stdout, _ := run(t, ExitOK, "", "-chdir="+dir, "state", "show", "file.secret")
+	wantContains(t, words(stdout), "# file.secret on me")
+	wantContains(t, words(stdout), `path = "`+files+`/secret"`)
+	wantContains(t, words(stdout), "content = (sensitive value)")
+	wantContains(t, words(stdout), `depends_on = [ file.many["a"], file.many["b"], ]`)
+	object, _ := run(t, ExitOK, "", "-chdir="+dir, "state", "show", "test_thing.a")
+	wantContains(t, words(object), `# test_thing.a of the provider test`)
+	wantContains(t, words(object), `name = "a"`)
+	asJSON, _ := run(t, ExitOK, "", "-chdir="+dir, "state", "show", "-json", "file.secret")
+	wantContains(t, asJSON, `"sha256": "sensitive"`)
+	wantNo(t, stdout+object+asJSON, "hunter2")
+
+	_, stderr := run(t, ExitError, "", "-chdir="+dir, "state", "show", "file.many")
+	wantContains(t, stderr, `choose one: file.many["a"], file.many["b"]`)
+	_, stderr = run(t, ExitError, "", "-chdir="+dir, "state", "show", "file.none")
+	wantContains(t, stderr, "nothing in the state is file.none")
+	run(t, ExitUsage, "", "state", "show")
+}
+
 func TestStateRemoveOfAHost(t *testing.T) {
 	for _, name := range []string{"file.motd", "host.me"} {
 		t.Run(name, func(t *testing.T) {
