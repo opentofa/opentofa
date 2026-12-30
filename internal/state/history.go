@@ -58,6 +58,8 @@ type Entry struct {
 	Replace []string `json:"replace,omitempty"`
 	// Targets holds the addresses that it was asked to choose, without any for all of them.
 	Targets []string `json:"targets,omitempty"`
+	// Excludes holds those that it was asked to leave out.
+	Excludes []string `json:"excludes,omitempty"`
 	// Commit is the commit of git that the configuration was at, and PlannedAt when the
 	// saved plan was made, if there was one.
 	Commit    string    `json:"commit,omitempty"`

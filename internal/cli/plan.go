@@ -40,7 +40,7 @@ func showPlan(args []string, stdout, stderr io.Writer) int {
 	if options.Destroy && options.RefreshOnly {
 		return usageError(stderr, "plan takes either -destroy or -refresh-only")
 	}
-	if problem := checkReplace(*options); problem != "" {
+	if problem := checkAddresses(*options); problem != "" {
 		return usageError(stderr, problem)
 	}
 	if problem := checkWaves(flags, *options); problem != "" {

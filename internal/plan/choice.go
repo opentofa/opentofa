@@ -30,6 +30,9 @@ type Choice struct {
 	// Targets holds the addresses of resources, of actions and of modules: only they count,
 	// with what they depend on. Without any, all that is on the hosts does.
 	Targets []string `json:"targets,omitempty"`
+	// Excludes holds the addresses that do not count, nor what depends on them. There are none
+	// with targets.
+	Excludes []string `json:"excludes,omitempty"`
 }
 
 // String returns the options that make the choice.
@@ -48,6 +51,9 @@ func (c *Choice) String() string {
 	}
 	for _, target := range c.Targets {
 		parts = append(parts, "-target="+target)
+	}
+	for _, address := range c.Excludes {
+		parts = append(parts, "-exclude="+address)
 	}
 	return strings.Join(parts, " ")
 }
@@ -395,7 +401,7 @@ func (e *Engine) refuseLeft(configuration *config.Config, recorded *state.State,
 				}
 				advice := ""
 				if aims.left[needer] {
-					advice = ". Choose it too, with -target=" + needer
+					advice = e.choice.advice(needer)
 				}
 				diags = append(diags, failure("Left out and needed", fmt.Errorf("%s cannot be removed before %s, which needs it and is left out by %s%s", address, e.withHost(needer, left), e.choice, advice), nil))
 			}
@@ -453,7 +459,7 @@ func (e *Engine) refuseLeft(configuration *config.Config, recorded *state.State,
 	refuse := func(address string, one *config.Resource, needed, reason string) {
 		advice := ""
 		if aims.left[needed] {
-			advice = ". Choose it too, with -target=" + needed
+			advice = e.choice.advice(needed)
 		} else if host := left[needed]; host != "" {
 			advice = ". Choose host." + host + " too, with -host"
 		}
@@ -493,7 +499,11 @@ func (e *Engine) refuseRenamed(configuration *config.Config, recorded *state.Sta
 	for _, address := range slices.Sorted(maps.Keys(recorded.Resources)) {
 		one := recorded.Resources[address]
 		if configuration.Resources[address] == nil && !e.aside.has(address) && claim(lastHost(configuration, one).Endpoint(), one.Type, keyOf(one)) == object {
-			diags = append(diags, failure("Left out and needed", fmt.Errorf("%[1]s becomes %[2]s, which is left out by %[3]s: choose -target=%[2]s instead", address, t.address(), e.choice), t.declared.Range.Ptr()))
+			advice := ": choose -target=" + t.address() + " instead"
+			if len(e.choice.Excludes) > 0 {
+				advice = e.choice.advice(t.address())
+			}
+			diags = append(diags, failure("Left out and needed", fmt.Errorf("%s becomes %s, which is left out by %s%s", address, t.address(), e.choice, advice), t.declared.Range.Ptr()))
 		}
 	}
 	return diags

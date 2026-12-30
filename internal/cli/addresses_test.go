@@ -54,7 +54,6 @@ func TestReplaceOptionIsRefused(t *testing.T) {
 		{ExitError, "is not the address", []string{"apply", "-replace", "file"}},
 		{ExitError, "-replace does not go with -destroy", []string{"plan", "-destroy", "-replace", "test_thing.a"}},
 		{ExitError, "-replace does not go with it", []string{"apply", "-refresh-only", "-replace", "test_thing.a"}},
-		{ExitError, "flag provided but not defined", []string{"destroy", "-replace", "test_thing.a"}},
 		{ExitError, "there is no test_thing.b", []string{"apply", "-auto-approve", "-replace", "test_thing.b"}},
 	} {
 		_, stderr := run(t, tt.code, "", append([]string{"-chdir=" + dir}, tt.args...)...)

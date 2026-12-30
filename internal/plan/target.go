@@ -25,7 +25,15 @@ func CheckTarget(text string) error {
 // ofHosts tells whether the choice is about hosts, and hasTargets whether it is about
 // addresses.
 func (c *Choice) ofHosts() bool    { return c != nil && len(c.Hosts)+len(c.Labels) > 0 }
-func (c *Choice) hasTargets() bool { return c != nil && len(c.Targets) > 0 }
+func (c *Choice) hasTargets() bool { return c != nil && len(c.Targets)+len(c.Excludes) > 0 }
+
+// advice tells how to have something that the addresses leave out.
+func (c *Choice) advice(address string) string {
+	if len(c.Excludes) > 0 {
+		return ". Leave neither it nor what it depends on out: " + address
+	}
+	return ". Choose it too, with -target=" + address
+}
 
 // aims is what the targets of a choice give. They are found in a configuration that was
 // evaluated without any of the objects of the providers, then again as long as the values of
@@ -103,22 +111,33 @@ func (e *Engine) separateTargets(configuration *config.Config, recorded *state.S
 	}
 	all := a.all()
 	var none []string
-	for _, text := range e.choice.Targets {
+	excluded := map[string]bool{}
+	for _, text := range slices.Concat(e.choice.Targets, e.choice.Excludes) {
 		target, err := state.ParseAddress(text)
 		if err != nil {
 			return nil, nil, hcl.Diagnostics{failure("Nothing to choose", err, nil)}
 		}
-		found := false
+		found, isExcluded := false, len(e.choice.Excludes) > 0
 		for _, address := range slices.Sorted(maps.Keys(all)) {
-			if !aimsAt(target, address) {
+			switch {
+			case !aimsAt(target, address):
 				continue
+			case isExcluded:
+				excluded[address], found = true, true
+			default:
+				found = found || a.data[address] == nil
+				a.add(address)
 			}
-			found = found || a.data[address] == nil
-			a.add(address)
 		}
-		if !found {
+		switch {
+		case !found && isExcluded:
+			none = append(none, "-exclude="+text)
+		case !found:
 			none = append(none, "-target="+text)
 		}
+	}
+	if len(e.choice.Excludes) > 0 {
+		a.exclude(excluded, all)
 	}
 	a.join()
 	now := &aims{found: true, left: map[string]bool{}, data: map[string]bool{}, providers: a.providers}
@@ -144,7 +163,7 @@ func (e *Engine) separateTargets(configuration *config.Config, recorded *state.S
 			where = "in the state"
 		}
 		diags = append(diags, failure("Nothing to choose", fmt.Errorf("nothing %s fits %s", where, strings.Join(none, ", ")), nil))
-	case !some:
+	case !some && len(e.choice.Excludes) == 0:
 		diags = append(diags, failure("Nothing to choose", fmt.Errorf("nothing fits %s together", e.choice), nil))
 	}
 	return hosts, now, diags
@@ -235,6 +254,74 @@ func (a *aimed) add(address string) {
 	for _, one := range needed {
 		a.add(one)
 	}
+}
+
+// exclude chooses all but some addresses and what depends on them.
+func (a *aimed) exclude(excluded map[string]bool, all map[string]string) {
+	addresses := slices.Sorted(maps.Keys(all))
+	existing := managed(a.recorded)
+	isExcluded := func(address string) bool { return excluded[address] }
+	for before := -1; before != len(excluded); {
+		before = len(excluded)
+		for _, address := range addresses {
+			if excluded[address] {
+				// What something left out still needs is not removed.
+				for _, needed := range existing[address] {
+					if a.isGone(needed) {
+						excluded[needed] = true
+					}
+				}
+				continue
+			}
+			if slices.ContainsFunc(a.needs(address), isExcluded) || slices.ContainsFunc(a.triggersOf(address), isExcluded) {
+				excluded[address] = true
+			}
+		}
+	}
+	for address := range excluded {
+		if _, away := a.away[address]; !away {
+			a.away[address] = all[address]
+		}
+	}
+	for _, address := range addresses {
+		a.add(address)
+	}
+}
+
+// needs returns what must be left out for something to be left out with it.
+func (a *aimed) needs(address string) []string {
+	one := a.declared(address)
+	if !a.what.declared || one == nil {
+		if a.what.removing || a.what.declared {
+			// It is removed before what it needs.
+			return nil
+		}
+		return managed(a.recorded)[address]
+	}
+	needed := slices.Concat(one.Dependencies, one.Needs)
+	if one.Provider != nil {
+		needed = append(needed, one.Provider.Needs...)
+	}
+	if action := a.configuration.Actions[address]; action != nil {
+		// What is left out triggers nothing now.
+		needed = slices.DeleteFunc(needed, func(needed string) bool { return slices.Contains(action.Triggers, needed) })
+	}
+	for _, owner := range a.owners[a.objects[address]] {
+		if a.declared(owner) == nil {
+			needed = append(needed, owner)
+		}
+	}
+	return needed
+}
+
+// triggersOf returns the removals that an action waits for: it is only done once, after the
+// last one.
+func (a *aimed) triggersOf(address string) []string {
+	one := a.recorded.Actions[address]
+	if one == nil || !a.isGone(address) {
+		return nil
+	}
+	return slices.DeleteFunc(slices.Clone(one.Triggers), func(trigger string) bool { return !a.isGone(trigger) })
 }
 
 // use returns what a provider needs.
@@ -351,7 +438,7 @@ func (a *asides) settle(now *aims) (settled bool, err error) {
 	}
 	now.passes = a.aims.passes + 1
 	if a.aims = *now; now.passes > maxPasses {
-		return false, fmt.Errorf("what is chosen changes with the values of what is chosen: choose more of it, or plan without -target")
+		return false, fmt.Errorf("what is chosen changes with the values of what is chosen: choose more of it, or plan without an address")
 	}
 	a.found++
 	return false, nil
@@ -389,7 +476,7 @@ func (p *Plan) refuseSystems(declared, actions []target, claimed map[string]bool
 			if change.at.machine != nil {
 				change.at.machine.awaits.Store(nil)
 			}
-			diags = append(diags, failure("Left out and needed", fmt.Errorf("%s waits for %s, which is left out by %s and does not run yet. Choose it too, with -target=%s", needed[address], address, p.engine.choice, address), ranges[address]))
+			diags = append(diags, failure("Left out and needed", fmt.Errorf("%s waits for %s, which is left out by %s and does not run yet%s", needed[address], address, p.engine.choice, p.engine.choice.advice(address)), ranges[address]))
 		}
 	}
 	return diags
@@ -430,7 +517,11 @@ func (p *Plan) Rest() string {
 	if !p.options.Choice.hasTargets() || len(p.LeftOut()) == 0 {
 		return ""
 	}
-	return "The rest was not looked at, and may have changes to make: plan again without -target.\n"
+	option := "-target"
+	if len(p.options.Choice.Excludes) > 0 {
+		option = "-exclude"
+	}
+	return "The rest was not looked at, and may have changes to make: plan again without " + option + ".\n"
 }
 
 // partly tells whether something of a host is left out by the targets, or all of it.

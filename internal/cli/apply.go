@@ -38,9 +38,13 @@ func refresh(args []string, stdout, stderr io.Writer) int {
 	sshConfig, parallelism := addSSHConfig(flags), addParallelism(flags)
 	options := plan.Options{RefreshOnly: true}
 	addChoice(flags, &options.Choice)
+	addTarget(flags, &options.Choice)
 	from, code, ok := parseSource(flags, args, stderr)
 	if !ok {
 		return code
+	}
+	if problem := checkAddresses(options); problem != "" {
+		return usageError(stderr, problem)
 	}
 	from.sshConfig, from.parallelism, from.options = *sshConfig, *parallelism, options
 	from.tolerant = true
@@ -92,7 +96,7 @@ func change(command string, planned planner, args []string, stdin io.Reader, std
 	if options.Destroy && options.RefreshOnly {
 		return usageError(stderr, "apply takes either -destroy or -refresh-only")
 	}
-	if problem := checkReplace(*options); problem != "" {
+	if problem := checkAddresses(*options); problem != "" {
 		return usageError(stderr, problem)
 	}
 	from.sshConfig, from.parallelism, from.options = *sshConfig, *parallelism, *options
@@ -121,6 +125,9 @@ func change(command string, planned planner, args []string, stdin io.Reader, std
 		}
 		if len(from.targets()) > 0 {
 			return usageError(stderr, "a saved plan already tells what it is about: apply takes no -target with it")
+		}
+		if len(from.excludes()) > 0 {
+			return usageError(stderr, "a saved plan already tells what it is about: apply takes no -exclude with it")
 		}
 		if from.options.Choice != nil {
 			return usageError(stderr, "a saved plan already has its hosts: apply takes no -host nor -label with it")
