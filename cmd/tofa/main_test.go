@@ -351,6 +351,7 @@ func TestInterruptionClosesTheTunnels(t *testing.T) {
 func TestInterruptionOfAHealthCheck(t *testing.T) {
 	bin := build(t)
 	dir, files := t.TempDir(), t.TempDir()
+	t.Setenv("TOFA_KEY_FILE", filepath.Join(dir, "key.txt"))
 	text := fmt.Sprintf(`host "me" {
   connection = "local"
 }
