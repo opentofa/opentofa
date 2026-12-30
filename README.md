@@ -2514,7 +2514,7 @@ It only answers the question: all that is refused otherwise still is.
 A change that breaks the machines must not reach all of them:
 
 ```bash
-tofa plan -wave=10 -max-failures=20% -out=web.plan
+tofa plan -wave=3 -max-failures=20% -out=web.plan
 tofa apply web.plan
 ```
 
