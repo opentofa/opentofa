@@ -156,6 +156,34 @@ func TestHostKeyInASavedPlan(t *testing.T) {
 	}
 }
 
+// TestHostKeysInAGroup plans two units of a stack for one machine: neither uses the
+// connection that the other one checked.
+func TestHostKeysInAGroup(t *testing.T) {
+	group := newGroup(t, 0)
+	errs := make([]error, 2)
+	units, plans := make([]*keyed, 2), make([]*Plan, 2)
+	for i, key := range []string{firstKey, secondKey} {
+		k := &keyed{lab: newLab(t)}
+		k.remote("a")
+		configuration := k.load(withKey("web", `"`+key+`"`), motd)
+		configuration.Engine = group.NewEngine(t.Context(), nil)
+		plan, diags := New(configuration, k.store, k.connect)
+		if diags.HasErrors() {
+			t.Fatal(diags)
+		}
+		defer func() { k.check(plan.Close()) }()
+		units[i], plans[i] = k, plan
+	}
+	each(2, func(i int) { errs[i] = units[i].try(plans[i]) })
+	for i, key := range []string{firstKey, secondKey} {
+		units[i].check(errs[i])
+		if want := []string{"a: " + key}; !slices.Equal(units[i].keys, want) {
+			t.Errorf("got the connections %q, want %q", units[i].keys, want)
+		}
+		units[i].saved(key)
+	}
+}
+
 func TestDiscoverWithAHostKey(t *testing.T) {
 	k := &keyed{lab: newLab(t)}
 	_, _ = Discover(k.load(withKey("web", `"`+firstKey+`"`)), k.store, k.connect, Sought{Host: "web", Packages: []string{"tool"}})
