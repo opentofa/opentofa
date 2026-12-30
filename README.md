@@ -590,6 +590,94 @@ is formatted.
 Once mounted, the file system decides the owner and the mode that a `directory`
 of the same path has. For a `tmpfs`, set them in `options`, as in `mode=0755`.
 
+### Disks
+
+`disk` prepares a whole disk for the installation of a system: a GPT table that starts in
+BIOS and in UEFI, and its file systems.
+
+> **Warning**: this type destroys what the disk holds, for good. It is only for a machine that
+> runs the live system of the installation, never for a machine that is in service.
+
+```hcl
+resource "disk" "system" {
+  host   = host.web1
+  device = "/dev/disk/by-id/nvme-Samsung_SSD_980_S64DNX0R"
+}
+```
+
+| Argument | Meaning |
+| --- | --- |
+| `device` | name of the disk, directly in `/dev/disk/by-id` or in `/dev/disk/by-path` |
+| `erase` | fingerprint of the content to erase, when the disk is not empty |
+| `esp_size` | size of the EFI partition, `512M` by default and at least `260M` |
+| `root_size` | size of the partition of the system, as in `40G`. The rest is then a partition for the data. By default, the system has all of it |
+
+The user of the host is `root`, or the resource has `privileged = true`. The partitions are named
+`tofa-bios`, `tofa-esp` (FAT32), `tofa-root` and `tofa-data` (ext4). Nothing is installed on them.
+
+`plan` stops, and so does `apply`, when:
+
+- the name is not a stable one, or not the one of a whole disk;
+- the machine does not run the live system. It is recognised by its root, an image from its medium
+  under a layer in memory, and by `/run/tofa-live`;
+- the disk is mounted, used as swap, read-only, or held by LVM, RAID or encryption, whatever `erase` is. The
+  medium of the live system is mounted, so it is never prepared;
+- the disk is not empty, and `erase` is not the fingerprint of what it holds.
+
+No option changes this: neither `-auto-approve` nor a [saved plan](#saved-plan).
+
+#### Disk that is not empty
+
+The error tells what the disk holds and gives its fingerprint:
+
+```text
+/dev/disk/by-id/nvme-Samsung_SSD_980_S64DNX0R is refused: it is not empty (10G, ext4 "photos").
+To erase it for good, set erase = "7e4bf49cee1ef5d8d1d1a345fe4cd89c", which only holds for this content.
+```
+
+With this value, the plan tells what is lost:
+
+```text
+disk.system on web1: update
+  ERASES /dev/disk/by-id/nvme-Samsung_SSD_980_S64DNX0R (10G, ext4 "photos")
+  prepared: false -> true
+  erase: 7e4bf49cee1ef5d8d1d1a345fe4cd89c
+  esp_size: 512M
+
+Plan: 1 to update, and ERASES what these hold: disk.system.
+```
+
+- The fingerprint only fits this content, on this disk and under this name. It no longer does once the
+  content changes, so it is worth nothing after the installation: remove it then, which only
+  changes the state.
+- `apply` reads the disk again just before it writes, while the kernel lets nothing else mount
+  it or use it. What was not in the plan is never erased.
+- `prevent_destroy = true` also refuses to erase a disk. `create_only` and `rollback` are not possible.
+- The members of a volume group or of an array that is stopped are a content like any other: the plan shows
+  `LVM2_member` or `linux_raid_member`. Erasing one may lose what the others hold.
+
+**The disk is not read as a whole.** An empty disk has no partition, no known signature, and only zeros in what
+is read: its first and last 16 MiB, 2048 samples of 64 KiB at the same distance from each other, and the
+places where ext4 and btrfs keep a copy of their first block. Data without a break that is longer than 1/2048 of the
+disk, 500 MiB for 1 TB, is always found. Smaller data in the middle of a disk without a table can be missed: such a disk
+is then taken for an empty one. In the same way, a change outside of what is read does not
+change the fingerprint. This takes less than a second on a fast disk, and about 20 seconds each time on a hard disk
+that does 120 readings per second; `apply` does it three times.
+
+#### Once it is prepared
+
+- The state keeps the identifiers of the table, of the partitions and of the file systems: `table_uuid`,
+  `bios_partuuid`, `esp_partuuid`, `esp_uuid`, `root_partuuid`, `root_uuid`, `data_partuuid` and `data_uuid`. The disk is
+  recognised by them, not by its labels.
+- The plan of the installed system only reads the disk. It tells when an identifier is not the same, and
+  `apply` then changes the state only. With another table, it is not the same disk: the plan stops, until
+  `tofa state rm`.
+- Another `esp_size` or `root_size` changes nothing on a disk that is prepared.
+- Removing the resource, or `destroy`, leaves the disk as it is.
+- If the preparation is interrupted, or if its result does not reach the state, the disk is not recognised. The next
+  plan refuses it, with a new fingerprint, unless it is empty.
+- To prepare again a disk that the state has, start the live system, use `tofa state rm`, then set `erase`.
+
 ### Name of the machine
 
 `hostname` sets the name of the machine, given by `name`. It does not change
@@ -1740,9 +1828,9 @@ FILE` writes a [saved plan](#saved-plan), which needs its key, but no machine. W
 When `plan` fails, nothing is on the standard output.
 
 ```bash
-# What would be deleted, or deleted and made again?
+# What would be deleted, deleted and made again, or erased?
 tofa show -json web.plan | jq -r '.changes[]
-  | select(.action == "delete" or .action == "replace") | .address'
+  | select(.action == "delete" or .action == "replace" or .erases) | .address'
 ```
 
 | Member | Content |
@@ -1770,6 +1858,7 @@ A change has:
 | `drifted` | whether it changed outside of tofa since it was last applied |
 | `spared` | `true` when the object is left as it is instead of being deleted, as `destroy = false` tells |
 | `purged` | `true` when a package is deleted with its [configuration files](#purge) |
+| `erases` | what a [disk](#disk-that-is-not-empty) holds and loses, such as `10G, ext4 "photos"` |
 | `before` | what was found, `null` when there is nothing |
 | `after` | what it becomes, `null` when it is removed |
 | `applied` | what was last applied, only when it is not the same as `before`. The difference is the drift when `drifted` is true. What is [ignored](#arguments-that-change-by-themselves) is as it was found |
