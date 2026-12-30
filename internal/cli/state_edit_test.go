@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -90,6 +91,52 @@ func TestStateShow(t *testing.T) {
 	_, stderr = run(t, ExitError, "", "-chdir="+dir, "state", "show", "file.none")
 	wantContains(t, stderr, "nothing in the state is file.none")
 	run(t, ExitUsage, "", "state", "show")
+}
+
+func TestStateMove(t *testing.T) {
+	dir, files := several(t, "")
+	planFile := filepath.Join(t.TempDir(), "plan")
+	run(t, ExitOK, "", "-chdir="+dir, "plan", "-out", planFile)
+
+	stdout, stderr := run(t, ExitOK, "", "-chdir="+dir, "state", "mv", "-dry-run", "test_thing.a", "test_thing.b")
+	wantContains(t, stdout, "test_thing.a -> test_thing.b: would be moved")
+	if stderr != "" {
+		t.Errorf("got %q, want nothing", stderr)
+	}
+	run(t, ExitOK, "", "-chdir="+dir, "apply", planFile)
+	run(t, ExitOK, "", "-chdir="+dir, "plan", "-out", planFile)
+
+	stdout, stderr = run(t, ExitOK, "", "-chdir="+dir, "state", "mv", "test_thing.a", "test_thing.b")
+	wantContains(t, stdout, "test_thing.a -> test_thing.b: moved")
+	run(t, ExitOK, "", "-chdir="+dir, "state", "mv", "file.many", "file.lots")
+	stdout, _ = run(t, ExitOK, "", "-chdir="+dir, "show", "-json")
+	wantContains(t, words(stdout), `"depends_on": [ "file.lots[\"a\"]", "file.lots[\"b\"]" ]`)
+	_, refused := run(t, ExitError, "", "-chdir="+dir, "apply", planFile)
+	wantContains(t, refused, "the state changed since the plan was made")
+
+	// The object stays the same with its new address.
+	rewrite(t, dir, strings.ReplaceAll(strings.Replace(severalText(files), `"test_thing" "a"`, `"test_thing" "b"`, 1), "file.many", "file.lots"))
+	text, err := os.ReadFile(filepath.Join(dir, "main.hcl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rewrite(t, dir, strings.Replace(string(text), `"file" "many"`, `"file" "lots"`, 1))
+	stdout, _ = run(t, ExitOK, "", "-chdir="+dir, "plan")
+	wantContains(t, stdout, "No changes")
+
+	// The copy is the former state.
+	backup := regexp.MustCompile(`-force (\S+)`).FindStringSubmatch(stderr)
+	if backup == nil {
+		t.Fatalf("got %q, want where the former state is", stderr)
+	}
+	run(t, ExitOK, "", "-chdir="+dir, "state", "push", "-force", backup[1])
+	stdout, _ = run(t, ExitOK, "", "-chdir", dir, "state", "list")
+	wantContains(t, stdout, "file.many[\"a\"]\nfile.many[\"b\"]\nfile.secret\ntest_thing.a\n")
+
+	_, stderr = run(t, ExitError, "", "-chdir="+dir, "state", "mv", "file.many", "file.secret")
+	wantContains(t, stderr, "file.secret is already in the state")
+	run(t, ExitUsage, "", "state", "mv", "file.many")
+	run(t, ExitUsage, "", "state", "mv", "a", "b", "c", "d")
 }
 
 func TestStateRemove(t *testing.T) {
