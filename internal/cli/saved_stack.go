@@ -207,7 +207,7 @@ func readOf(from source) (map[string]plan.SavedRead, error) {
 
 // titleOf returns the title of a unit of a saved plan.
 func titleOf(stdout io.Writer, i int, unit *plan.SavedUnit) string {
-	return separator(i) + paint(stdout, bold, "== unit."+unit.Name+"\n")
+	return separator(i) + paint(stdout, bold, "== unit."+harmless(unit.Name)+"\n")
 }
 
 // showSavedStack shows the plan of a stack.
@@ -217,7 +217,8 @@ func showSavedStack(saved *plan.SavedStack, asJSON bool, stdout, stderr io.Write
 	}
 	var text strings.Builder
 	for i, unit := range saved.Units {
-		text.WriteString(titleOf(stdout, i, unit) + paintPlan(stdout, unit.Text()))
+		// Anyone can write a plan in clear: its text does not drive the terminal.
+		text.WriteString(titleOf(stdout, i, unit) + paintPlan(stdout, harmless(unit.Text())))
 	}
 	return printTo(stdout, text.String())
 }

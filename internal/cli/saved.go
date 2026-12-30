@@ -191,5 +191,6 @@ func show(args []string, stdout, stderr io.Writer) int {
 	if *asJSON {
 		return printTo(stdout, string(saved.JSON)+"\n")
 	}
-	return printTo(stdout, paintPlan(stdout, saved.Text))
+	// Anyone can write a plan in clear: its text does not drive the terminal.
+	return printTo(stdout, paintPlan(stdout, harmless(saved.Text)))
 }

@@ -449,6 +449,34 @@ resource "test_thing" "a" { name = "a" }
 	wantAbsent(t, providertest.Path(objects, "a"))
 }
 
+// TestShowSavedPlanOfSomeoneElse shows a plan in clear that was written by hand,
+// with what would hide its changes on a terminal.
+func TestShowSavedPlanOfSomeoneElse(t *testing.T) {
+	ownKey(t)
+	dir := configure(t, inClear+secretly(t))
+	planFile := filepath.Join(t.TempDir(), "plan")
+	run(t, ExitOK, "", "-chdir="+dir, "plan", "-out", planFile)
+	content, err := os.ReadFile(planFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved map[string]json.RawMessage
+	if err := json.Unmarshal(content, &saved); err != nil {
+		t.Fatal(err)
+	}
+	saved["text"] = json.RawMessage(`"Plan: 1 to create.\u001b[1A\u001b[2KNo changes.\u0007\n"`)
+	if content, err = json.Marshal(saved); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(planFile, content, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stdout, _ := run(t, ExitOK, "", "show", planFile)
+	if stdout != "Plan: 1 to create.\uFFFD[1A\uFFFD[2KNo changes.\uFFFD\n" {
+		t.Errorf("got %q, want no control character", stdout)
+	}
+}
+
 func replaceIn(t *testing.T, path, former, next string) {
 	t.Helper()
 	text, err := os.ReadFile(path)
