@@ -74,5 +74,6 @@ func (r *resolver) onMachines(references []hcl.Traversal) []string {
 }
 
 func (r *resolver) notExternal(addresses []string) []string {
-	return slices.DeleteFunc(slices.Clone(addresses), func(address string) bool { return r.external[address] })
+	addresses, _ = split(addresses)
+	return slices.DeleteFunc(addresses, func(address string) bool { return r.external[address] })
 }

@@ -187,6 +187,7 @@ func (r *resolver) addModule(block *Module) hcl.Diagnostics {
 				if diags.HasErrors() {
 					return cty.DynamicVal, diags
 				}
+				given.after = union(given.after, r.instancesNeed(known, block.repetition))
 				return r.call(block, r.prefix+address+one.suffix, given, known)
 			})
 		},
@@ -293,7 +294,8 @@ func (r *resolver) call(block *Module, address string, given caller, known scope
 	r.instances[block.Address()] = append(r.instances[block.Address()], address)
 	// What uses an output comes after the whole module, and after what its
 	// values come from.
-	r.members[address] = union(module.Order, given.after)
+	r.data = append(r.data, inner.data...)
+	r.members[address] = union(module.Order, given.after, needed(inner.data))
 	for _, addresses := range given.inherited {
 		r.members[address] = union(r.members[address], addresses)
 	}

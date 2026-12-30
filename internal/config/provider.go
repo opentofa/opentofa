@@ -36,6 +36,9 @@ type Source struct {
 	// RunOn is the machine that the provider runs on, nil for this computer. It is
 	// set before the engine gets the configuration of the provider.
 	RunOn *RunOn
+	// Needs holds the addresses of the resources and of the data sources that its
+	// configuration comes from.
+	Needs []string
 
 	// written is the source as it is in the file.
 	written string
@@ -291,6 +294,8 @@ func (r *resolver) addProviders() hcl.Diagnostics {
 				on, before, diags := r.place(known, place)
 				source.RunOn = on
 				r.inherited[providerNode(name)] = union(r.dependenciesOf(references), before)
+				dependencies, needs := split(r.inherited[providerNode(name)])
+				source.Needs = union(dependencies, needs)
 				value, valueDiags := known.body(body, spec)
 				if diags = append(diags, valueDiags...); !diags.HasErrors() {
 					diags = append(diags, r.engine.Configure(source, value)...)
@@ -338,8 +343,8 @@ func (r *resolver) addExternal(address string, block *Resource) hcl.Diagnostics 
 				resource.Keeps = keeps
 				resource.Name += one.suffix
 				resource.Undetermined = r.undetermined || one.suffix == unknownSuffix
-				resource.Dependencies = union(r.dependenciesOf(references), r.dependencies(known, block.conditions.expressions()), r.inherited[providerNode(block.Provider.Name)], r.after)
-				resource.After = r.after
+				resource.depend(union(r.dependenciesOf(references), r.dependencies(known, block.conditions.expressions()), r.inherited[providerNode(block.Provider.Name)], r.after, r.instancesNeed(known, block.repetition)))
+				resource.After, _ = split(r.after)
 				var diags hcl.Diagnostics
 				for _, l := range after {
 					addresses, linkDiags := r.linked(known, l)
@@ -348,11 +353,14 @@ func (r *resolver) addExternal(address string, block *Resource) hcl.Diagnostics 
 					resource.After = union(resource.After, addresses)
 				}
 				diags = append(diags, r.setTriggers(known, &resource)...)
+				if resource.Data {
+					r.data = append(r.data, resource.Address())
+				}
 				before := r.check(Moment{Address: resource.Address()}, block.conditions.before, known)
 				if before == failed {
 					// What the condition protects may not even have a meaning.
 					if resource.Data {
-						r.inherited[address] = union(r.inherited[address], resource.Dependencies)
+						r.inherited[address] = union(r.inherited[address], resource.gives())
 					} else {
 						r.addObject(address, &resource)
 					}
@@ -368,7 +376,7 @@ func (r *resolver) addExternal(address string, block *Resource) hcl.Diagnostics 
 				var valueDiags hcl.Diagnostics
 				if resource.Data {
 					// What uses it comes after what it depends on.
-					r.inherited[address] = union(r.inherited[address], resource.Dependencies)
+					r.inherited[address] = union(r.inherited[address], resource.gives())
 					resource.OnMachines = union(r.notExternal(resource.After), r.onMachines(references))
 					value, valueDiags = r.engine.Data(&resource)
 				} else {

@@ -80,6 +80,9 @@ type Resource struct {
 	// declarations.
 	HostName     string
 	Dependencies []string
+	// Needs holds the addresses of what it also comes from without waiting for it: the
+	// data sources that it uses, and what gives the instances of its block.
+	Needs []string
 	// Attributes are the arguments specific to the type of the resource.
 	Attributes hcl.Attributes
 	// Value is an object with the attributes.

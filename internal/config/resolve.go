@@ -52,6 +52,8 @@ type resolver struct {
 	inherited map[string][]string
 	// members holds the resources to wait for of each instance of a module.
 	members map[string][]string
+	// data holds the addresses of the data sources, those of the modules included.
+	data []string
 	// called holds the resolver of each instance of a module, by address.
 	called map[string]*resolver
 }
@@ -224,7 +226,10 @@ func (r *resolver) addNodes() hcl.Diagnostics {
 	}
 	diags = append(diags, r.addTunnels()...)
 	for _, output := range r.Outputs {
-		r.nodes[outputNode(output.Name)] = node{declared: output.Range, expressions: append([]hcl.Expression{output.Expr}, output.conditions.expressions()...), evaluate: func(known scope) (cty.Value, hcl.Diagnostics) {
+		used := append([]hcl.Expression{output.Expr}, output.conditions.expressions()...)
+		r.nodes[outputNode(output.Name)] = node{declared: output.Range, expressions: used, evaluate: func(known scope) (cty.Value, hcl.Diagnostics) {
+			dependencies, needs := split(r.dependencies(known, used))
+			output.Needs = union(dependencies, needs)
 			verdict := r.check(Moment{Address: r.prefix + output.Address()}, output.conditions.before, known)
 			value, valueDiags := output.evaluate(known)
 			if verdict == passed {
@@ -259,7 +264,7 @@ func (r *resolver) addNodes() hcl.Diagnostics {
 							return cty.DynamicVal, diags
 						}
 					}
-					r.inherited[block.Address()] = union(r.inherited[block.Address()], r.dependencies(known, used))
+					r.inherited[block.Address()] = union(r.inherited[block.Address()], r.dependencies(known, used), r.instancesNeed(known, block.repetition))
 					return host.evaluate(known)
 				})
 			},
@@ -285,7 +290,7 @@ func (r *resolver) addNodes() hcl.Diagnostics {
 			r.Actions[added.Address()] = added
 			// What comes after it also comes after what it waits for.
 			r.instances[address] = append(r.instances[address], added.Address())
-			r.members[added.Address()] = union([]string{added.Address()}, added.Dependencies)
+			r.members[added.Address()] = union([]string{added.Address()}, added.Dependencies, needed(added.Needs))
 			return &added.Resource
 		})...)
 	}
@@ -335,7 +340,7 @@ func (r *resolver) addBlock(address string, block *Resource, add func(resource R
 					explicit = union(explicit, addresses)
 				}
 				hostBlock, _ := target(host.block)
-				resource.Dependencies = union(explicit, r.dependencies(known, used), r.inherited[hostBlock], r.after)
+				resource.depend(union(explicit, r.dependencies(known, used), r.inherited[hostBlock], r.after, r.instancesNeed(known, block.repetition)))
 				diags = append(diags, r.setTriggers(known, &resource)...)
 				added := add(resource, explicit)
 				before := r.check(Moment{Address: added.Address()}, block.conditions.before, known)
@@ -397,6 +402,12 @@ func (r *resolver) hostOf(known scope, l link) (string, hcl.Diagnostics) {
 
 // linked returns the addresses of the resources that a link names.
 func (r *resolver) linked(known scope, l link) ([]string, hcl.Diagnostics) {
+	addresses, diags := r.linkedTo(known, l)
+	addresses, _ = split(addresses)
+	return addresses, diags
+}
+
+func (r *resolver) linkedTo(known scope, l link) ([]string, hcl.Diagnostics) {
 	block, _ := target(l.block)
 	if l.key == nil {
 		return r.resources(r.instances[block]), nil

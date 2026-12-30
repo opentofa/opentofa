@@ -19,6 +19,9 @@ type Output struct {
 	Value      cty.Value
 	Range      hcl.Range
 	conditions conditions
+	// Needs holds the addresses of the resources and of the data sources that it comes
+	// from, directly or through other declarations.
+	Needs []string
 }
 
 // Address is the name of the output in the messages. Nothing refers to it.
