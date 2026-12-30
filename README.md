@@ -2024,6 +2024,29 @@ These rules are the same for what this section describes:
   not take it apart.
 - A member that says "if any" below is absent otherwise.
 
+### JSON of what a command does
+
+The commands that change something, `state list` and `workspace list` have `-json`, as with `tofu`: they
+then write one JSON object on each line of the standard output, errors included, and ask nothing.
+`-json-into=FILE` writes these lines in a file, beside the usual text.
+
+```bash
+tofa apply -auto-approve -json | jq -r 'select(.type == "apply_complete") | .hook.resource.addr'
+tofa apply -json-into=apply.jsonl
+```
+
+- Each line has `@level` (`info`, `warn` or `error`), `@message`, `@module` and `@timestamp`. With a
+  [stack](#stacks), `unit` names the unit.
+- Some have a `type`: `version`, which comes first with the version of this format in `ui`,
+  `planned_change`, `change_summary`, `apply_complete`, `outputs`, `diagnostic`, `resource_address` and
+  `workspace_list`. The names are those of `tofu`, whose lines have more: tell them apart with `@module`.
+- `change_summary` counts as `tofu` does: a replacement is one of `add` and one of `remove`. `actions` has
+  the actions of `tofa`.
+- A sensitive output has no value.
+- `apply` and `destroy` need `-auto-approve` with `-json`, or a saved plan.
+
+`plan -json` is another thing than with `tofu`: one object, which the next section tells.
+
 ### JSON of a plan
 
 `tofa plan -json` writes the plan instead of showing it, and `tofa show -json
@@ -3141,6 +3164,18 @@ tofa graph -type=plan-destroy | dot -Tsvg >removal.svg
 - The changes of a machine are also made one by one, which the graph does not show.
 - The names are shown, with the keys of the loops, and no other value. A cycle is an
   error, which names what is in it.
+
+### Errors, warnings and progress
+
+These options of `tofu` go with every command:
+
+| Option | What it does |
+|---|---|
+| `-compact-warnings` | shows the summary alone of the warnings, unless there is an error |
+| `-consolidate-warnings=false` | shows all the warnings that have the same summary, and not the first one only |
+| `-consolidate-errors` | shows only the first of the errors that have the same summary |
+| `-concise` | does not show what only tells that the work goes on, such as each change that is done |
+| `-deprecation=module:all` | changes nothing: `tofa` has no warning about what is deprecated |
 
 ### Colors
 
