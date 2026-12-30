@@ -19,6 +19,7 @@ tofa logout HOST                     # forget it
 tofa providers                       # show which module needs which provider
 tofa validate                        # check the configuration of a directory; -json too
 tofa test                            # run the tests of a configuration or a module
+tofa test -machine HOST=ADDRESS      # also apply them on a disposable machine
 tofa docs                            # show the documentation of a module, in Markdown or JSON
 tofa console                         # show the values of expressions
 tofa graph                           # show what waits for what, in the DOT language
@@ -1571,8 +1572,8 @@ The versions are in .tofa.lock.hcl: commit this file.
 ## Tests of a configuration
 
 `tofa test` checks what a configuration or a module gives for some
-values. It computes the configuration and reaches no machine, so it needs neither
-an access nor a state. The tests are the `.hcl` files of its `tests/`
+values. It computes the configuration and reaches no machine, unless you
+[name one](#tests-on-a-disposable-machine), so it needs neither an access nor a state. The tests are the `.hcl` files of its `tests/`
 directory, such as `modules/motd/tests/text.hcl`:
 
 ```hcl
@@ -1618,6 +1619,53 @@ run "wrong_text" {
 - `expect_error` is a part of the error that the configuration must have. Such
   a test has no `assert`.
 - The command exits with 1 when a test fails, or when there is none.
+
+### Tests on a disposable machine
+
+A `run` with `apply = true` can also be applied, on a machine that you can afford to
+lose:
+
+```hcl
+run "installed" {
+  apply = true
+  assert {
+    condition = output.path == "/etc/motd"
+  }
+}
+```
+
+```console
+$ tofa -chdir=modules/motd test -machine web=root@10.0.0.5
+text.hcl default: pass
+text.hcl text: pass
+text.hcl wrong_text: pass
+text.hcl installed: applied on 10.0.0.5 (host.web)
+  file.motd: create done
+  file.motd: delete done
+text.hcl installed: pass
+Tests: 4 passed, 0 failed.
+```
+
+`-machine HOST=[USER@]ADDRESS[:PORT]` puts a machine, reached over SSH, in the place of
+`host.HOST`. It is repeated for each host, and `-ssh-config` works as with `apply`.
+Without it, such a `run` is a test like the others, whose assertions on a value that is
+only known after the changes are not checked.
+
+- Only the command line names a machine. The addresses of the files, and even
+  `connection = "local"`, are not used, and a host without a `-machine` is an error. An
+  instance is named with its key: `-machine 'web["a"]=10.0.0.5'`.
+- Each `run` is first checked without the machine. Then come an apply, without asking, a
+  second plan, which must have nothing to do, the assertions, and the removal of all
+  that was made. A resource `check` in the configuration is part of the apply.
+- The removal is done after a failure too, and after an interruption, once the change
+  under way has ended. A second interruption stops at once and leaves the rest on the
+  machine.
+- The state is a temporary one, with its own key: the one of the configuration is neither
+  read nor changed. What could not be removed is listed.
+- What was on the machine and is changed by the test, such as a file that already exists, does
+  not come back as it was.
+- An object of a [provider](#providers) is refused, unless its provider has a `run_on`:
+  it would be made elsewhere than on the machine.
 
 ## Documentation of a module
 
