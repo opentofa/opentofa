@@ -117,7 +117,7 @@ func stateCommands() []*command {
 			description: []string{
 				"The sensitive values are hidden.",
 			},
-			options: []option{{"json", "", "write them as JSON, as they are in tofa show -json"}, unitOption},
+			options: []option{{"json", "", "write them as JSON, as they are in tofa show -json"}, unitOption, sensitiveOption},
 			idle:    noValues,
 			examples: []example{
 				{"tofa state show 'file.motd[\"web1\"]'", "Show an instance. The quotes keep the shell from changing the address."},

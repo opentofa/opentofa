@@ -29,7 +29,7 @@ func (c *Change) showDeferred(text *strings.Builder) {
 	}
 	for _, name := range slices.Sorted(maps.Keys(declared)) {
 		value := declared[name]
-		if config.IsSensitive(value) {
+		if config.IsSensitive(value) && !c.reveals {
 			fmt.Fprintf(text, "  %s: %s\n", name, hiddenValue)
 			continue
 		}
@@ -53,7 +53,7 @@ func (c *Change) showObject(text *strings.Builder) {
 			text.WriteString("  drift: deleted outside of tofa\n")
 		} else if !o.found.Value.RawEquals(o.former()) {
 			text.WriteString("  drift: changed outside of tofa\n")
-			o.showDifference(text, "  ", o.former(), o.found.Value)
+			o.showDifference(text, c.reveals, "  ", o.former(), o.found.Value)
 		}
 	}
 	switch o.action {
@@ -61,9 +61,9 @@ func (c *Change) showObject(text *strings.Builder) {
 		if o.planned == nil {
 			text.WriteString("  planned once its provider is configured: its settings are known after apply\n")
 		}
-		o.showNew(text)
+		o.showNew(text, c.reveals)
 	case Update:
-		o.showDifference(text, "", o.found.Value, o.planned.Value)
+		o.showDifference(text, c.reveals, "", o.found.Value, o.planned.Value)
 	case Replace:
 		done := "deleted and made again"
 		if c.rules.Spared {
@@ -77,7 +77,7 @@ func (c *Change) showObject(text *strings.Builder) {
 		} else {
 			fmt.Fprintf(text, "  %s, %s\n", done, why(o.asked, o.causes, ": "))
 		}
-		o.showDifference(text, "", o.found.Value, o.planned.Value)
+		o.showDifference(text, c.reveals, "", o.found.Value, o.planned.Value)
 	case Delete:
 		text.WriteString("  will be deleted")
 		if id := o.id(); id != "" {
@@ -115,7 +115,7 @@ func (o *object) id() string {
 }
 
 // showNew shows the attributes of an object to create.
-func (o *object) showNew(text *strings.Builder) {
+func (o *object) showNew(text *strings.Builder, reveals bool) {
 	value := o.declared
 	if o.planned != nil {
 		value = o.planned.Value
@@ -124,7 +124,7 @@ func (o *object) showNew(text *strings.Builder) {
 		one := value.GetAttr(name)
 		switch {
 		case one.IsNull() || one.IsKnown() && one.CanIterateElements() && one.LengthInt() == 0:
-		case slices.Contains(o.sensitive, name):
+		case !reveals && slices.Contains(o.sensitive, name):
 			fmt.Fprintf(text, "  %s: %s\n", name, hiddenValue)
 		default:
 			showValue(text, name, valueText(one))
@@ -133,14 +133,14 @@ func (o *object) showNew(text *strings.Builder) {
 }
 
 // showDifference shows the attributes that are not the same in two values.
-func (o *object) showDifference(text *strings.Builder, indent string, from, to cty.Value) {
+func (o *object) showDifference(text *strings.Builder, reveals bool, indent string, from, to cty.Value) {
 	for _, name := range slices.Sorted(maps.Keys(to.Type().AttributeTypes())) {
 		before, after := from.GetAttr(name), to.GetAttr(name)
 		if before.RawEquals(after) {
 			continue
 		}
 		// What was sensitive stays so.
-		if slices.Contains(o.sensitive, name) || o.recorded != nil && slices.Contains(o.recorded.Sensitive, name) {
+		if !reveals && slices.Contains(o.hidden(), name) {
 			fmt.Fprintf(text, "  %s%s: %s -> %s\n", indent, name, hiddenValue, hiddenValue)
 			continue
 		}

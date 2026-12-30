@@ -225,7 +225,11 @@ func makePlan(planned planner, recall bool, from source, store *state.Store, std
 		messages = stderr
 	} else if err == nil {
 		var text strings.Builder
-		if err = changes.Show(&text); err == nil {
+		show := changes.Show
+		if viewOf(stdout).sensitive {
+			show = changes.ShowAll
+		}
+		if err = show(&text); err == nil {
 			tellPlan(stdout, changes)
 			_, err = io.WriteString(quiet(stdout), paintPlan(stdout, text.String()))
 		}

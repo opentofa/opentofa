@@ -275,7 +275,7 @@ func changeIn(saved *state.Store, command string, planned planner, from source, 
 	if code := printTo(quiet(stdout), paint(stdout, bold, "\nOutputs:\n")); code != ExitOK {
 		return code
 	}
-	if err := plan.ShowOutputs(quiet(stdout), changes.Outputs()); err != nil {
+	if err := plan.ShowOutputs(quiet(stdout), changes.Outputs(), viewOf(stdout).sensitive); err != nil {
 		return failure(stderr, err)
 	}
 	return from.complete(changes, stderr)

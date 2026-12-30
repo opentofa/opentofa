@@ -19,7 +19,7 @@ func showCurrent(from source, asJSON bool, stdout, stderr io.Writer) int {
 		return failure(stderr, err)
 	}
 	if asJSON {
-		if err := hide(recorded); err != nil {
+		if err := hide(recorded, viewOf(stdout).sensitive); err != nil {
 			return failure(stderr, err)
 		}
 		return printJSON(stdout, stderr, recorded)
@@ -28,7 +28,7 @@ func showCurrent(from source, asJSON bool, stdout, stderr io.Writer) int {
 		return printTo(stdout, "There is no state yet: nothing was applied.\n")
 	}
 	for _, address := range recorded.Addresses() {
-		text, err := plan.ShowManaged(recorded, address)
+		text, err := plan.ShowManaged(recorded, address, viewOf(stdout).sensitive)
 		if err != nil {
 			return failure(stderr, err)
 		}
@@ -42,16 +42,19 @@ func showCurrent(from source, asJSON bool, stdout, stderr io.Writer) int {
 	if code := printTo(stdout, paint(stdout, bold, "Outputs:\n")); code != ExitOK {
 		return code
 	}
-	if err := plan.ShowOutputs(stdout, recorded.Outputs); err != nil {
+	if err := plan.ShowOutputs(stdout, recorded.Outputs, viewOf(stdout).sensitive); err != nil {
 		return failure(stderr, err)
 	}
 	return ExitOK
 }
 
-// hide removes from a state what must not be shown.
-func hide(recorded *state.State) error {
+// hide removes from a state what must not be shown. What only tofa uses is never there.
+func hide(recorded *state.State, reveals bool) error {
 	// What undoes a change has the content of files.
 	recorded.Salt, recorded.Undo = nil, nil
+	if reveals {
+		return nil
+	}
 	for _, resource := range recorded.Resources {
 		if resource.Sensitive {
 			for i := range resource.Versions {

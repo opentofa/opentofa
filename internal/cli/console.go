@@ -60,6 +60,10 @@ func console(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 // is the last one.
 func answer(configuration *config.Config, stdin io.Reader, stdout, stderr io.Writer) int {
 	asks := isTerminal(stdin)
+	shows := plan.ShowValue
+	if viewOf(stdout).sensitive {
+		shows = plan.ShowWhole
+	}
 	prompt := func(text string) {
 		if asks {
 			_ = printTo(stderr, text)
@@ -91,7 +95,7 @@ func answer(configuration *config.Config, stdin io.Reader, stdout, stderr io.Wri
 				if !asks {
 					return code
 				}
-			} else if code := printTo(stdout, plan.ShowValue(value)+"\n"); code != ExitOK {
+			} else if code := printTo(stdout, shows(value)+"\n"); code != ExitOK {
 				return code
 			}
 			number++

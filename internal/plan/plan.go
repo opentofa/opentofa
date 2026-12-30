@@ -100,6 +100,8 @@ type Change struct {
 	foreign bool
 	// sensitive tells that the declared content must not be shown.
 	sensitive bool
+	// reveals shows it all the same, for the time of a text.
+	reveals bool
 	// rollback is the number of seconds after which the change is undone when
 	// the machine can no longer be reached. undo holds how, once it is made.
 	rollback int

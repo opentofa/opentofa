@@ -211,6 +211,9 @@ func show(args []string, stdout, stderr io.Writer) int {
 	if from.unitName != "" {
 		return usageError(stderr, "a saved plan is shown as a whole: show takes no -unit with it")
 	}
+	if viewOf(stdout).sensitive {
+		return usageError(stderr, "a saved plan is kept as a text without its sensitive values: only tofa plan -show-sensitive shows them")
+	}
 	saved, stack, _, err := readPlan(path)
 	if err != nil {
 		return failure(stderr, err)

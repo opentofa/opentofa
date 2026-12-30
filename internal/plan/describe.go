@@ -270,7 +270,7 @@ func (c *Change) describeApplied(before *objectDescription) (*objectDescription,
 	case found != nil && (c.sameContent || keptContent(found, last, c.keptDrift)):
 		shown.SHA256, shown.Sensitive = before.SHA256, before.Sensitive
 	case digest(last) == "":
-	case c.hidden():
+	case c.isSecret():
 		shown.Sensitive = []string{"content"}
 	default:
 		shown.SHA256 = digest(last)
@@ -363,7 +363,7 @@ func (c *Change) describeObject(object *resource.Object) (*objectDescription, er
 	}
 	switch {
 	case object.Content == nil:
-	case c.hidden():
+	case c.isSecret():
 		shown.Sensitive = []string{"content"}
 	default:
 		shown.SHA256 = object.Digest()

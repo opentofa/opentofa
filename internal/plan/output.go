@@ -85,7 +85,7 @@ func (p *Plan) changedOutputs() []string {
 func (p *Plan) ChangedOutputs() []string { return p.changedOutputs() }
 
 // showOutputs shows the outputs that change.
-func (p *Plan) showOutputs(text *strings.Builder) error {
+func (p *Plan) showOutputs(text *strings.Builder, reveals bool) error {
 	names := p.changedOutputs()
 	if len(names) == 0 {
 		return nil
@@ -94,7 +94,7 @@ func (p *Plan) showOutputs(text *strings.Builder) error {
 	for _, name := range names {
 		before, after := p.state.Outputs[name], p.outputs[name]
 		// A value that was sensitive, or becomes so, is not shown either.
-		hide := before != nil && before.Sensitive || after != nil && after.Sensitive
+		hide := !reveals && (before != nil && before.Sensitive || after != nil && after.Sensitive)
 		var shown [2]string
 		for i, output := range []*state.Output{before, after} {
 			var err error
@@ -134,12 +134,12 @@ func FormatOutput(output *state.Output) (string, error) {
 	return string(hclwrite.Format(hclwrite.TokensForValue(value).Bytes())), nil
 }
 
-// ShowOutputs writes the outputs, one after the other, without the values of
-// the sensitive ones.
-func ShowOutputs(w io.Writer, list map[string]*state.Output) error {
+// ShowOutputs writes the outputs, one after the other. The values of the sensitive ones are
+// only there when it reveals them.
+func ShowOutputs(w io.Writer, list map[string]*state.Output, reveals bool) error {
 	for _, name := range slices.Sorted(maps.Keys(list)) {
 		text := hiddenOutput
-		if !list[name].Sensitive {
+		if !list[name].Sensitive || reveals {
 			var err error
 			if text, err = FormatOutput(list[name]); err != nil {
 				return fmt.Errorf("output.%s: %w", name, err)

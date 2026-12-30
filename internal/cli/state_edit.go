@@ -103,13 +103,13 @@ func showManaged(args []string, stdout, stderr io.Writer) int {
 		return failure(stderr, notManaged(recorded, address))
 	}
 	if !*asJSON {
-		text, err := plan.ShowManaged(recorded, address)
+		text, err := plan.ShowManaged(recorded, address, viewOf(stdout).sensitive)
 		if err != nil {
 			return failure(stderr, err)
 		}
 		return printTo(stdout, text)
 	}
-	if err := hide(recorded); err != nil {
+	if err := hide(recorded, viewOf(stdout).sensitive); err != nil {
 		return failure(stderr, err)
 	}
 	if one := recorded.Resources[address]; one != nil {

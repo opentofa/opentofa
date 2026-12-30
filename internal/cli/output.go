@@ -39,7 +39,7 @@ func showOutput(args []string, stdout, stderr io.Writer) int {
 		return eachUnit(from, stdout, stderr, func(from source) int {
 			recorded, err := readState(from)
 			if err == nil {
-				err = plan.ShowOutputs(stdout, recorded.Outputs)
+				err = plan.ShowOutputs(stdout, recorded.Outputs, viewOf(stdout).sensitive)
 			}
 			if err != nil {
 				return failure(stderr, err)
@@ -88,7 +88,7 @@ func showOutput(args []string, stdout, stderr io.Writer) int {
 		}
 		return printTo(stdout, string(text)+"\n")
 	}
-	if err := plan.ShowOutputs(stdout, recorded.Outputs); err != nil {
+	if err := plan.ShowOutputs(stdout, recorded.Outputs, viewOf(stdout).sensitive); err != nil {
 		return failure(stderr, err)
 	}
 	return ExitOK

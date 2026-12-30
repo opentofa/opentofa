@@ -22,15 +22,21 @@ const maxDiff = 256 * 1024
 
 // Show writes the changes of the plan and of the outputs, then how many
 // changes there are of each kind.
-func (p *Plan) Show(w io.Writer) error {
+func (p *Plan) Show(w io.Writer) error { return p.show(w, false) }
+
+// ShowAll is Show with the sensitive values too.
+func (p *Plan) ShowAll(w io.Writer) error { return p.show(w, true) }
+
+func (p *Plan) show(w io.Writer, reveals bool) error {
 	var text strings.Builder
 	for _, change := range p.Changes {
+		change.reveals = reveals
 		if change.Action != None || change.unanswered != nil {
 			change.show(&text)
 		}
 	}
 	p.showAside(&text)
-	if err := p.showOutputs(&text); err != nil {
+	if err := p.showOutputs(&text, reveals); err != nil {
 		return err
 	}
 	p.showConditions(&text)
@@ -217,6 +223,10 @@ func (c *Change) show(text *strings.Builder) {
 // hidden tells that the content is, or was, sensitive. Even its digest would
 // let anyone check a guess.
 func (c *Change) hidden() bool {
+	return !c.reveals && c.isSecret()
+}
+
+func (c *Change) isSecret() bool {
 	return c.sensitive || c.Recorded != nil && c.Recorded.Sensitive
 }
 

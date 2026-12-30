@@ -35,6 +35,9 @@ var noValues = []option{
 	{"var-file", "FILE", "changes nothing: the command needs no value"},
 }
 
+// noSecret is the option of the sensitive values, for the commands that show no value.
+var noSecret = []option{{"show-sensitive", "", "changes nothing: the command shows no value"}}
+
 // noLock are the options of the lock, for the commands that take none.
 var noLock = []option{
 	{"lock", isFalse, "changes nothing: the command does not lock the state"},
@@ -82,7 +85,7 @@ func commands() []*command {
 				lockTimeoutOption, inputOption,
 				{"force-copy", "", "move the state as with -migrate-state, without asking"}, {"reconfigure", "", "use the state that is where the configuration tells, and leave the former one where it is"}, {"backend", isFalse, "do not look whether the state is where the configuration keeps it"},
 			},
-			idle:    noValues,
+			idle:    slices.Concat(noValues, noSecret),
 			refused: []option{{"lock", isFalse, "a state is only moved under its lock, or another command could lose what it did: use -lock-timeout to wait for it"}},
 			details: []string{
 				"A provider is only installed when its publisher signed it, unless -allow-unsigned names it. Those of the releases of a GitHub repository are checked with the keys of its trust block. The locked versions are kept until -upgrade is given. What is locked and in the cache needs no network.",
@@ -127,11 +130,12 @@ func commands() []*command {
 				{"json", "", "write the plan as JSON, without the sensitive values"},
 				detailedOption,
 				inputOption,
+				sensitiveOption,
 			},
 			idle: noLock,
 			details: []string{
 				aboutChoice, aboutTarget, aboutReplace, aboutUnreachable,
-				"A resource that changed outside of tofa is shown with its drift: what was last applied and what was found. A sensitive value is never shown.",
+				"A resource that changed outside of tofa is shown with its drift: what was last applied and what was found. A sensitive value is only shown with -show-sensitive, and never in the JSON nor in a saved plan.",
 				"A saved plan holds the configuration and the values of the variables. It is refused by apply once the state or a machine has changed.",
 				"The saved plan of a stack holds the plan of each unit. A unit that reads what the plan of another one changes is left out, and needs another plan after the apply.",
 				"With -detailed-exitcode, an output that changes counts as a change, as does all that apply would only write in the state, and a unit of a stack that cannot be planned yet.",
@@ -153,7 +157,7 @@ func commands() []*command {
 				aboutUnits + " Given a PLAN that tofa plan saved, make its changes without asking.",
 				"The changes of a machine are made one by one, and those of several machines at the same time. A failure stops the rest of its machine and what depends on it. What was done is kept in the state.",
 			},
-			options: []option{varOption, varFileOption, refreshOnlyOption, refreshOption, {"destroy", "", "remove all that is managed, as tofa destroy"}, unitOption, hostOption, labelOption, targetOption, targetFileOption, excludeOption, excludeFileOption, replaceOption, sshOption, parallelismOption, waveOption, failuresOption, approveOption, lockOption, lockTimeoutOption, inputOption},
+			options: []option{varOption, varFileOption, refreshOnlyOption, refreshOption, {"destroy", "", "remove all that is managed, as tofa destroy"}, unitOption, hostOption, labelOption, targetOption, targetFileOption, excludeOption, excludeFileOption, replaceOption, sshOption, parallelismOption, waveOption, failuresOption, approveOption, lockOption, lockTimeoutOption, inputOption, sensitiveOption},
 			details: []string{
 				aboutChoice, aboutTarget, aboutReplace, aboutUnreachable, aboutWaves,
 				"After waves that stopped, the next apply starts with the machines that were not finished, and changes nothing else before they are well, with or without -wave.",
@@ -176,7 +180,7 @@ func commands() []*command {
 				"The units of a stack are taken backwards, and at the same time when they do not depend on each other.",
 				"The configuration is only used to reach the machines and to configure the providers.",
 			},
-			options: []option{varOption, varFileOption, unitOption, hostOption, labelOption, targetOption, targetFileOption, excludeOption, excludeFileOption, sshOption, parallelismOption, waveOption, failuresOption, approveOption, lockOption, lockTimeoutOption, inputOption, refreshOption},
+			options: []option{varOption, varFileOption, unitOption, hostOption, labelOption, targetOption, targetFileOption, excludeOption, excludeFileOption, sshOption, parallelismOption, waveOption, failuresOption, approveOption, lockOption, lockTimeoutOption, inputOption, refreshOption, sensitiveOption},
 			idle:    []option{{"replace", "ADDRESS", "changes nothing: what is removed is not made again"}},
 			refused: []option{{"destroy", "", "it is what the command does"}, {"refresh-only", "", "tofa apply -destroy or -refresh-only does one or the other"}},
 			details: []string{
@@ -214,7 +218,7 @@ func commands() []*command {
 				aboutStack,
 				"The expressions are read from the standard input, one on each line, or on several lines while a bracket is open. They can name all that the configuration declares, with the values of the state. exit, or the end of the input, ends it. Nothing is changed.",
 			},
-			options: []option{varOption, varFileOption, unitOption, sshOption, inputOption},
+			options: []option{varOption, varFileOption, unitOption, sshOption, inputOption, sensitiveOption},
 			idle:    noLock,
 			details: []string{
 				"A sensitive value is told and not shown. A value that only the next apply gives is told too. The data sources are read, and the state is neither locked nor written. Without a terminal, the first mistake ends the command with the exit code 1.",
@@ -370,6 +374,7 @@ func commands() []*command {
 				"ADDRESS is the one of a declared resource, and ID what its provider names the object by. The object is not changed.",
 			},
 			options: []option{varOption, varFileOption, unitOption, sshOption, lockOption, lockTimeoutOption, inputOption},
+			idle:    noSecret,
 			details: []string{
 				"What is on a machine needs no import: apply adopts what is already there. The ID is in no message and in no log, as it may be a secret.",
 			},
@@ -404,7 +409,7 @@ func commands() []*command {
 			description: []string{
 				"HOST is the one of the registry, such as registry.example.org. The token is typed, without being shown, or read from the standard input. It is only sent to this host, over HTTPS.",
 			},
-			idle:    noValues,
+			idle:    slices.Concat(noValues, noSecret),
 			options: []option{inputOption},
 			details: []string{
 				"The token is kept in clear, in a file that only its user can read. It is not tried, and no browser is opened: create it on the site of the registry. The tokens of OpenTofu are not read.",
@@ -438,6 +443,7 @@ func commands() []*command {
 				{"raw", "", "write only the value of NAME, without quotes nor a line end: a text, a number or a boolean"},
 				{"json", "", "write them as JSON, with the sensitive values"},
 				unitOption,
+				sensitiveOption,
 			},
 			idle: noValues,
 			details: []string{
@@ -533,7 +539,7 @@ func commands() []*command {
 				aboutUnits,
 				"It is apply -refresh-only -auto-approve: what changed outside of tofa is no longer told as a drift, and what is gone is no longer managed until the next apply makes it again. Nothing changes but the state. plan -refresh-only shows it first.",
 			},
-			options: []option{varOption, varFileOption, unitOption, hostOption, labelOption, sshOption, parallelismOption, lockOption, lockTimeoutOption, inputOption, targetOption, targetFileOption, excludeOption, excludeFileOption},
+			options: []option{varOption, varFileOption, unitOption, hostOption, labelOption, sshOption, parallelismOption, lockOption, lockTimeoutOption, inputOption, targetOption, targetFileOption, excludeOption, excludeFileOption, sensitiveOption},
 			idle:    []option{{"refresh-only", "", "changes nothing: refresh does only that"}, {"destroy", "", "changes nothing: refresh only records what is there"}, {"refresh", isFalse, "changes nothing: refresh always reads what is there"}, {"replace", "ADDRESS", "changes nothing: refresh makes nothing again"}},
 			details: []string{
 				"The state that was there is copied in .tofa/backups first. The outputs stay those of the last apply. A content that was found is not kept, only its sum. plan and apply do not need this command: they read what is there each time.",
@@ -563,7 +569,7 @@ func commands() []*command {
 			description: []string{
 				"PLAN is the file that plan -out wrote. Without it, the state is shown.",
 			},
-			options: []option{{"json", "", "write it as JSON, without the sensitive values"}, unitOption},
+			options: []option{{"json", "", "write it as JSON, without the sensitive values"}, unitOption, sensitiveOption},
 			idle:    noValues,
 			details: []string{
 				"The JSON of the state has the resources by address, with the attributes as they were last applied. The contents are left out.",

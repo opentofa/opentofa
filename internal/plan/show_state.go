@@ -15,14 +15,14 @@ import (
 	"github.com/opentofa/opentofa/internal/state"
 )
 
-// ShowManaged returns what a state has at an address, for a person and without what must
-// not be shown. The address is one that the state manages.
-func ShowManaged(saved *state.State, address string) (string, error) {
+// ShowManaged returns what a state has at an address, for a person. What must not be shown is
+// only there when it reveals it. The address is one that the state manages.
+func ShowManaged(saved *state.State, address string, reveals bool) (string, error) {
 	var text strings.Builder
 	if one := saved.Resources[address]; one != nil {
 		fmt.Fprintf(&text, "# %s on %s\n", printable(address), one.Host)
 		showStrings(&text, one.Attributes, one.Options)
-		if sum := digest(one); one.Sensitive {
+		if sum := digest(one); one.Sensitive && !reveals {
 			text.WriteString("content = " + hiddenOutput + "\n")
 		} else if sum != "" {
 			text.WriteString("content_sha256 = " + inHCL(cty.StringVal(sum)) + "\n")
@@ -52,7 +52,7 @@ func ShowManaged(saved *state.State, address string) (string, error) {
 		name, attribute := elements.Element()
 		switch {
 		case attribute.IsNull():
-		case slices.Contains(one.Sensitive, name.AsString()):
+		case !reveals && slices.Contains(one.Sensitive, name.AsString()):
 			text.WriteString(name.AsString() + " = " + hiddenOutput + "\n")
 		default:
 			text.WriteString(name.AsString() + " = " + inHCL(attribute) + "\n")

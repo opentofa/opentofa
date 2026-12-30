@@ -12,6 +12,7 @@ import (
 var (
 	lockOption        = option{"lock", isFalse, "do not lock the state. Dangerous: another command may change it at the same time, and one of the two is lost"}
 	lockTimeoutOption = option{"lock-timeout", "DURATION", "wait for this long when another command holds the lock of the state, such as 30s or 5m"}
+	sensitiveOption   = option{"show-sensitive", "", "show the sensitive values in the texts. They then stay in the terminal, and in the logs of a CI"}
 	inputOption       = option{"input", isFalse, "ask nothing: what would be asked is an error"}
 )
 
@@ -33,6 +34,8 @@ func (c *command) addOptions(flags *flagSet, shown *view) {
 				}
 				return nil
 			})
+		case sensitiveOption.name:
+			flags.BoolVar(&shown.sensitive, sensitiveOption.name)
 		case inputOption.name:
 			flags.add([]string{inputOption.name}, not(&shown.asksNothing), true)
 		}

@@ -16,6 +16,12 @@ import (
 // instead of shown.
 func ShowValue(value cty.Value) string { return format(partsOf(value)) }
 
+// ShowWhole is ShowValue with what is sensitive too.
+func ShowWhole(value cty.Value) string {
+	value, _ = value.UnmarkDeep()
+	return ShowValue(value)
+}
+
 func partsOf(value cty.Value) string {
 	switch {
 	case value.IsMarked():

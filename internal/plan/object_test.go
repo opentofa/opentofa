@@ -399,7 +399,7 @@ func TestShowDifferenceOfTexts(t *testing.T) {
 		"known": {cty.StringVal("one\nthree\n"), "    -two\n    +three\n"},
 	} {
 		var text strings.Builder
-		(&object{}).showDifference(&text, "", cty.ObjectVal(map[string]cty.Value{"a": lines}), cty.ObjectVal(map[string]cty.Value{"a": tt.after}))
+		(&object{}).showDifference(&text, false, "", cty.ObjectVal(map[string]cty.Value{"a": lines}), cty.ObjectVal(map[string]cty.Value{"a": tt.after}))
 		if !strings.Contains(text.String(), tt.want) {
 			t.Errorf("%s: got %q, want %q", name, text.String(), tt.want)
 		}
