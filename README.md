@@ -1825,7 +1825,9 @@ These rules are the same for what this section describes:
 FILE` writes a [saved plan](#saved-plan), which needs its key, but no machine. With
 `-out` too, `plan` saves the same plan. That of a stack has
 [one plan for each unit](#json-of-the-plan-of-a-stack).
-When `plan` fails, nothing is on the standard output.
+When `plan` fails, nothing is on the standard output. When it is only not complete, as [a
+machine cannot be reached](#machines-that-cannot-be-reached), the plan is there and the exit
+code is 1.
 
 ```bash
 # What would be deleted, deleted and made again, or erased?
@@ -1841,6 +1843,8 @@ tofa show -json web.plan | jq -r '.changes[]
 | `changes` | the changes, in the order of the plan |
 | `unchanged` | the resources, the objects and the actions with nothing to do, as in `changes`, with the action `no change` |
 | `outputs` | the outputs that change, by name |
+| `unreachable` | the machines that cannot be reached, if any: `hosts`, their names, `address` and `reason`, what `ssh` told |
+| `set_aside` | what stays as it is because of them, if any: `address`, `host` if any, `reason`, and `unreachable`, the address of the machine |
 | `variables` | by name: `sensitive`; `value`, absent when it is sensitive or when the variable has none |
 | `state` | `encrypted` or `clear` when the apply changes [the form of the state](#state-in-clear), absent otherwise |
 | `configuration` | what the files declare, as in the [JSON of a configuration](#json-of-a-configuration) without its first two members, and with the modules that it calls: each one of `modules` has the same members in `module` |
@@ -2371,6 +2375,59 @@ It only answers the question: all that is refused otherwise still is.
 - `apply` refuses to touch a resource that changed since the plan was shown,
   and checks each one after its change.
 
+### Machines that cannot be reached
+
+A machine that is off, or that the network does not lead to, does not keep the others from
+being planned and changed. `plan`, `apply`, `destroy` and `refresh` set aside its resources
+and all that needs them, and tell why:
+
+```text
+file.motd on web1: create
+  ...
+
+host.web2: unreachable
+  ssh: connect to host 10.0.0.12 port 22: No route to host
+  file.motd2 is set aside
+  file.list on web1 is set aside: it needs file.motd2
+  output.path is set aside: it needs file.motd2
+
+Plan: 1 to create.
+Not complete: 3 set aside because of a machine that cannot be reached.
+```
+
+- The command **exits with 1**, whatever was done: a script or a CI that expects a success
+  stops. It is so with `-detailed-exitcode` too, and when nothing else is left to do.
+  `apply` still asks before making the other changes, unless `-auto-approve` is given.
+- What is set aside: the resources and the actions of the machine; what uses their values
+  or comes after them, on any machine; the providers that [run on it](#providers-on-a-machine)
+  or go through it, with their objects and their data sources; and the outputs that come from
+  any of these. A `count` or a `for_each` that comes from it has unknown instances: all those of
+  the block are.
+- Nothing of it changes in the state, and an output keeps its value. What no longer is
+  declared, or that `destroy` removes, stays as long as something set aside needs it. A
+  resource that goes from one machine to another waits for both.
+- When a change that is made triggers an action that is set aside, the state remembers that
+  the action is still to be done. When it asks with `replace_triggered_by` to replace a
+  resource, the resource is marked as with `tofa taint`. The next plan that reaches the
+  machine does it.
+- A machine that is lost during the plan is set aside as well. When it is lost during the
+  changes, its change fails, and the error names each change that was not made because of it.
+  With `-wave`, the next machines are not changed.
+- A [saved plan](#saved-plan) leaves what it set aside, even if the machine is back when it
+  is applied: `apply` does not contact it. If another machine cannot be reached by then, nothing
+  is changed.
+- In a [stack](#stacks), a unit is left as it is when it reads an output that is set aside,
+  when it only comes after a unit that is not complete, or when it needs a unit that is left.
+  `destroy` keeps the units that one that is not complete needs. The others go on.
+- The machines that do not answer are waited for together, up to 64 of them: after two
+  seconds, a connection no longer counts for `-parallelism`, and the next one starts.
+
+Only a machine without an answer is set aside: no route, a refused connection, or no answer
+in time. All the rest is an error that stops the plan, as somebody has to look at it: a name
+that has no address, a key of the server that is not the expected one, a user that is refused,
+a `sudo` or an agent that fails. `run`, `import`, `discover` and `test` need their machines,
+and fail without them.
+
 ### Changes in the exit code
 
 With `-detailed-exitcode`, the exit code of `plan` tells a CI whether there is something
@@ -2379,7 +2436,7 @@ to do, as the one of `tofu plan` does:
 | Code | Meaning |
 | --- | --- |
 | 0 | nothing to change |
-| 1 | an error, **also when the command line is wrong** |
+| 1 | an error, **also when the command line is wrong**, or [a machine that cannot be reached](#machines-that-cannot-be-reached) |
 | 2 | there are changes to make |
 
 ```bash
