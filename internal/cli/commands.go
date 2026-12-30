@@ -209,6 +209,13 @@ func commands() []*command {
 				unitOption,
 			},
 			refused: []string{"var"},
+			details: []string{
+				"The git of this computer reaches the repositories, with its own configuration and credentials. A module is checked as init does.",
+			},
+			examples: []example{
+				{"tofa get -update", "Choose the newest versions of the modules, and leave those of the providers."},
+			},
+			related: []string{"init"},
 			run:     withoutInput(getModules),
 		},
 		{

@@ -13,6 +13,7 @@ opentofa is the project, `tofa` its command.
 ```bash
 tofa init                         # install the published providers and the remote modules
 tofa init -platform=linux_arm64   # also for a machine that runs one of them
+tofa get                          # install the remote modules only
 tofa validate                     # check the configuration of a directory; -json too
 tofa test                         # run the tests of a configuration or a module
 tofa docs                         # show the documentation of a module, in Markdown or JSON
@@ -1067,6 +1068,9 @@ The versions are in .tofa.lock.hcl: commit this file.
 does for you: with its configuration, your ssh keys and your credential helpers.
 It asks no question: when an access is missing, `init` stops and shows the
 command to try. `tofa` keeps no credential.
+
+`tofa get` installs the remote modules alone, and leaves the providers as they are in the
+lock file. `tofa get -update` is `tofa init -upgrade` for the modules.
 
 A remote module only sees its repository. Its files, its templates and the
 modules that it calls with `./` or `../` are read there, not next to its caller; it
