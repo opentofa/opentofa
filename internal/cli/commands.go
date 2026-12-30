@@ -7,6 +7,7 @@ import "slices"
 
 // The options that several commands have.
 var (
+	varFileOption     = option{"var-file", "FILE", "give the variables the values of this file, NAME = VALUE lines or JSON; can be repeated"}
 	varOption         = option{"var", "NAME=VALUE", "give a value to a variable; can be repeated"}
 	unitOption        = option{"unit", "NAME", "of the units of a stack, work on this one only"}
 	sshOption         = option{"ssh-config", "FILE", "the configuration file that ssh uses"}
@@ -27,6 +28,7 @@ var (
 // noValues are the options of the values, for the commands that use none.
 var noValues = []option{
 	{"var", "NAME=VALUE", "changes nothing: the command needs no value"},
+	{"var-file", "FILE", "changes nothing: the command needs no value"},
 }
 
 // noLock are the options of the lock, for the commands that take none.
@@ -95,7 +97,7 @@ func commands() []*command {
 				"PATH is the directory of the configuration, or of a stack, the working one by default.",
 				"It checks the syntax, the blocks, the references and the values, and shows the file and the line of each error. The variables do not need a value.",
 			},
-			options: []option{varOption, {"json", "", "write the errors as JSON"}},
+			options: []option{varOption, varFileOption, {"json", "", "write the errors as JSON"}},
 			refused: []option{{"unit", "NAME", "it checks all the units of a stack"}},
 			details: []string{
 				"The providers must be installed, but they are not configured. A configuration whose variables have no value is checked with values that are not known.",
@@ -114,12 +116,13 @@ func commands() []*command {
 				"It compares the configuration, the state and the machines, and changes nothing.",
 			},
 			options: []option{
-				varOption, unitOption, hostOption, labelOption, targetOption, sshOption, parallelismOption,
+				varOption, varFileOption, unitOption, hostOption, labelOption, targetOption, sshOption, parallelismOption,
 				replaceOption, waveOption, failuresOption, refreshOnlyOption,
 				{"destroy", "", "show what destroy removes, instead of the changes to make"},
 				{"out", "FILE", "save the plan in a file, encrypted as the state is, to apply it later"},
 				{"json", "", "write the plan as JSON, without the sensitive values"},
 				detailedOption,
+				inputOption,
 			},
 			idle: noLock,
 			details: []string{
@@ -146,7 +149,7 @@ func commands() []*command {
 				aboutUnits + " Given a PLAN that tofa plan saved, make its changes without asking.",
 				"The changes of a machine are made one by one, and those of several machines at the same time. A failure stops the rest of its machine and what depends on it. What was done is kept in the state.",
 			},
-			options: []option{varOption, refreshOnlyOption, {"destroy", "", "remove all that is managed, as tofa destroy"}, unitOption, hostOption, labelOption, targetOption, replaceOption, sshOption, parallelismOption, waveOption, failuresOption, approveOption, lockOption, lockTimeoutOption, inputOption},
+			options: []option{varOption, varFileOption, refreshOnlyOption, {"destroy", "", "remove all that is managed, as tofa destroy"}, unitOption, hostOption, labelOption, targetOption, replaceOption, sshOption, parallelismOption, waveOption, failuresOption, approveOption, lockOption, lockTimeoutOption, inputOption},
 			details: []string{
 				aboutChoice, aboutTarget, aboutReplace, aboutUnreachable, aboutWaves,
 				"After waves that stopped, the next apply starts with the machines that were not finished, and changes nothing else before they are well, with or without -wave.",
@@ -169,7 +172,7 @@ func commands() []*command {
 				"The units of a stack are taken backwards, and at the same time when they do not depend on each other.",
 				"The configuration is only used to reach the machines and to configure the providers.",
 			},
-			options: []option{varOption, unitOption, hostOption, labelOption, targetOption, sshOption, parallelismOption, waveOption, failuresOption, approveOption, lockOption, lockTimeoutOption, inputOption},
+			options: []option{varOption, varFileOption, unitOption, hostOption, labelOption, targetOption, sshOption, parallelismOption, waveOption, failuresOption, approveOption, lockOption, lockTimeoutOption, inputOption},
 			details: []string{
 				aboutChoice,
 				"With -target, only what is named is removed, not what it depends on. It is refused when something that is left out needs it.",
@@ -205,7 +208,7 @@ func commands() []*command {
 				aboutStack,
 				"The expressions are read from the standard input, one on each line, or on several lines while a bracket is open. They can name all that the configuration declares, with the values of the state. exit, or the end of the input, ends it. Nothing is changed.",
 			},
-			options: []option{varOption, unitOption, sshOption},
+			options: []option{varOption, varFileOption, unitOption, sshOption, inputOption},
 			idle:    noLock,
 			details: []string{
 				"A sensitive value is told and not shown. A value that only the next apply gives is told too. The data sources are read, and the state is neither locked nor written. Without a terminal, the first mistake ends the command with the exit code 1.",
@@ -226,7 +229,7 @@ func commands() []*command {
 				{"package", "NAME", "look for what this package has; needed, and can be repeated"},
 				{"privileged", "", "read as root"},
 				{"out", "DIR", "write a module in this new directory, and only show how to call it"},
-				varOption, unitOption, sshOption,
+				varOption, varFileOption, unitOption, sshOption,
 			},
 			details: []string{
 				"What the packages have that is not their default, such as their changed configuration files and their services, is written as resources. Read the result before you keep it: a secret may be left in it.",
@@ -321,7 +324,7 @@ func commands() []*command {
 				aboutStack,
 				"An arrow goes from what waits to what it waits for.",
 			},
-			options: []option{{"type", "TYPE", "draw this operation: plan, or plan-destroy for the order in which destroy removes what is managed"}, varOption, unitOption},
+			options: []option{{"type", "TYPE", "draw this operation: plan, or plan-destroy for the order in which destroy removes what is managed"}, varOption, varFileOption, unitOption},
 			details: []string{
 				"As validate, it reaches no machine and needs no value for the variables. With -type=plan-destroy, it reads the state.",
 			},
@@ -360,7 +363,7 @@ func commands() []*command {
 			description: []string{
 				"ADDRESS is the one of a declared resource, and ID what its provider names the object by. The object is not changed.",
 			},
-			options: []option{varOption, unitOption, sshOption, lockOption, lockTimeoutOption},
+			options: []option{varOption, varFileOption, unitOption, sshOption, lockOption, lockTimeoutOption, inputOption},
 			details: []string{
 				"What is on a machine needs no import: apply adopts what is already there. The ID is in no message and in no log, as it may be a secret.",
 			},
@@ -524,7 +527,7 @@ func commands() []*command {
 				aboutUnits,
 				"It is apply -refresh-only -auto-approve: what changed outside of tofa is no longer told as a drift, and what is gone is no longer managed until the next apply makes it again. Nothing changes but the state. plan -refresh-only shows it first.",
 			},
-			options: []option{varOption, unitOption, hostOption, labelOption, sshOption, parallelismOption, lockOption, lockTimeoutOption},
+			options: []option{varOption, varFileOption, unitOption, hostOption, labelOption, sshOption, parallelismOption, lockOption, lockTimeoutOption, inputOption},
 			details: []string{
 				"The state that was there is copied in .tofa/backups first. The outputs stay those of the last apply. A content that was found is not kept, only its sum. plan and apply do not need this command: they read what is there each time.",
 			},
@@ -537,7 +540,7 @@ func commands() []*command {
 			description: []string{
 				"ACTION is the address of a declared action, such as action.command.backup.",
 			},
-			options: []option{varOption, unitOption, sshOption, parallelismOption, waveOption, approveOption},
+			options: []option{varOption, varFileOption, unitOption, sshOption, parallelismOption, waveOption, approveOption},
 			details: []string{
 				"An action also runs when a change triggers it, during apply.",
 			},
@@ -605,7 +608,7 @@ func commands() []*command {
 				{"machine", "HOST=[USER@]ADDRESS[:PORT]", "put this disposable machine, reached over SSH, in the place of a host; can be repeated"},
 				sshOption,
 			},
-			refused: []option{{"unit", "NAME", "run it in the directory of the source of the unit, with -chdir"}, {"var", "NAME=VALUE", "the files of the tests give the values"}},
+			refused: []option{{"unit", "NAME", "run it in the directory of the source of the unit, with -chdir"}, {"var", "NAME=VALUE", "the files of the tests give the values"}, {"var-file", "FILE", "the files of the tests give the values"}},
 			details: []string{
 				"A test gives values to the variables and tells the conditions that the configuration must then meet. It exits with 1 when one fails.",
 				"No address of the files is used with -machine, and a host without a machine is an error. The state is a temporary one. What was made is removed after a failure or an interruption too; a second interruption stops at once and leaves it. What was there before the test and that it changes does not come back.",

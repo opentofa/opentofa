@@ -206,6 +206,17 @@ func (c *Config) setValues() hcl.Diagnostics {
 		given := c.values[name]
 		variable, ok := c.Variables[name]
 		problem := ""
+		if !ok && given.isFromFile {
+			// It is only told once.
+			delete(c.values, name)
+			diags = append(diags, &hcl.Diagnostic{
+				Severity: hcl.DiagWarning,
+				Summary:  "Value for a variable that is not declared",
+				Detail:   "The file gives a value to var." + name + ", which nothing declares.",
+				Subject:  given.Range.Ptr(),
+			})
+			continue
+		}
 		switch {
 		case !ok:
 			problem = "A value is given to var." + name + ", which is not declared in " + c.dir + "."

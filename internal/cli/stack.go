@@ -35,8 +35,8 @@ func open(from source) (list []source, stack *config.Stack, err error) {
 		}
 		return []source{from}, nil, nil
 	}
-	if len(from.inputs) > 0 {
-		return nil, nil, errors.New("a stack takes no -var: its units get their values from it, or from the environment")
+	if from.hasValues() {
+		return nil, nil, errors.New("a stack takes neither -var nor -var-file: its units get their values from it, or from the environment")
 	}
 	for _, name := range stack.Order {
 		if from.unitName != "" && from.unitName != name {

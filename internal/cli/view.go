@@ -33,6 +33,8 @@ type view struct {
 	lockTimeout time.Duration
 	// asksNothing tells that a question is an error.
 	asksNothing bool
+	// terminal is where the user types, nil without one.
+	terminal io.Reader
 	// events are the lines of JSON, nil without any: on the output, stdout, or in a file.
 	// onlyEvents tells that they come instead of the texts.
 	events      *events

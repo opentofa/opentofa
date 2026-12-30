@@ -32,6 +32,9 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		command = given.command.name
 	}
 	logging.Info("command started", "command", command, "version", version.Version, "platform", runtime.GOOS+"_"+runtime.GOARCH)
+	if isTerminal(stdin) {
+		viewOf(stderr).terminal = stdin
+	}
 	code := exitCode(given.execute(stdin, stdout, stderr))
 	if err := shown.end(); err != nil && code == ExitOK {
 		_, _ = fmt.Fprintf(raw(stderr), "tofa: %s\n", err)

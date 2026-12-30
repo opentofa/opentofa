@@ -5,6 +5,7 @@
 package config
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -80,13 +81,22 @@ type Config struct {
 // replaces their default. The engine runs the providers; it may be nil when
 // there is none.
 func Load(dir string, inputs map[string]string, engine Engine) (*Config, hcl.Diagnostics) {
-	return evaluate(newReader(), dir, inputs, nil, engine)
+	return LoadWith(dir, inputs, nil, engine)
+}
+
+// LoadWith is Load with values that have their type too. A variable is in the inputs or in
+// the values, not in both.
+func LoadWith(dir string, inputs map[string]string, values map[string]Given, engine Engine) (*Config, hcl.Diagnostics) {
+	return evaluate(newReader(), dir, inputs, maps.Clone(values), engine)
 }
 
 // Given is a value given to a variable, and where it comes from.
 type Given struct {
 	Value cty.Value
 	Range hcl.Range
+	// isFromFile tells that it comes from a file of values, which may have more of them than
+	// the configuration has variables.
+	isFromFile bool
 }
 
 // Load reads the configuration of a unit like the function Load. Its variables get

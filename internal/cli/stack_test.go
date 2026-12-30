@@ -186,7 +186,7 @@ func TestStackOptions(t *testing.T) {
 	_, stderr = run(t, ExitError, "", "-chdir="+filepath.Join(parent, "units", "file"), "plan", "-unit", "web")
 	wantContains(t, stderr, "is not a stack")
 	_, stderr = run(t, ExitError, "", "-chdir="+prod, "plan", "-var", "a=b")
-	wantContains(t, stderr, "takes no -var")
+	wantContains(t, stderr, "takes neither -var")
 	run(t, ExitError, "", "validate", "-unit", "web", prod)
 	run(t, ExitError, "", "-chdir="+prod, "test", "-unit", "web")
 	run(t, ExitError, "", "-chdir="+prod, "docs", "-unit", "web")

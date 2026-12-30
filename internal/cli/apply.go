@@ -107,8 +107,8 @@ func change(command string, planned planner, args []string, stdin io.Reader, std
 		if isDirectory(flags.Arg(0)) {
 			return usageError(stderr, givenDirectory(flags, flags.Arg(0)))
 		}
-		if len(from.inputs) > 0 {
-			return usageError(stderr, "a saved plan already has its variables: apply takes no -var with it")
+		if from.hasValues() {
+			return usageError(stderr, "a saved plan already has its variables: apply takes neither -var nor -var-file with it")
 		}
 		if from.options.RefreshOnly {
 			return usageError(stderr, "a saved plan already tells what is done: apply takes no -refresh-only with it")
