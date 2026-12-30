@@ -490,13 +490,23 @@ func commands() []*command {
 		},
 		{
 			name: "test", arguments: "[options]",
-			summary: "run the tests of a configuration or of a module, without any machine",
+			summary: "run the tests of a configuration or of a module, without any machine unless one is named",
 			description: []string{
 				"The tests of a configuration are in its directory named tests.",
+				"With -machine, the tests that have apply = true are also applied, on a disposable machine: an apply, a second plan that must have nothing to do, the assertions, then the removal of all that was made. Nothing asks before.",
+			},
+			options: []option{
+				{"machine", "HOST=[USER@]ADDRESS[:PORT]", "put this disposable machine, reached over SSH, in the place of a host; can be repeated"},
+				sshOption,
 			},
 			refused: []string{"unit", "var"},
 			details: []string{
 				"A test gives values to the variables and tells the conditions that the configuration must then meet. It exits with 1 when one fails.",
+				"No address of the files is used with -machine, and a host without a machine is an error. The state is a temporary one. What was made is removed after a failure or an interruption too; a second interruption stops at once and leaves it. What was there before the test and that it changes does not come back.",
+			},
+			examples: []example{
+				{"tofa -chdir=modules/motd test", "Run the tests of a module, without any machine."},
+				{"tofa -chdir=modules/motd test -machine web=root@10.0.0.5", "Also apply those that ask for it, on a machine that can be lost."},
 			},
 			related: []string{"validate"},
 			run:     withoutInput(test),

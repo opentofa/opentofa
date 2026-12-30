@@ -85,7 +85,7 @@ var agents fs.FS
 
 // connector returns what reaches the machines.
 func (s source) connector() transport.Connector {
-	return transport.Connector{SSHConfig: s.sshConfig, Agents: agents}
+	return transport.Connector{SSHConfig: s.sshConfig, Agents: agents, Shielded: s.trial != nil}
 }
 
 // addOptions adds the options that tell which plan is made.

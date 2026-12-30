@@ -46,6 +46,8 @@ type source struct {
 	saved *plan.Saved
 	// out is the file that gets the plan, empty for none.
 	out string
+	// trial is the test to apply, nil for the configuration itself.
+	trial *trial
 	// asJSON tells to show the plan as JSON, and nothing else on the output.
 	asJSON bool
 }
@@ -53,6 +55,9 @@ type source struct {
 func (s source) load(engine config.Engine) (*config.Config, hcl.Diagnostics) {
 	if s.saved != nil {
 		return s.saved.Configuration.Load(engine)
+	}
+	if s.trial != nil {
+		return s.trial.load(engine)
 	}
 	if s.unit != nil {
 		configuration, diags := s.stack.Load(s.unit, s.values, engine)
