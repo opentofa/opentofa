@@ -202,3 +202,30 @@ func TestPurgeIsDescribed(t *testing.T) {
 		t.Errorf("got %s, want one purge", got)
 	}
 }
+
+// TestPurgeOfASavedRemoval saves the removal of packages, one of which is purged.
+func TestPurgeOfASavedRemoval(t *testing.T) {
+	s := newServer(t)
+	s.apply(s.want([]string{"package.web: create"}, purgedWeb))
+	recorded, err := s.store.Read()
+	s.check(err)
+	sum, err := recorded.Sum()
+	s.check(err)
+	removal := func(blocks ...string) *Plan {
+		plan, diags := Destroy(s.load(blocks...), s.store, s.connect)
+		if diags.HasErrors() {
+			t.Fatal(diags)
+		}
+		t.Cleanup(func() { s.check(plan.Close()) })
+		return plan
+	}
+	saved, err := removal(purgedWeb).Save(s.configuration, sum, nil)
+	s.check(err)
+	if !saved.Options.Destroy || !strings.Contains(saved.Text, purgeText) || !strings.Contains(string(saved.JSON), `"purged":true`) {
+		t.Errorf("got %+v, want a removal that tells the purge", saved)
+	}
+	again := removal(purgedWeb)
+	s.check(saved.Check(again))
+	s.apply(again)
+	s.wantPurged("web", "lib")
+}
