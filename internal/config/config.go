@@ -26,6 +26,9 @@ type Config struct {
 	Locals    map[string]*Local
 	// Hosts holds the hosts by name.
 	Hosts map[string]*Host
+	// MaxRemoved holds how many of their hosts the blocks may lose at once, by name of
+	// block. Those that do not tell it are not there.
+	MaxRemoved map[string]MaxRemoved
 	// Modules holds the calls of modules by name.
 	Modules map[string]*Module
 	// Providers holds the providers by name.
@@ -130,21 +133,22 @@ func evaluate(files *reader, dir string, inputs map[string]string, values map[st
 func read(parser *reader, dir string) (config *Config, diags hcl.Diagnostics) {
 	defer func() { diags = config.withoutSecrets(diags) }()
 	config = &Config{
-		dir:       dir,
-		parser:    parser,
-		Files:     parser.Files(),
-		Modules:   map[string]*Module{},
-		Variables: map[string]*Variable{},
-		Locals:    map[string]*Local{},
-		Hosts:     map[string]*Host{},
-		Resources: map[string]*Resource{},
-		Data:      map[string]*Resource{},
-		Actions:   map[string]*Action{},
-		Outputs:   map[string]*Output{},
-		Providers: map[string]*Source{},
-		settings:  map[string]settings{},
-		trust:     map[string]trust{},
-		removed:   map[string]BlockRule{},
+		dir:        dir,
+		parser:     parser,
+		Files:      parser.Files(),
+		Modules:    map[string]*Module{},
+		Variables:  map[string]*Variable{},
+		Locals:     map[string]*Local{},
+		Hosts:      map[string]*Host{},
+		MaxRemoved: map[string]MaxRemoved{},
+		Resources:  map[string]*Resource{},
+		Data:       map[string]*Resource{},
+		Actions:    map[string]*Action{},
+		Outputs:    map[string]*Output{},
+		Providers:  map[string]*Source{},
+		settings:   map[string]settings{},
+		trust:      map[string]trust{},
+		removed:    map[string]BlockRule{},
 
 		RemoteStates: map[string]*RemoteState{},
 		Tunnels:      map[string]*Tunnel{},

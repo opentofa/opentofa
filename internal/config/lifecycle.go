@@ -351,7 +351,7 @@ func noLifecycle(block *hcl.Block) hcl.Diagnostics {
 	return hcl.Diagnostics{{
 		Severity: hcl.DiagError,
 		Summary:  "Unsupported block",
-		Detail:   fmt.Sprintf("Only a resource or a data source has a lifecycle, not a block %q.", block.Type),
+		Detail:   fmt.Sprintf("Only a resource, a data source or a host has a lifecycle, not a block %q.", block.Type),
 		Subject:  &content.Blocks[0].DefRange,
 	}}
 }

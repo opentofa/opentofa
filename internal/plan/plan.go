@@ -336,6 +336,9 @@ func compute(configuration *config.Config, store *state.Store, reached *machines
 	}
 	plan.Changes = append(plan.Changes, removed...)
 	diags = append(diags, plan.protected(removed)...)
+	if what.declared {
+		diags = append(diags, plan.refuseGone()...)
+	}
 	if diags.HasErrors() {
 		return nil, diags
 	}

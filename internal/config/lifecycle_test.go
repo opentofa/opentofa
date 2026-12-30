@@ -56,7 +56,7 @@ func TestLifecycleErrors(t *testing.T) {
 		{"an argument twice", inside("  lifecycle { ignore_matches = { content = [\"a\"], content = [\"b\"] } }"), "write all its expressions in one list", 5},
 		{"an argument in both", inside("  lifecycle {\n    ignore_changes = [content]\n    ignore_matches = { content = [\"a\"] }\n  }"), "ignore_changes already ignores the whole argument \"content\"", 7},
 		{"all and an argument", inside("  lifecycle {\n    ignore_matches = { content = [\"a\"] }\n    ignore_changes = all\n  }"), "keep it in one of the two", 6},
-		{"a host", "host \"me\" {\n  connection = \"local\"\n  lifecycle {}\n}\n", `Only a resource or a data source has a lifecycle, not a block "host"`, 3},
+		{"a tunnel", "tunnel \"a\" {\n  lifecycle {}\n}\n", `Only a resource, a data source or a host has a lifecycle, not a block "tunnel"`, 2},
 		{"an action", "action \"command\" \"a\" {\n  lifecycle {}\n}\n", `not a block "action"`, 2},
 		{"a module", "module \"a\" {\n  source = \"./a\"\n  lifecycle {}\n}\n", `not a block "module"`, 3},
 		{"the settings of a provider, that may have one", "provider \"test\" {\n  lifecycle {}\n}\n", "is not in a providers block", 1},

@@ -24,6 +24,8 @@ type Host struct {
 	Range hcl.Range
 
 	repetition repetition
+	// maxRemoved is the limit of the block, nil without any.
+	maxRemoved hcl.Expression
 }
 
 // The connections to a host.
@@ -160,6 +162,7 @@ var hostSchema = &hcl.BodySchema{
 		{Name: hostKeyName},
 		{Name: labelsName},
 	},
+	Blocks: []hcl.BlockHeaderSchema{lifecycleHeader},
 }
 
 var resourceSchema = &hcl.BodySchema{
@@ -206,7 +209,7 @@ func (c *Config) decode(content *hcl.BodyContent) hcl.Diagnostics {
 			continue
 		}
 		// The settings of a provider are its own: they may have such a block.
-		if block.Type != "resource" && block.Type != "provider" && block.Type != dataRoot && block.Type != removedRoot {
+		if block.Type != "resource" && block.Type != "provider" && block.Type != dataRoot && block.Type != removedRoot && block.Type != "host" {
 			if lifecycleDiags := noLifecycle(block); lifecycleDiags.HasErrors() {
 				diags = append(diags, lifecycleDiags...)
 				continue
@@ -250,7 +253,9 @@ func (c *Config) decodeHost(block *hcl.Block) hcl.Diagnostics {
 	diags = append(diags, contentDiags...)
 	times, timesDiags := decodeRepetition(repeated)
 	diags = append(diags, timesDiags...)
-	host := &Host{Name: block.Labels[0], Attributes: content.Attributes, Range: block.DefRange, repetition: times}
+	maxRemoved, lifecycleDiags := decodeHostLifecycle(content.Blocks, times)
+	diags = append(diags, lifecycleDiags...)
+	host := &Host{Name: block.Labels[0], Attributes: content.Attributes, Range: block.DefRange, repetition: times, maxRemoved: maxRemoved}
 	if previous, ok := c.Hosts[host.Name]; ok {
 		return append(diags, duplicate(host.Address(), host.Range, previous.Range))
 	}

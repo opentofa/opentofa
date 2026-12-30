@@ -250,11 +250,22 @@ func (r *resolver) addNodes() hcl.Diagnostics {
 	r.Hosts, r.Resources, r.Actions = map[string]*Host{}, map[string]*Resource{}, map[string]*Action{}
 	for _, block := range hosts {
 		used := expressions(block.Attributes)
+		all := used
+		if block.maxRemoved != nil {
+			all = append(slices.Clone(used), block.maxRemoved)
+		}
 		r.nodes[block.Address()] = node{
 			declared:    block.Range,
 			repetition:  block.repetition,
-			expressions: used,
+			expressions: all,
 			evaluate: func(known scope) (cty.Value, hcl.Diagnostics) {
+				if block.maxRemoved != nil {
+					limit, diags := evaluateMaxRemoved(known, block.maxRemoved)
+					if diags.HasErrors() {
+						return cty.DynamicVal, diags
+					}
+					r.MaxRemoved[block.Name] = limit
+				}
 				return r.repeat(known, block.repetition, func(one instance, known scope) (cty.Value, hcl.Diagnostics) {
 					host := *block
 					host.Name += one.suffix

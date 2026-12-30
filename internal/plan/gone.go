@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/hashicorp/hcl/v2"
+
 	"github.com/opentofa/opentofa/internal/config"
 )
 
@@ -107,4 +109,25 @@ func (p *Plan) showGone(text *strings.Builder) {
 		fmt.Fprintf(text, "  %s\n", block.text())
 	}
 	text.WriteString("\n")
+}
+
+// refuseGone refuses a plan that takes more hosts away from a block than its max_removed
+// allows: an inventory that answers a part of the hosts, or none, must not empty the others.
+func (p *Plan) refuseGone() hcl.Diagnostics {
+	var diags hcl.Diagnostics
+	for _, block := range p.findGone() {
+		limit, ok := p.configuration.MaxRemoved[strings.TrimPrefix(block.Block, "host.")]
+		if !ok {
+			continue
+		}
+		if !limit.Known {
+			diags = append(diags, failure("Too many hosts leave", fmt.Errorf("max_removed is not known yet, and these are no longer declared: %s", block.text()), limit.Range.Ptr()))
+			continue
+		}
+		allowed := Limit{Number: limit.Number, Percent: limit.Percent}
+		if !allowed.allows(len(block.Hosts), block.Known) {
+			diags = append(diags, failure("Too many hosts leave", fmt.Errorf("these are no longer declared, and max_removed allows %s: %s. Look at what gives the hosts first: an inventory may have answered a part of them. If they must leave, raise max_removed, or stop managing them without changing them, with tofa state rm host.NAME", allowed, block.text()), limit.Range.Ptr()))
+		}
+	}
+	return diags
 }
