@@ -76,7 +76,25 @@ func (File) Object(arguments map[string]string) *Object {
 
 // Read returns the file at a path, nil when there is none.
 func (File) Read(root, path string) (*Object, error) {
-	target := filepath.Join(root, path)
+	file, err := openFile(root, path)
+	if err != nil || file == nil {
+		return nil, err
+	}
+	defer func() { _ = file.Close() }()
+	info, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	content, err := io.ReadAll(file)
+	if err != nil {
+		return nil, err
+	}
+	attributes, err := withOwner(root, info, map[string]string{"path": path, "mode": octal(info.Mode())})
+	return &Object{Attributes: attributes, Content: content}, err
+}
+
+// openFile opens the regular file at a path, nil when there is none.
+func openFile(root, path string) (*os.File, error) {
 	directory, name, err := place(root, path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -85,34 +103,7 @@ func (File) Read(root, path string) (*Object, error) {
 		return nil, err
 	}
 	defer func() { _ = directory.Close() }()
-	info, err := directory.Lstat(name)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("%s exists and is not a regular file", target)
-	}
-	// It may have become something else since: it is what was opened that is read.
-	file, err := directory.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = file.Close() }()
-	if info, err = file.Stat(); err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("%s exists and is not a regular file", target)
-	}
-	content, err := io.ReadAll(file)
-	if err != nil {
-		return nil, err
-	}
-	attributes, err := withOwner(root, info, map[string]string{"path": path, "mode": octal(info.Mode())})
-	return &Object{Attributes: attributes, Content: content}, err
+	return openRegular(directory, name, filepath.Join(root, path))
 }
 
 // Write replaces the file at once: a reader sees the old content or the new

@@ -4,6 +4,7 @@
 package resource
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -67,6 +68,70 @@ restart:
 func openPlace(directory, name string) (*os.Root, string, error) {
 	opened, err := os.OpenRoot(directory)
 	return opened, name, err
+}
+
+// openRegular opens the regular file that has a name in a directory, nil when there
+// is none. The target is how errors name it.
+func openRegular(directory *os.Root, name, target string) (*os.File, error) {
+	info, err := directory.Lstat(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s exists and is not a regular file", target)
+	}
+	// It may have become something else since: it is what was opened that counts.
+	file, err := stillRegular(directory.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0))
+	if err != nil {
+		return nil, err
+	}
+	if err := hasName(directory, name, file); err != nil {
+		return nil, errors.Join(err, file.Close())
+	}
+	return file, nil
+}
+
+// openDirectory opens the directory that has a name in another one.
+func openDirectory(directory *os.Root, name string) (*os.File, error) {
+	opened, err := directory.OpenFile(name, os.O_RDONLY|syscall.O_DIRECTORY, 0)
+	if err != nil {
+		return nil, err
+	}
+	if err := hasName(directory, name, opened); err != nil {
+		return nil, errors.Join(err, opened.Close())
+	}
+	return opened, nil
+}
+
+// hasName tells whether an opened file is the one that has a name, and not one where a
+// link leads. A root follows the links that stay in it, even with O_NOFOLLOW.
+func hasName(directory *os.Root, name string, opened *os.File) error {
+	info, err := opened.Stat()
+	if err != nil {
+		return err
+	}
+	if named, err := directory.Lstat(name); err != nil || !os.SameFile(info, named) {
+		return errors.Join(fmt.Errorf("%s is a link, or was replaced while it was opened", opened.Name()), err)
+	}
+	return nil
+}
+
+// stillRegular closes an opened file that is not a regular one.
+func stillRegular(file *os.File, err error) (*os.File, error) {
+	if err != nil {
+		return nil, err
+	}
+	info, err := file.Stat()
+	if err == nil && !info.Mode().IsRegular() {
+		err = fmt.Errorf("%s is not a regular file", file.Name())
+	}
+	if err != nil {
+		return nil, errors.Join(err, file.Close())
+	}
+	return file, nil
 }
 
 // onlyOurs tells that only root, or the account that runs this, changes what a

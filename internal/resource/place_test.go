@@ -61,6 +61,10 @@ func TestLinkOfAnotherAccount(t *testing.T) {
 		t.Errorf("got %v (%v), want the rights that it had", info, err)
 	}
 
+	// Its rights are not those of a link that leads to it.
+	if err := (Directory{}).Write(root, Directory{}.Object(map[string]string{"path": "/home/app/inside", "mode": "0700"})); err == nil {
+		t.Error("the rights were changed through a link")
+	}
 	// A link that stays in the directory is the business of its owner.
 	if err := (File{}).Write(root, file("/home/app/inside/new")); err != nil {
 		t.Fatal(err)
