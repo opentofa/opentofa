@@ -32,7 +32,9 @@ type command struct {
 	refused  []string
 	examples []example
 	// related are the names of the commands that the manual page also refers to.
-	related     []string
+	related []string
+	// lines tells that the command can write what it tells as lines of JSON.
+	lines       bool
 	subcommands []*command
 	// run is nil for a command that only has subcommands. Its exit code is then alone, as
 	// with tofu, whose groups do not all have the same.
@@ -86,6 +88,19 @@ func branches(list []*command, found func(one *command, args []string)) []*cli.C
 	return commands
 }
 
+// commandNamed returns the command of a list, or of their subcommands, that has a name.
+func commandNamed(list []*command, name string) *command {
+	for _, one := range list {
+		if one.name == name {
+			return one
+		}
+		if found := commandNamed(one.subcommands, name); found != nil {
+			return found
+		}
+	}
+	return nil
+}
+
 // word returns the last word of the name of a command.
 func (c *command) word() string { return c.name[strings.LastIndex(c.name, " ")+1:] }
 
@@ -104,7 +119,7 @@ func (c *command) do(args []string, stdin io.Reader, stdout, stderr io.Writer) i
 		}
 		return printTo(stdout, c.help())
 	case misused:
-		_ = printTo(stderr, "\nUsage: "+c.synopsis()+"\nFor more help: tofa "+c.name+" -help\n")
+		_ = printTo(quiet(stderr), "\nUsage: "+c.synopsis()+"\nFor more help: tofa "+c.name+" -help\n")
 		return ExitError
 	default:
 		return code
@@ -138,6 +153,10 @@ func parse(flags *flagSet, args []string, stderr io.Writer, subcommands ...*cli.
 		addNoColor(flags)
 	} else {
 		addCommon(flags, viewOf(stderr))
+		if one := commandNamed(commands(), flags.name); one != nil && one.lines {
+			flags.BoolVar(&viewOf(stderr).eventsOut, "json")
+			flags.StringVar(&viewOf(stderr).eventsFile, "json-into")
+		}
 	}
 	if whenParsed != nil {
 		whenParsed(flags)
@@ -147,6 +166,9 @@ func parse(flags *flagSet, args []string, stderr io.Writer, subcommands ...*cli.
 		return helpAsked, false
 	case err != nil:
 		return usageError(stderr, err.Error()), false
+	}
+	if err := viewOf(stderr).openEvents(); err != nil {
+		return failure(stderr, err), false
 	}
 	return ExitOK, true
 }

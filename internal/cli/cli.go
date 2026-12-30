@@ -5,6 +5,8 @@
 package cli
 
 import (
+	"github.com/hashicorp/hcl/v2"
+
 	"fmt"
 	"io"
 	"os"
@@ -106,6 +108,8 @@ func printTo(w io.Writer, text string) int {
 // usageError reports a mistake in the command line. The caller of the command adds how
 // to use it.
 func usageError(stderr io.Writer, message string) int {
+	tellDiagnostics(stderr, hcl.Diagnostics{{Severity: hcl.DiagError, Summary: message}})
+	stderr = quiet(stderr)
 	_, _ = fmt.Fprintf(stderr, "%s %s\n", paint(stderr, red, "tofa:"), message)
 	return misused
 }

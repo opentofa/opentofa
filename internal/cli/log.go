@@ -24,8 +24,8 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	defer stop()
 	start, command := time.Now(), ""
-	colors, shown := !disablesColor(args), &view{eachError: true}
-	stdout, stderr = screen{raw(stdout), colors && hasColors(stdout), shown}, screen{raw(stderr), colors && hasColors(stderr), shown}
+	colors, shown := !disablesColor(args), &view{eachError: true, stdout: raw(stdout)}
+	stdout, stderr = screen{Writer: raw(stdout), colors: colors && hasColors(stdout), view: shown, said: &messages{}}, screen{Writer: raw(stderr), colors: colors && hasColors(stderr), view: shown, said: &messages{}, isError: true}
 	given := parseGlobal(args, stderr)
 	// The arguments may hold secrets.
 	if given.command != nil {
@@ -33,6 +33,10 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	logging.Info("command started", "command", command, "version", version.Version, "platform", runtime.GOOS+"_"+runtime.GOARCH)
 	code := exitCode(given.execute(stdin, stdout, stderr))
+	if err := shown.end(); err != nil && code == ExitOK {
+		_, _ = fmt.Fprintf(raw(stderr), "tofa: %s\n", err)
+		code = ExitError
+	}
 	logging.Info("command ended", "command", command, "code", code, logging.Since(start))
 	return code
 }

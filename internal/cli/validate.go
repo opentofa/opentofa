@@ -165,19 +165,27 @@ func (v *validity) add(from source, diags hcl.Diagnostics) {
 		return first.Start.Byte - second.Start.Byte
 	})
 	for _, one := range diags {
-		shown := diagnostic{Severity: "error", Summary: one.Summary, Detail: one.Detail}
+		shown := diagnosticOf(one)
 		if one.Severity == hcl.DiagWarning {
-			shown.Severity = "warning"
 			v.Warnings++
 		} else {
 			v.Errors++
-		}
-		if one.Subject != nil {
-			shown.Range = &fileRange{Filename: one.Subject.Filename, Start: position(one.Subject.Start), End: position(one.Subject.End)}
 		}
 		if from.unit != nil {
 			shown.Unit = from.unit.Name
 		}
 		v.Diagnostics = append(v.Diagnostics, shown)
 	}
+}
+
+// diagnosticOf returns a diagnostic for other programs.
+func diagnosticOf(one *hcl.Diagnostic) diagnostic {
+	shown := diagnostic{Severity: "error", Summary: one.Summary, Detail: one.Detail}
+	if one.Severity == hcl.DiagWarning {
+		shown.Severity = "warning"
+	}
+	if one.Subject != nil {
+		shown.Range = &fileRange{Filename: one.Subject.Filename, Start: position(one.Subject.Start), End: position(one.Subject.End)}
+	}
+	return shown
 }

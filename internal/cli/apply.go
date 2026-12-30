@@ -10,6 +10,8 @@ import (
 	"io"
 	"strings"
 
+	"github.com/hashicorp/hcl/v2"
+
 	"github.com/opentofa/opentofa/internal/config"
 	"github.com/opentofa/opentofa/internal/plan"
 	"github.com/opentofa/opentofa/internal/state"
@@ -97,6 +99,9 @@ func change(command string, planned planner, args []string, stdin io.Reader, std
 	from.asks, from.tolerant = !*confirmed, command != "run"
 	if planned == nil {
 		planned = from.options.Plan
+	}
+	if viewOf(stderr).onlyEvents && !*confirmed && flags.NArg() <= count {
+		return usageError(stderr, "with -json, nothing can be asked: "+command+" needs -auto-approve"+orPlan(command))
 	}
 	if command == "apply" && flags.NArg() == 1 {
 		if isDirectory(flags.Arg(0)) {
@@ -226,10 +231,13 @@ func changeIn(saved *state.Store, command string, planned planner, from source, 
 		}
 	}
 	count := 0
+	var done []state.EntryChange
 	err = changes.Apply(func(change *plan.Change) {
 		count++
+		done = append(done, change.Entry())
 		saved.Tell(change.Entry())
-		progress(stdout, fmt.Sprintf("%s: %s\n", change.Address, paint(stdout, actionStyle(change.Action), string(change.Action)+" done")))
+		tellChange(stdout, lineApplied, change.Entry())
+		progress(quiet(stdout), fmt.Sprintf("%s: %s\n", change.Address, paint(stdout, actionStyle(change.Action), string(change.Action)+" done")))
 	})
 	err = errors.Join(err, saved.End(resultOf(err), changes.Entries(true)))
 	if from.halted != nil && errors.Is(err, plan.ErrWaveFailed) {
@@ -239,7 +247,9 @@ func changeIn(saved *state.Store, command string, planned planner, from source, 
 		return failure(stderr, err)
 	}
 	if count > 0 {
-		if code := printTo(stdout, paint(stdout, green, fmt.Sprintf("Changes applied: %d.\n", count))); code != ExitOK {
+		message := fmt.Sprintf("Changes applied: %d.", count)
+		tellSummary(stdout, command, message, done)
+		if code := printTo(quiet(stdout), paint(stdout, green, message+"\n")); code != ExitOK {
 			return code
 		}
 		if code := printTo(stdout, changes.Rest()); code != ExitOK {
@@ -249,18 +259,31 @@ func changeIn(saved *state.Store, command string, planned planner, from source, 
 	if command != "apply" || len(changes.Outputs()) == 0 {
 		return from.complete(changes, stderr)
 	}
-	if code := printTo(stdout, paint(stdout, bold, "\nOutputs:\n")); code != ExitOK {
+	tellOutputs(stdout, changes.Outputs())
+	if code := printTo(quiet(stdout), paint(stdout, bold, "\nOutputs:\n")); code != ExitOK {
 		return code
 	}
-	if err := plan.ShowOutputs(stdout, changes.Outputs()); err != nil {
+	if err := plan.ShowOutputs(quiet(stdout), changes.Outputs()); err != nil {
 		return failure(stderr, err)
 	}
 	return from.complete(changes, stderr)
 }
 
+func orPlan(command string) string {
+	if command == "apply" {
+		return ", or a saved plan"
+	}
+	return ""
+}
+
 // confirm asks whether to go on; only yes is a yes.
 func confirm(stdin io.Reader, stdout io.Writer, question string) bool {
-	if printTo(stdout, paint(stdout, bold, question)+" ") != ExitOK {
+	if viewOf(stdout).onlyEvents {
+		_ = printTo(stdout, "This needs a yes, and -json asks nothing: give the option that confirms it.\n")
+		return false
+	}
+	tell(stdout, "info", question, "", nil)
+	if printTo(quiet(stdout), paint(stdout, bold, question)+" ") != ExitOK {
 		return false
 	}
 	answer, _ := bufio.NewReader(stdin).ReadString('\n')
@@ -272,6 +295,9 @@ func failure(stderr io.Writer, err error) int {
 	if errors.As(err, &mistake) {
 		return report(stderr, &config.Config{Files: mistake.files}, mistake.Diagnostics)
 	}
-	_, _ = fmt.Fprintf(stderr, "%s %s\n", paint(stderr, red, "tofa:"), harmless(err.Error()))
+	message := harmless(err.Error())
+	tellDiagnostics(stderr, hcl.Diagnostics{{Severity: hcl.DiagError, Summary: message}})
+	stderr = quiet(stderr)
+	_, _ = fmt.Fprintf(stderr, "%s %s\n", paint(stderr, red, "tofa:"), message)
 	return ExitError
 }

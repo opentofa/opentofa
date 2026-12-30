@@ -29,6 +29,13 @@ type screen struct {
 	io.Writer
 	colors bool
 	view   *view
+	// unit is the unit of a stack that writes, empty for none, and isError tells that the
+	// output is the one of the errors. said is the line that has no end yet.
+	unit    string
+	isError bool
+	said    *messages
+	// quiet tells that what is written has events of its own.
+	quiet bool
 }
 
 // hasColors tells whether an output shows colors: it is a terminal and nothing disables
@@ -68,7 +75,7 @@ func has(args []string, wanted string) bool {
 
 func colored(w io.Writer) bool {
 	shown, ok := w.(screen)
-	return ok && shown.colors
+	return ok && shown.colors && (shown.view == nil || !shown.view.onlyEvents)
 }
 
 // plain returns an output without its colors.

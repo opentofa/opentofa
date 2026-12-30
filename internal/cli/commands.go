@@ -47,7 +47,7 @@ const aboutWaves = "With -wave, a machine failed when one of its changes or acti
 func commands() []*command {
 	return []*command{
 		{
-			name: "init", main: true, arguments: "[options]",
+			lines: true, name: "init", main: true, arguments: "[options]",
 			summary: "install the published providers and the remote modules of a configuration",
 			description: []string{
 				aboutStack,
@@ -123,7 +123,7 @@ func commands() []*command {
 			run:     withoutInput(showPlan),
 		},
 		{
-			name: "apply", main: true, arguments: "[options] [PLAN]",
+			lines: true, name: "apply", main: true, arguments: "[options] [PLAN]",
 			summary: "show the changes, ask for a confirmation and make them",
 			description: []string{
 				aboutUnits + " Given a PLAN that tofa plan saved, make its changes without asking.",
@@ -146,7 +146,7 @@ func commands() []*command {
 			run:     apply,
 		},
 		{
-			name: "destroy", main: true, arguments: "[options]",
+			lines: true, name: "destroy", main: true, arguments: "[options]",
 			summary: "remove all that is managed, once confirmed",
 			description: []string{
 				"The units of a stack are taken backwards, and at the same time when they do not depend on each other.",
@@ -260,7 +260,7 @@ func commands() []*command {
 			run:     format,
 		},
 		{
-			name: "force-unlock", arguments: "[options] ID",
+			lines: true, name: "force-unlock", arguments: "[options] ID",
 			summary: "remove the lock of a state, once confirmed",
 			description: []string{
 				"ID is the one of the lock, which the command that finds it shows. Only a state in a bucket needs it: the lock of a local one ends with its command. Check first that the command no longer runs.",
@@ -274,7 +274,7 @@ func commands() []*command {
 		},
 
 		{
-			name: "get", arguments: "[options]",
+			lines: true, name: "get", arguments: "[options]",
 			summary: "install the remote modules of a configuration, without its providers",
 			description: []string{
 				aboutStack,
@@ -337,7 +337,7 @@ func commands() []*command {
 			run:     withoutInput(showHistory),
 		},
 		{
-			name: "import", arguments: "[options] ADDRESS ID",
+			lines: true, name: "import", arguments: "[options] ADDRESS ID",
 			summary: "start managing an object of a provider that already exists",
 			description: []string{
 				"ADDRESS is the one of a declared resource, and ID what its provider names the object by. The object is not changed.",
@@ -372,7 +372,7 @@ func commands() []*command {
 			},
 		},
 		{
-			name: "login", arguments: "[options] HOST",
+			lines: true, name: "login", arguments: "[options] HOST",
 			summary: "keep the token of a registry of providers",
 			description: []string{
 				"HOST is the one of the registry, such as registry.example.org. The token is typed, without being shown, or read from the standard input. It is only sent to this host, over HTTPS.",
@@ -387,7 +387,7 @@ func commands() []*command {
 			run:     login,
 		},
 		{
-			name: "logout", arguments: "[options] HOST",
+			lines: true, name: "logout", arguments: "[options] HOST",
 			summary: "forget the token of a registry of providers",
 			description: []string{
 				"The token is removed from this computer only: it is still valid until the registry revokes it.",
@@ -435,7 +435,7 @@ func commands() []*command {
 			run:     withoutInput(showProviders),
 			subcommands: []*command{
 				{
-					name: "providers lock", arguments: "[options] [PROVIDER...]",
+					lines: true, name: "providers lock", arguments: "[options] [PROVIDER...]",
 					summary: "add the hashes of the providers for other platforms to the lock file",
 					description: []string{
 						"Each PROVIDER is an address such as hashicorp/random; all of them without any. The providers are downloaded and checked, then thrown away: init installs them.",
@@ -451,7 +451,7 @@ func commands() []*command {
 					run:     withoutInput(lockProviders),
 				},
 				{
-					name: "providers mirror", arguments: "[options] TARGET",
+					lines: true, name: "providers mirror", arguments: "[options] TARGET",
 					summary: "copy the providers to a directory, to use them without a network",
 					description: []string{
 						"TARGET gets them as the cache of tofa has them: with TOFA_CACHE_DIR=TARGET, init takes them there. Their hashes are added to .tofa.lock.hcl.",
@@ -497,7 +497,7 @@ func commands() []*command {
 			run:     withoutInput(push),
 		},
 		{
-			name: "refresh", arguments: "[options]",
+			lines: true, name: "refresh", arguments: "[options]",
 			summary: "record in the state what is there, without changing it",
 			description: []string{
 				aboutUnits,
@@ -556,7 +556,7 @@ func commands() []*command {
 			subcommands: stateCommands(),
 		},
 		{
-			name: "taint", arguments: "[options] ADDRESS",
+			lines: true, name: "taint", arguments: "[options] ADDRESS",
 			summary: "make the next apply replace an object",
 			description: []string{
 				"ADDRESS is the one of an instance, as state list shows it. Only the state is changed now. What was there before tofa managed it cannot be replaced.",
@@ -572,7 +572,7 @@ func commands() []*command {
 			run:     withoutInput(taint),
 		},
 		{
-			name: "test", arguments: "[options]",
+			lines: true, name: "test", arguments: "[options]",
 			summary: "run the tests of a configuration or of a module, without any machine unless one is named",
 			description: []string{
 				"The tests of a configuration are in its directory named tests.",
@@ -596,7 +596,7 @@ func commands() []*command {
 		},
 
 		{
-			name: "untaint", arguments: "[options] ADDRESS",
+			lines: true, name: "untaint", arguments: "[options] ADDRESS",
 			summary: "keep an object that the next apply would replace",
 			description: []string{
 				"It takes taint back. It also keeps an object whose creation failed, once it is known to be right.",
@@ -631,7 +631,7 @@ func commands() []*command {
 			related: []string{"state", "init"},
 			subcommands: []*command{
 				{
-					name: "workspace delete", arguments: "[options] NAME",
+					lines: true, name: "workspace delete", arguments: "[options] NAME",
 					summary: "delete a workspace and its state",
 					description: []string{
 						"What it manages is not removed: a workspace that still manages something is refused. The default workspace and the selected one cannot be deleted.",
@@ -644,7 +644,7 @@ func commands() []*command {
 					run:     withoutInput(deleteWorkspace),
 				},
 				{
-					name: "workspace list", arguments: "[options]",
+					lines: true, name: "workspace list", arguments: "[options]",
 					summary: "list the workspaces, with a star before the one that is used",
 					description: []string{
 						"They are those that this computer knows and, for a state in a bucket, those that have a state there.",
@@ -653,7 +653,7 @@ func commands() []*command {
 					run:     withoutInput(listWorkspaces),
 				},
 				{
-					name: "workspace new", arguments: "[options] NAME",
+					lines: true, name: "workspace new", arguments: "[options] NAME",
 					summary: "create a workspace and select it",
 					description: []string{
 						"Its state is empty: the next apply creates all that the configuration declares, or adopts what is already right.",
@@ -668,7 +668,7 @@ func commands() []*command {
 					run:     withoutInput(newWorkspace),
 				},
 				{
-					name: "workspace select", arguments: "[options] NAME",
+					lines: true, name: "workspace select", arguments: "[options] NAME",
 					summary: "have the next commands work on a workspace",
 					description: []string{
 						"The choice is kept on this computer, next to the state. TOFA_WORKSPACE goes before it.",

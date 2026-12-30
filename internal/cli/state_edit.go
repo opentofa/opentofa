@@ -79,7 +79,8 @@ func listState(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	for _, address := range addresses {
-		if code := printTo(stdout, harmless(address)+"\n"); code != ExitOK {
+		tell(stdout, "info", harmless(address), lineAddress, nil)
+		if code := printTo(quiet(stdout), harmless(address)+"\n"); code != ExitOK {
 			return code
 		}
 	}

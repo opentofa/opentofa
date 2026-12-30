@@ -219,7 +219,8 @@ func makePlan(planned planner, recall bool, from source, store *state.Store, std
 	} else if err == nil {
 		var text strings.Builder
 		if err = changes.Show(&text); err == nil {
-			_, err = io.WriteString(stdout, paintPlan(stdout, text.String()))
+			tellPlan(stdout, changes)
+			_, err = io.WriteString(quiet(stdout), paintPlan(stdout, text.String()))
 		}
 	}
 	if err == nil && (from.out != "" || from.keep != nil) {
@@ -246,6 +247,15 @@ func makePlan(planned planner, recall bool, from source, store *state.Store, std
 		from.tellChanges()
 	}
 	return changes, ExitOK
+}
+
+// tellPlan writes the events of a plan.
+func tellPlan(stdout io.Writer, changes *plan.Plan) {
+	list := changes.Entries(false)
+	for _, one := range list {
+		tellChange(stdout, linePlanned, one)
+	}
+	tellSummary(stdout, "plan", strings.TrimSpace(changes.Summary()), list)
 }
 
 // describePlan writes a plan as JSON.

@@ -24,6 +24,16 @@ type view struct {
 	concise bool
 	// eachWarning and eachError show the diagnostics that have the same summary one by one.
 	eachWarning, eachError bool
+	// sensitive shows the sensitive values.
+	sensitive bool
+	// events are the lines of JSON, nil without any: on the output, stdout, or in a file.
+	// onlyEvents tells that they come instead of the texts.
+	events      *events
+	onlyEvents  bool
+	eventsOut   bool
+	eventsFile  string
+	closeEvents func() error
+	stdout      io.Writer
 }
 
 // viewOf returns the view of an output, a new one for an output that has none.
@@ -139,6 +149,8 @@ func report(stderr io.Writer, configuration *config.Config, diags hcl.Diagnostic
 		code = ExitError
 	}
 	shown = view.consolidated(shown)
+	tellDiagnostics(stderr, shown)
+	stderr = quiet(stderr)
 	if view.compact && code == ExitOK && len(shown) > 0 {
 		text := paint(stderr, yellow, "Warnings:") + "\n"
 		for _, one := range shown {

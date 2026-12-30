@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"io"
 	"slices"
+	"strings"
 	"sync"
 )
 
@@ -88,9 +89,13 @@ func (b *block) add(isError bool, text []byte) {
 }
 
 // stdout and stderr return the outputs of the unit, with the colors of the real ones.
-func (b *block) stdout() io.Writer { return like(b.of.stdout, blockWriter{b, false}) }
+func (b *block) stdout() io.Writer {
+	return ofUnit(like(b.of.stdout, blockWriter{b, false}), strings.TrimPrefix(b.title, "unit."))
+}
 
-func (b *block) stderr() io.Writer { return like(b.of.stderr, blockWriter{b, true}) }
+func (b *block) stderr() io.Writer {
+	return ofUnit(like(b.of.stderr, blockWriter{b, true}), strings.TrimPrefix(b.title, "unit."))
+}
 
 func like(output, w io.Writer) io.Writer {
 	shown, ok := output.(screen)
@@ -189,7 +194,8 @@ func (b *blocks) write(to io.Writer, text []byte) {
 	if len(text) == 0 || b.failed != nil {
 		return
 	}
-	_, b.failed = to.Write(text)
+	// The units have written the events.
+	_, b.failed = quiet(to).Write(text)
 }
 
 // ask has the unit ask a question, which the function does, and returns the answer. The

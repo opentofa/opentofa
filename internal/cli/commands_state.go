@@ -9,7 +9,7 @@ var trialOption = option{"dry-run", "", "only tell what would be done"}
 func stateCommands() []*command {
 	return []*command{
 		{
-			name: "state list", arguments: "[options] [ADDRESS...]",
+			lines: true, name: "state list", arguments: "[options] [ADDRESS...]",
 			summary: "list the addresses of what is managed",
 			description: []string{
 				"With an ADDRESS, list only what it names: a resource with its instances, such as file.motd, what a module has, such as module.web, or what is on a host, such as host.web1. An address that names nothing is an error.",
@@ -23,7 +23,7 @@ func stateCommands() []*command {
 			run:     withoutInput(listState),
 		},
 		{
-			name: "state mv", arguments: "[options] SOURCE DESTINATION",
+			lines: true, name: "state mv", arguments: "[options] SOURCE DESTINATION",
 			summary: "give another address to what is managed",
 			description: []string{
 				"SOURCE is the address of a resource, with all its instances or with the key of one, of an action or of a module. The type stays the same. What depends on it follows. Nothing else is changed: the configuration must have the new address.",
@@ -57,7 +57,7 @@ func stateCommands() []*command {
 			run:     withoutInput(pullState),
 		},
 		{
-			name: "state push", arguments: "[options] FILE",
+			lines: true, name: "state push", arguments: "[options] FILE",
 			summary: "replace the whole state by the one of a file",
 			description: []string{
 				"FILE is what state pull wrote, one of the copies in .tofa/backups, or a state in clear. Given -, it is read from the standard input. A state that is older, or the one of something else, is refused.",
@@ -74,7 +74,7 @@ func stateCommands() []*command {
 			run:     pushState,
 		},
 		{
-			name: "state replace-provider", arguments: "[options] FROM TO",
+			lines: true, name: "state replace-provider", arguments: "[options] FROM TO",
 			summary: "give the objects of a provider to another one, once confirmed",
 			description: []string{
 				"FROM and TO are the names that the configuration gives to the providers, such as random, and not their addresses: the state only has the names.",
@@ -89,7 +89,7 @@ func stateCommands() []*command {
 			run: replaceProvider,
 		},
 		{
-			name: "state rm", arguments: "[options] ADDRESS...",
+			lines: true, name: "state rm", arguments: "[options] ADDRESS...",
 			summary: "stop managing resources, without reaching the machines",
 			description: []string{
 				"Each ADDRESS is one that state list knows: a resource with its instances, such as file.motd, a module or a host, such as host.web1. Nothing is deleted: only the state changes.",

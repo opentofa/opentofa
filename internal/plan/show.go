@@ -42,6 +42,9 @@ func (p *Plan) Show(w io.Writer) error {
 	return err
 }
 
+// Summary tells how many changes of each kind there are.
+func (p *Plan) Summary() string { return p.countChanges() }
+
 func (p *Plan) summary() string { return p.countChanges() + p.countAside() + p.countLeft() }
 
 func (p *Plan) countChanges() string {

@@ -141,7 +141,8 @@ func listWorkspaces(args []string, stdout, stderr io.Writer) int {
 		}
 		text += mark + name + "\n"
 	}
-	return printTo(stdout, text)
+	tell(stdout, "info", "Workspaces", lineWorkspaces, map[string]any{"workspaces": names, "current_workspace": current})
+	return printTo(quiet(stdout), text)
 }
 
 func showWorkspace(args []string, stdout, stderr io.Writer) int {
