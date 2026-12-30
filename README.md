@@ -98,7 +98,7 @@ resource "file" "motd" {
 | --- | --- | --- |
 | `variable "NAME"` | `type`, `default`, `description`, `sensitive` and `validation` blocks, all optional | `var.NAME` |
 | `locals` | any named values | `local.NAME` |
-| `host "NAME"` | `connection` (`"ssh"`, the default, or `"local"`), `address` (required unless local), `user`, `port` | `host.NAME` |
+| `host "NAME"` | `connection` (`"ssh"`, the default, or `"local"`), `address` (required unless local), `user`, `port`, [`host_key`](#key-of-a-host) | `host.NAME` |
 | `removed` | [what to do with a resource that is no longer declared](#objects-that-stay): `from` and `lifecycle` | |
 | `resource "TYPE" "NAME"` | `host`, optionally `depends_on`, `privileged`, `rollback`, `create_only` and a [`lifecycle`](#arguments-that-change-by-themselves) block, and the arguments of the type | `TYPE.NAME` |
 | `action "TYPE" "NAME"` | `host`, optionally `triggered_by`, `privileged` and `rollback`, and the arguments of the type | |
@@ -2189,8 +2189,8 @@ A host is reached with the `ssh` command of the computer that runs
 tofa, so its configuration, its `ssh-agent` and its jump hosts apply. `user`
 and `port` replace those of the SSH configuration, and `-ssh-config` gives
 another configuration file to `plan`, `apply` and `destroy`. Nothing is ever asked: the
-key of the host must already be known, and a key with a passphrase must be in
-the `ssh-agent`.
+key of the host must already be known, or [declared](#key-of-a-host), and a key with a
+passphrase must be in the `ssh-agent`.
 
 For the time of the command, tofa copies a small program, the agent, to
 a temporary directory of the host, and deletes it at the end, also when the
@@ -2207,6 +2207,47 @@ A host whose connection is `"local"` is the computer that runs tofa.
 A resource whose host changes is deleted from the old machine. Renaming a host
 that keeps its address changes nothing on the machine. The resources of a host
 that is no longer declared are deleted too: the host must still be reachable.
+
+### Key of a host
+
+`host_key` is the fingerprint of the key that the SSH server of the machine must show.
+A machine that was just installed can then be reached without a change of the
+`known_hosts` file: read the fingerprint on the machine itself, such as on its console.
+
+```hcl
+host "web1" {
+  address  = "10.0.0.11"
+  host_key = "SHA256:QzNuVrA/7kLJ0Zq8sWm3YtXcVb5nDf1gHj2kPo9iUeE"
+}
+```
+
+`ssh-keygen -l -f /etc/ssh/ssh_host_ed25519_key.pub` shows it, on the machine. Only
+SHA256 is accepted. A list has several fingerprints, and any of them is enough: to
+replace the key of a machine, add the new one first, then remove the former one.
+
+- The connection is refused when the server shows another key, whatever the
+  `known_hosts` files have. They are neither read for this host nor changed. The error
+  tells which key was shown, and nothing was sent to the machine.
+- It holds for all that goes through the host: its resources, its
+  [tunnels](#tunnels), the [providers that run there](#providers-on-a-machine) and
+  `tofa discover`. A connection that `ssh` already shares (`ControlMaster`) is not used,
+  since it was not checked against this key.
+- The key of a jump host is not checked with `host_key`: the configuration of SSH must
+  know it.
+- A server has a key of each type and shows one of them, ED25519 most of the time. Take
+  the fingerprint of this one, or give all of them. `HostKeyAlgorithms`, in the
+  configuration of SSH, chooses another type. The certificates of hosts are not used.
+- The fingerprints cannot be sensitive. When one is only known after the apply of
+  something else, the host is reached after it.
+- To change `host_key` alone changes nothing on the machine: the plan is empty, and
+  `apply` keeps the new value in the state, to reach the host once it is no longer
+  declared. A [saved plan](#saved-plan) is refused when it would accept another key.
+- The hosts of a configuration that have the same address need the same `host_key`. The
+  units of a [stack](#stacks) have their own connections: each one checks its own
+  `host_key`.
+- `ssh` must be OpenSSH 8.5 or later on the computer that runs tofa. An older one is
+  refused, for these hosts only.
+- `tofa test -machine` does not use it: another machine takes the place of the host.
 When it is gone for good, `tofa state rm host.NAME` removes its resources
 from the state.
 
