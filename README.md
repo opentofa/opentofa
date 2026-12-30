@@ -354,7 +354,8 @@ a file pushed with `oras push`.
 - Everything goes over https, except with a registry of the machine itself, such as
   `oci://localhost:5000/name`, which is reached over http.
 
-An archive is a `.tar`, a `.tar.gz`, a `.tgz` or a `.zip`. Another `sha256`
+An archive is a `.tar`, a `.tar.gz`, a `.tgz` or a `.zip`. It is copied next to the
+directory while it is extracted, so that what was checked is what is extracted. Another `sha256`
 replaces the whole directory, with what was added to it: keep data elsewhere.
 Changes made by hand inside are not seen, and a directory that does not come
 from an archive is refused.
