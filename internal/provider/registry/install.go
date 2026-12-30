@@ -315,11 +315,7 @@ func (i *Installer) authenticate(ctx context.Context, address Address, release *
 		return "", err
 	}
 	lock.SignedBy, lock.Unsigned = signer.Fingerprint, false
-	trust := "signed by " + signer.Fingerprint
-	if signer.Expired {
-		trust += ", a key that has expired since"
-	}
-	return trust, nil
+	return "signed by " + signer.String(), nil
 }
 
 // readSums reads the SHA-256 sums of files by name, as sha256sum writes them.

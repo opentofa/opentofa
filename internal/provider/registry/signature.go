@@ -23,6 +23,14 @@ type Signer struct {
 	Expired bool
 }
 
+// String returns the fingerprint of the key, and tells when it has expired.
+func (s Signer) String() string {
+	if s.Expired {
+		return s.Fingerprint + ", a key that has expired since"
+	}
+	return s.Fingerprint
+}
+
 // ErrUnknownKey tells that a signature is from none of the keys.
 var ErrUnknownKey = errors.New("no key that the registry gives made the signature")
 
