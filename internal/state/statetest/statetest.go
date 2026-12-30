@@ -131,7 +131,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		delete(s.objects, name)
 		w.WriteHeader(http.StatusNoContent)
 	case name == "":
-		s.list(w, r.URL.Query().Get("prefix"))
+		s.list(w, r.URL.Query().Get("prefix"), r.URL.Query().Get("delimiter"))
 	default:
 		s.get(w, name)
 	}
@@ -174,14 +174,23 @@ func (s *Server) get(w http.ResponseWriter, name string) {
 	_, _ = w.Write(content)
 }
 
-func (s *Server) list(w http.ResponseWriter, prefix string) {
+func (s *Server) list(w http.ResponseWriter, prefix, delimiter string) {
 	type object struct{ Key string }
+	type directory struct{ Prefix string }
 	var result struct {
-		XMLName  xml.Name `xml:"ListBucketResult"`
-		Contents []object
+		XMLName        xml.Name `xml:"ListBucketResult"`
+		Contents       []object
+		CommonPrefixes []directory
 	}
 	for _, name := range slices.Sorted(maps.Keys(s.objects)) {
-		if strings.HasPrefix(name, prefix) {
+		if !strings.HasPrefix(name, prefix) {
+			continue
+		}
+		if start, _, ok := strings.Cut(name[len(prefix):], delimiter); ok && delimiter != "" {
+			if one := (directory{prefix + start + delimiter}); !slices.Contains(result.CommonPrefixes, one) {
+				result.CommonPrefixes = append(result.CommonPrefixes, one)
+			}
+		} else {
 			result.Contents = append(result.Contents, object{name})
 		}
 	}
