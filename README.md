@@ -197,9 +197,9 @@ other paths of the command line start from it. Only `validate` and `fmt` take pa
 `tofa COMMAND -help` tells the options of a command, and its
 [manual page](#manual-pages) a little more.
 
-Every command exits with 0 when it succeeds, 1 when it fails and 2 when the
-command line is wrong. [`plan -detailed-exitcode`](#changes-in-the-exit-code) gives
-another meaning to 2.
+Every command exits with 0 when it succeeds, and 1 when it fails or when the
+command line is wrong, as `tofu` does. Only [`plan -detailed-exitcode`](#changes-in-the-exit-code)
+exits with 2.
 
 ### Format of the files
 
@@ -3052,8 +3052,7 @@ case $code in
 esac
 ```
 
-- Without this option, 2 still means that the command line is wrong. With it, wherever it is
-  on the command line, such a mistake exits with 1: 2 is never an error.
+- 2 is never an error: a mistake in the command line exits with 1 too.
 - All that `apply` would do counts: a change of an output alone, an object to adopt, and a
   state that is only [written in another form](#state-in-clear). With `-refresh-only`, it is
   what would be recorded, and with `-destroy`, what would be removed.
