@@ -103,7 +103,7 @@ resource "file" "motd" {
 | `output "NAME"` | `value`, optionally `description`, `sensitive` and [`precondition`](#conditions) blocks | |
 | `module "NAME"` | `source`, `version` for a [remote module](#remote-modules), optionally `depends_on`, and the variables of the module | `module.NAME` |
 | `trust "REPOSITORY"` | `keys`: see [Remote modules](#remote-modules) | |
-| `remote_state "NAME"` | `source` or a `state` block: see [Outputs of another configuration](#outputs-of-another-configuration) | `remote_state.NAME` |
+| `remote_state "NAME"` | `source`, `unit` or a `state` block: see [Outputs of another configuration](#outputs-of-another-configuration) | `remote_state.NAME` |
 | `tunnel "NAME"` | `host`, `address`: see [Tunnels](#tunnels) | `tunnel.NAME`, in a `provider` block only |
 | `state "s3"` | `bucket`, `path`, `region`, optionally `endpoint`: see [State in a bucket](#state-in-a-bucket) | |
 
@@ -2058,10 +2058,26 @@ remote_state "network" {
 ```
 
 The other state is only read, without its lock, and needs the same key when it is
-encrypted. Such a block has `encrypted = false` when the other state is in clear. An
+encrypted. A `state` block has `encrypted = false` when the other state is in clear. An
 output that is sensitive there is sensitive here. `validate` and `test` do not
 read it: its outputs are unknown to them, as a variable without a value, so a
 test cannot check what depends on them.
+
+In a [stack](#stacks), `unit` names another unit instead, and the stack tells where its
+state is:
+
+```hcl
+remote_state "network" {
+  unit = "network"
+}
+```
+
+The unit that has this block depends on the other one, as if its `inputs` used
+`unit.network`: it is applied after it and destroyed before it. As long as the other one
+was never applied, `plan` does not plan this one, and tells it. `validate` checks
+that the other unit has the outputs that are used, without their values. Only the
+configuration of a unit has such a block, not its modules, and it is only planned and
+applied through a stack.
 
 ## Stacks
 
@@ -2106,7 +2122,9 @@ sources and other values.
 | `state "local"` | whether the states on this computer are [encrypted](#state-in-clear) |
 | `trust "REPOSITORY"` | as [in a configuration](#trusted-keys), for all the units |
 
-`unit.NAME.OUTPUT` is an output of another unit, which is then applied before.
+`unit.NAME.OUTPUT` is an output of another unit, which is then applied before. The
+configuration of a unit can also read them itself, with a
+[`remote_state` block](#outputs-of-another-configuration) that names the unit.
 What is sensitive stays so: the variable that gets it needs `sensitive = true`.
 
 `validate`, `init`, `graph`, `plan`, `apply`, `destroy` and `output` work on every
