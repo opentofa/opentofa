@@ -38,6 +38,13 @@ func outputOf(ctx context.Context, input io.Reader, root, name string, arguments
 	}
 	command := exec.CommandContext(ctx, name, arguments...)
 	command.Stdin = input
+	return outputOfCommand(command)
+}
+
+// outputOfCommand runs a command and returns its output. An error has what the
+// command wrote about it.
+func outputOfCommand(command *exec.Cmd) (string, error) {
+	name := command.Args[0]
 	command.WaitDelay = time.Second
 	command.Env = append(os.Environ(), "LC_ALL=C", "DEBIAN_FRONTEND=noninteractive")
 	var stderr bytes.Buffer
