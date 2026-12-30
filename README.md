@@ -118,7 +118,20 @@ resource "file" "motd" {
 The environment variable `TOFA_VAR_NAME` does the same when the option is
 not given. The value of a string is written as
 is, and the values of the other types as in HCL: `-var 'ports=[80, 443]'`.
-`plan` and `apply` need a value for every variable that a resource uses.
+`-var-file=FILE` takes the values of a file, which has lines such as `ports = [80, 443]`, or JSON when its name
+ends with `.json`.
+
+Some files next to the configuration are read without being named. A variable gets the last value of this list:
+
+1. its default;
+2. the environment variable `TOFA_VAR_NAME`;
+3. the file `tofa.tfvars`, then `tofa.tfvars.json`;
+4. the files that end with `.auto.tfvars` or `.auto.tfvars.json`, in the order of their names;
+5. `-var` and `-var-file`, in the order of the command line.
+
+A value for a variable that is not declared is a warning in a file, and an error with `-var`.
+`plan` and `apply` need a value for every variable that a resource uses. On a terminal, the commands that have the
+option `-input` ask for those that have none.
 
 A `validation` block refuses a value, with a message:
 
@@ -1911,7 +1924,7 @@ run "wrong_text" {
 
 - Each `run` is a test, on its own. Its `variables` replace those of the file,
   and the variables without a default need a value. The environment
-  variables `TOFA_VAR_NAME` are not read.
+  variables `TOFA_VAR_NAME` and the files of values are not read.
 - The `host` blocks of the file are names and addresses to give to a module.
 - `condition` refers to the declarations of the configuration as they do
   between themselves, and to its outputs with `output.NAME`. When it is false, the
@@ -2573,8 +2586,8 @@ tofa -chdir=live/prod plan -unit=web -out=web.plan
 tofa -chdir=live/prod show -json -unit=web
 ```
 
-A stack takes no `-var`; the variables of the environment, `TOFA_VAR_NAME`, go to
-the units that do not get a value for them. Without a `state "s3"` block, the states
+A stack takes neither `-var` nor `-var-file`, and the files of values of its units are not read; the variables of
+the environment, `TOFA_VAR_NAME`, go to the units that do not get a value for them. Without a `state "s3"` block, the states
 are in `.tofa/units`, next to the stack. `encrypted = false` is for all the units. The configuration of a unit has no `state`
 block. Two stacks must not have the same bucket and path: they would share their
 states.
@@ -3211,7 +3224,7 @@ The [JSON of a plan](#json-of-a-plan) is described with the others.
 The file holds the configuration, with its modules, the remote ones too, and the files that it reads,
 the values of the variables, the versions of the providers and the outputs of the
 other states. `apply` uses them, even if the configuration has changed since, and
-asks nothing. It takes no `-var`.
+asks nothing. It takes neither `-var` nor `-var-file`.
 
 `apply` makes the plan again from the file, and refuses to change anything when:
 
