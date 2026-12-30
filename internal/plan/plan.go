@@ -343,7 +343,10 @@ func compute(configuration *config.Config, store *state.Store, reached *machines
 		diags = append(diags, failure("Cannot plan the actions", err, nil))
 		return nil, diags
 	}
-	plan.dropActions(actions)
+	if what.declared || !engine.leavesSome() {
+		// A removal of some machines only does not tell which actions the others have.
+		plan.dropActions(actions)
+	}
 	if err := plan.addGoneActions(actions); err != nil {
 		diags = append(diags, failure("Cannot plan the actions", err, nil))
 		return nil, diags

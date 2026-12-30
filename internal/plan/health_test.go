@@ -245,3 +245,32 @@ func TestBlocksOfInstances(t *testing.T) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
+
+// TestRemovalKeepsTheChecksOfTheOthers removes one machine out of two that have a check to do.
+func TestRemovalKeepsTheChecksOfTheOthers(t *testing.T) {
+	r := newRolling(t, "a", "b")
+	blocks := append(r.files("1", 1), r.healthy("tries = 1"))
+	r.unwell(1, "a", "b")
+	_, err := r.changed(r.roll(0, "0", blocks...))
+	wantErrors(t, err, "action.health_check.a: ", "action.health_check.b: ")
+	r.choice = &Choice{Hosts: []string{"a"}}
+	plan, diags := r.planned(Destroy, nil, blocks...)
+	if diags.HasErrors() {
+		t.Fatal(diags)
+	}
+	_, err = r.changed(plan)
+	r.check(err)
+	if got := r.pending(); !slices.Contains(got, "action.health_check.b") {
+		t.Errorf("got %v to do, want the check of b", got)
+	}
+	r.choice = nil
+	plan, diags = r.planned(Destroy, nil, blocks...)
+	if diags.HasErrors() {
+		t.Fatal(diags)
+	}
+	_, err = r.changed(plan)
+	r.check(err)
+	if got := r.pending(); len(got) > 0 {
+		t.Errorf("got %v to do on machines that are removed", got)
+	}
+}
