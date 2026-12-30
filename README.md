@@ -1933,6 +1933,11 @@ run "wrong_text" {
   a test has no `assert`.
 - The command exits with 1 when a test fails, or when there is none.
 
+`-var` and `-var-file` give values to the variables that the file of a test leaves without one. `-filter=FILE` only runs
+the tests of this file, such as `tests/web.hcl`, and can be repeated. `-test-directory=DIR` takes those of another
+directory. `-verbose` shows the values that each test evaluates, and the plans of those that are applied.
+`tofa validate` checks the files of the tests with the configuration, unless `-no-tests` is given.
+
 ### Tests on a disposable machine
 
 A `run` with `apply = true` can also be applied, on a machine that you can afford to
@@ -2032,7 +2037,10 @@ These rules are the same for what this section describes:
   are on the standard error, and the exit code is the same as without JSON.
 - The members of an object are sorted by name when the names are yours, such as those
   of the variables. The same input gives the same text, except its dates.
-- What is sensitive is never there: its place is marked.
+- What is sensitive is never there: its place is marked. The [outputs](#json-of-the-outputs) are not hidden, and
+  `-show-sensitive` shows the values of the state.
+- `-json-into=FILE` writes the JSON in a file beside the text, instead of replacing it, with `plan`, `show`,
+  `state show`, `output` and `validate`. Only its user can read the file.
 - An address, such as `module.web["a"].file.motd`, identifies a thing. Compare it, but do
   not take it apart.
 - A member that says "if any" below is absent otherwise.
@@ -3184,7 +3192,9 @@ tofa graph -type=plan-destroy | dot -Tsvg >removal.svg
   providers must be installed. The instances that depend on a variable without value
   are drawn as one, `[?]`.
 - `-type=plan-destroy` draws the removal of what the state has, where a resource waits for
-  those that depend on it. It reads the state, and no host.
+  those that depend on it. `-type=plan-refresh-only` draws what the state has. They read the state, and no host.
+- `-plan=FILE` draws the changes of a [saved plan](#saved-plan), or all that it looked at with `-type=plan`. What
+  is only removed has no arrow there.
 - The changes of a machine are also made one by one, which the graph does not show.
 - The names are shown, with the keys of the loops, and no other value. A cycle is an
   error, which names what is in it.
@@ -3373,7 +3383,8 @@ A state that an older version saved in clear is encrypted by the next `apply`.
 
 `tofa show` writes the state for a person: the attributes of the resources as they were last
 applied, then the outputs. `tofa show FILE` is for a [saved plan](#saved-plan). The sensitive
-values are hidden. `tofa show -json` writes the same for another program.
+values are hidden. `tofa show -json` writes the same for another program. `tofa state list -id=ID` finds what has an
+attribute `id`.
 
 `tofa state list` writes the addresses of all that is managed, one on each line. With
 addresses, it lists what they name: a resource with its instances, all that a module
@@ -3496,7 +3507,7 @@ tofa taint 'file.motd["web1"]'
 The object is replaced as with `replace_triggered_by`: it is deleted then made again, or the
 other way around with `create_before_destroy` for an object of a provider. `prevent_destroy`
 is respected, and an object that was there before `tofa` managed it is refused. An action
-has no object: `tofa run` does it again.
+has no object: `tofa run` does it again. With `-allow-missing`, an address that nothing has is only a warning.
 
 `-replace=ADDRESS` does the same in one command, and keeps nothing in the state: a plan that
 is refused, or only shown, leaves no trace.
