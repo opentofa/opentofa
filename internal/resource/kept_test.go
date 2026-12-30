@@ -23,6 +23,7 @@ var examples = []struct {
 	{"command", map[string][2]string{"creates": {"/a", "/b"}, "create": {"a", "b"}}},
 	{"cron", map[string][2]string{"name": {"a", "b"}, "schedule": {"@daily", "@hourly"}, "user": {"a", "b"}, "command": {"a", "b"}}},
 	{"directory", map[string][2]string{"path": {"/a", "/b"}, "mode": {"0700", "0755"}, "owner": {"a", "b"}, "group": {"a", "b"}}},
+	{"disk", map[string][2]string{"device": {"/dev/disk/by-id/a", "/dev/disk/by-id/b"}, "erase": {"a", "b"}, "esp_size": {"1G", "2G"}, "root_size": {"8G", "9G"}}},
 	{"download", map[string][2]string{"path": {"/a", "/b"}, "mode": {"0600", "0644"}, "owner": {"a", "b"}, "group": {"a", "b"}, "sha256": {"a", "b"}, "url": {"http://a", "http://b"}}},
 	{"file", map[string][2]string{"path": {"/a", "/b"}, "mode": {"0600", "0644"}, "owner": {"a", "b"}, "group": {"a", "b"}, "content": {"a", "b"}, "validate": {"a %s", "b %s"}}},
 	{"group", map[string][2]string{"name": {"a", "b"}, "gid": {"1", "2"}, "system": {"true", "false"}}},

@@ -146,6 +146,7 @@ var types = map[string]Type{
 	"command":            Shell{},
 	"cron":               Cron{},
 	"directory":          Directory{},
+	"disk":               Disk{},
 	"download":           Download{},
 	"file":               File{},
 	"group":              Group{},
