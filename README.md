@@ -2034,7 +2034,7 @@ tofa show -json web.plan | jq -r '.changes[]
 | `set_aside` | what stays as it is because of them, if any: `address`, `host` if any, `reason`, and `unreachable`, the address of the machine |
 | `waves` | with [`-wave`](#waves), or [after waves that stopped](#after-waves-that-stopped): `hosts`, the names of the hosts of each wave, and `max_failures`, such as `2` or `20%`, and `health_checks`, the addresses of the [health checks](#health-checks) to do; `unfinished`, the hosts [that come first](#after-waves-that-stopped), and `lost`, those of them that cannot be reached |
 | `gone_hosts` | [the hosts that leave](#hosts-that-leave), if any, by block: `block`, its address, `hosts`, their names, and `known`, how many hosts of the block the state has |
-| `choice` | [the hosts that are chosen](#some-of-the-hosts), if not all: `hosts`, their names, and `labels`, the values by name |
+| `choice` | [the hosts that are chosen](#some-of-the-hosts), if not all: `hosts`, their names, `labels`, the values by name, and `targets`, [the addresses](#some-of-the-resources) |
 | `left_out` | the addresses of what the choice leaves out, if any |
 | `replace` | the addresses that [`-replace`](#replacing-an-object) gives, if any |
 | `variables` | by name: `sensitive`; `value`, absent when it is sensitive or when the variable has none |
@@ -2210,7 +2210,7 @@ An entry has:
 | `actor` | the name that `TOFA_ACTOR` gave, if any |
 | `commit` | the commit of the configuration, if it is known |
 | `planned_at` | when the saved plan was made, if there was one |
-| `replace` | the addresses that `-replace` gave, if any |
+| `replace`, `targets` | the addresses that `-replace` and `-target` gave, if any |
 | `serial_before`, `serial` | the `serial` of the state before the command and after it |
 | `changes` | what it changed: `address`; `former`, if it had another address; `host`, if any; `action`, as in the [JSON of a plan](#json-of-a-plan), or `import`, `taint` or `untaint`; `erases`, `purged` and `restarts`, `true` when a disk that was not empty is erased, a package is deleted with its configuration files, or the machine restarts on the system that was installed; `result`, `done`, `failed` or `not made`, absent when it is not known |
 
@@ -2922,6 +2922,45 @@ tofa plan -host='web["web1"]' -host=db
   nothing on the machine. They cannot be sensitive.
 - A host that is no longer declared has no label: `-host` still finds what it had.
 
+### Some of the resources
+
+`-target=ADDRESS` has `plan`, `apply` and `destroy` only look at a resource, one of its instances, an
+action or all that a module has, with what they depend on. It can be repeated:
+
+```bash
+tofa plan -target=file.motd
+tofa apply -target='file.site["web1"]' -target=module.monitoring
+tofa apply -target=file.motd -label role=web    # both must fit
+```
+
+```text
+Plan: 1 to create.
+Left out by -target=file.motd: hosts: 3, resources and actions: 12.
+The rest was not looked at, and may have changes to make: plan again without -target.
+```
+
+It is for a repair, or to make first what tells the number of instances of something else. Use a
+plan of everything for the rest: the state may be ahead of a part of the configuration until then.
+
+- The rest is neither read nor changed: neither its machines, nor its providers, nor its data sources.
+  An output that comes from it keeps its value. The end of the apply tells it again.
+- An address that fits nothing is an error, which it is not with `tofu`.
+- **What goes with a change comes with it**: the actions that it triggers and the health checks of its
+  machine. If one of them needs something that is left out and that is not as it is declared,
+  the plan is refused and names it.
+- `replace_triggered_by` of something left out marks it: the next plan that includes it replaces it.
+  The former object of a `create_before_destroy` stays as long as something left out needs it.
+- What is no longer declared is only removed when it is named, and not before what still needs it:
+  the plan is then refused. An action with `on_delete` waits for the last removal that triggers it.
+- `destroy` removes what is named and nothing that it depends on. It is refused when something else
+  needs it, while `tofu` would remove that too.
+- A [`system`](#installation-of-a-system) that does not run yet holds back its machine: nothing else is changed there
+  before it, so choose the `system` too. It is never chosen alone for you.
+- [`max_removed`](#hosts-that-leave) counts all the hosts of the block that are to leave, chosen or not.
+  A machine that a [rollout](#after-waves-that-stopped) did not finish stays so until nothing of it is left out.
+- A [saved plan](#saved-plan) keeps its targets. For a [stack](#stacks), it needs `-unit`. The
+  [history](#history-of-the-changes) names them.
+
 ### Machines that cannot be reached
 
 A machine that is off, or that the network does not lead to, does not keep the others from
@@ -3317,7 +3356,7 @@ tofa history -json -last=500 | jq -r '.entries[]
   that has nothing to do, or that is refused before its first change, is not.
 - The history has the addresses, the hosts, the actions and their results. It never has a value, a
   content, the text of an error, nor the options of the command, as they may hold a secret: only the
-  addresses that `-replace` gives.
+  addresses that `-replace` and `-target` give.
 - A `failed` change may be done in part. `not made` means that it was not started. What was
   [set aside](#machines-that-cannot-be-reached) is not a change, and is not there.
 - **It is declared, not proved.** The user, the name of the computer and the time are those that the
