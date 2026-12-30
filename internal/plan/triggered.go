@@ -16,6 +16,7 @@ import (
 	"github.com/opentofa/opentofa/internal/config"
 	"github.com/opentofa/opentofa/internal/provider"
 	"github.com/opentofa/opentofa/internal/resource"
+	"github.com/opentofa/opentofa/internal/state"
 )
 
 // checkTriggers checks what replace_triggered_by names in the resources of the machines,
@@ -39,6 +40,20 @@ func checkTriggers(configuration *config.Config, t target) hcl.Diagnostics {
 
 // What asks to replace an object when no change needs it.
 const askedByTaint = "tainted"
+
+var errIrreplaceable = errors.New("its object was there before it was managed, or nothing tells how to undo it: it cannot be deleted to be made again")
+
+// CanReplace tells whether the object of a machine can be deleted and made again.
+func CanReplace(recorded *state.Resource) error {
+	kind, ok := resource.Lookup(recorded.Type)
+	if !ok {
+		return fmt.Errorf("unknown type %q", recorded.Type)
+	}
+	if !removable(kind, recorded) {
+		return errIrreplaceable
+	}
+	return nil
+}
 
 // withdrawal tells how to no longer ask for a replacement.
 func (c *Change) withdrawal() string {
@@ -222,7 +237,7 @@ func (c *Change) replaceInPlace() error {
 	}
 	switch {
 	case !removable(c.kind, c.Recorded):
-		return errors.New("its object was there before it was managed, or nothing tells how to undo it: it cannot be deleted to be made again" + c.withdrawal())
+		return fmt.Errorf("%w%s", errIrreplaceable, c.withdrawal())
 	case c.rules.Spared:
 		return errors.New("it would be deleted and made again in the same place, and destroy = false leaves it there" + c.withdrawal())
 	}
