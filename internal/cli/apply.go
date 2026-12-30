@@ -101,15 +101,25 @@ func change(command string, planned planner, args []string, stdin io.Reader, std
 	// The answers for the next units stay in the same buffer.
 	answers := bufio.NewReader(stdin)
 	return eachUnit(from, command == "destroy", stdout, stderr, func(from source) int {
-		if command == "destroy" && from.unit != nil {
-			if recorded, err := readState(from); err != nil {
+		if command == "destroy" {
+			if nothing, err := nothingToRemove(from); err != nil {
 				return failure(stderr, err)
-			} else if !applied(recorded) {
+			} else if nothing {
 				return printTo(stdout, "Nothing to remove.\n")
 			}
 		}
 		return changeOne(command, planned, from, *wave, *confirmed, answers, stdout, stderr)
 	})
+}
+
+// nothingToRemove tells whether a unit has nothing left: those that it depends on may
+// have nothing to give it any more.
+func nothingToRemove(from source) (bool, error) {
+	if from.unit == nil {
+		return false, nil
+	}
+	recorded, err := readState(from)
+	return err == nil && !applied(recorded), err
 }
 
 // changeOne makes the changes of a configuration, or of a unit.

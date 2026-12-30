@@ -26,9 +26,13 @@ func showPlan(args []string, stdout, stderr io.Writer) int {
 	out := flags.String("out")
 	asJSON := flags.Bool("json", false)
 	options := addOptions(flags)
+	flags.BoolVar(&options.Destroy, "destroy")
 	from, code, ok := parseSource(flags, args, stderr)
 	if !ok {
 		return code
+	}
+	if options.Destroy && options.RefreshOnly {
+		return usageError(stderr, "plan takes either -destroy or -refresh-only")
 	}
 	from.options = *options
 	from.sshConfig, from.parallelism, from.out, from.asJSON = *sshConfig, *parallelism, *out, *asJSON
@@ -40,12 +44,21 @@ func showPlan(args []string, stdout, stderr io.Writer) int {
 		return planOne(from, stdout, stderr, map[string]bool{})
 	}
 	changing := map[string]bool{}
-	return eachUnit(from, false, stdout, stderr, func(from source) int { return planOne(from, stdout, stderr, changing) })
+	return eachUnit(from, from.options.Destroy, stdout, stderr, func(from source) int { return planOne(from, stdout, stderr, changing) })
 }
 
 // planOne shows the plan of a configuration, or of a unit. The units that have
 // changes to make are changing.
 func planOne(from source, stdout, stderr io.Writer, changing map[string]bool) int {
+	if from.options.Destroy {
+		if nothing, err := nothingToRemove(from); err != nil {
+			return failure(stderr, err)
+		} else if nothing && from.out == "" && !from.asJSON {
+			return printTo(stdout, "Nothing to remove.\n")
+		}
+		// It is made before the removal of the units that this one depends on.
+		changing = map[string]bool{}
+	}
 	var missing *errNotApplied
 	if err := from.fill(); errors.As(err, &missing) && from.out == "" && !from.asJSON {
 		changing[from.unit.Name] = true

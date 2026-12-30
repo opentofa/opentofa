@@ -76,6 +76,7 @@ func commands() []*command {
 			options: []option{
 				varOption, unitOption, sshOption, parallelismOption,
 				refreshOnlyOption,
+				{"destroy", "", "show what destroy removes, instead of the changes to make"},
 				{"out", "FILE", "save the plan in a file, encrypted as the state is, to apply it later"},
 				{"json", "", "write the plan as JSON, without the sensitive values"},
 			},
@@ -86,6 +87,7 @@ func commands() []*command {
 			examples: []example{
 				{"tofa plan -var domain=example.org", "Give a value to the variable domain."},
 				{"tofa plan -out=web.plan", "Save the plan, for tofa show and tofa apply."},
+				{"tofa plan -destroy -out=removal.plan", "Save the removal of all that is managed, to review it before tofa apply."},
 			},
 			related: []string{"apply", "show"},
 			run:     withoutInput(showPlan),
