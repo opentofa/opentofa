@@ -185,7 +185,7 @@ func makePlan(planned planner, recall bool, from source, store *state.Store, std
 	engine.ReadRemoteStates(remote)
 	connector := from.connector()
 	engine.OpenTunnels(connector.Tunnel)
-	engine.SendProviders(connector.Send, stderr)
+	engine.SendProviders(connector.Send, progressOf(stderr))
 	if from.saved != nil {
 		// What the plan left stays as it is, even if the machine is back.
 		engine.SetAside(append([]plan.Away{}, from.saved.Away...))

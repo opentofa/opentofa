@@ -93,10 +93,12 @@ func (b *block) stdout() io.Writer { return like(b.of.stdout, blockWriter{b, fal
 func (b *block) stderr() io.Writer { return like(b.of.stderr, blockWriter{b, true}) }
 
 func like(output, w io.Writer) io.Writer {
-	if colored(output) {
-		return screen{w}
+	shown, ok := output.(screen)
+	if !ok {
+		return w
 	}
-	return w
+	shown.Writer = w
+	return shown
 }
 
 // begin tells that the unit begins.

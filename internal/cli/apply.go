@@ -229,7 +229,7 @@ func changeIn(saved *state.Store, command string, planned planner, from source, 
 	err = changes.Apply(func(change *plan.Change) {
 		count++
 		saved.Tell(change.Entry())
-		_ = printTo(stdout, fmt.Sprintf("%s: %s\n", change.Address, paint(stdout, actionStyle(change.Action), string(change.Action)+" done")))
+		progress(stdout, fmt.Sprintf("%s: %s\n", change.Address, paint(stdout, actionStyle(change.Action), string(change.Action)+" done")))
 	})
 	err = errors.Join(err, saved.End(resultOf(err), changes.Entries(true)))
 	if from.halted != nil && errors.Is(err, plan.ErrWaveFailed) {

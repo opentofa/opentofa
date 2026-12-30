@@ -20,7 +20,7 @@ func showOutput(args []string, stdout, stderr io.Writer) int {
 	// The values may be read by a program, or copied.
 	stdout = plain(stdout)
 	flags := newFlags("output")
-	asJSON, raw := flags.Bool("json", false), flags.Bool("raw", false)
+	asJSON, asIs := flags.Bool("json", false), flags.Bool("raw", false)
 	var from source
 	addSource(flags, &from)
 	code, ok := parseArguments(flags, args, 0, 1, "", stderr)
@@ -30,9 +30,9 @@ func showOutput(args []string, stdout, stderr io.Writer) int {
 		return code
 	case directoryAmong(flags) != "" && strings.ContainsRune(name, filepath.Separator):
 		return usageError(stderr, givenDirectory(flags, name))
-	case *raw && *asJSON:
+	case *asIs && *asJSON:
 		return usageError(stderr, "output takes either -raw or -json")
-	case *raw && name == "":
+	case *asIs && name == "":
 		return usageError(stderr, "-raw writes one output: give its name")
 	}
 	if name == "" && !*asJSON && from.unitName == "" {
@@ -65,7 +65,7 @@ func showOutput(args []string, stdout, stderr io.Writer) int {
 		}
 		text, end := string(output.Value), "\n"
 		switch {
-		case *raw:
+		case *asIs:
 			text, err = plan.RawOutput(output)
 			end = ""
 		case *asJSON:

@@ -24,21 +24,26 @@ const (
 	reset = "\x1b[0m"
 )
 
-// screen is an output that shows colors.
-type screen struct{ io.Writer }
+// screen is an output of a command, with the view that its options tell.
+type screen struct {
+	io.Writer
+	colors bool
+	view   *view
+}
 
-// screenOf returns an output that shows colors if it is a terminal and nothing
-// disables them, or else the output as it is.
-func screenOf(w io.Writer) io.Writer {
+// hasColors tells whether an output shows colors: it is a terminal and nothing disables
+// them.
+func hasColors(w io.Writer) bool {
+	if shown, ok := w.(screen); ok {
+		return shown.colors
+	}
 	file, ok := w.(*os.File)
 	if !ok || os.Getenv("NO_COLOR") != "" || os.Getenv("TERM") == "dumb" {
-		return w
+		return false
 	}
 	// This is also true of /dev/null, where it does not matter.
-	if info, err := file.Stat(); err != nil || info.Mode()&os.ModeCharDevice == 0 {
-		return w
-	}
-	return screen{w}
+	info, err := file.Stat()
+	return err == nil && info.Mode()&os.ModeCharDevice != 0
 }
 
 // addNoColor adds the option that disables the colors, which disablesColor reads.
@@ -62,14 +67,23 @@ func has(args []string, wanted string) bool {
 }
 
 func colored(w io.Writer) bool {
-	_, ok := w.(screen)
-	return ok
+	shown, ok := w.(screen)
+	return ok && shown.colors
 }
 
 // plain returns an output without its colors.
 func plain(w io.Writer) io.Writer {
-	if colors, ok := w.(screen); ok {
-		return colors.Writer
+	if shown, ok := w.(screen); ok {
+		shown.colors = false
+		return shown
+	}
+	return w
+}
+
+// raw returns what an output writes to.
+func raw(w io.Writer) io.Writer {
+	if shown, ok := w.(screen); ok {
+		return shown.Writer
 	}
 	return w
 }

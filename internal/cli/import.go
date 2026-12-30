@@ -65,7 +65,7 @@ func importIn(from source, address, id string, stdout, stderr io.Writer) int {
 	engine.ReadRemoteStates(remoteOutputs)
 	connector := from.connector()
 	engine.OpenTunnels(connector.Tunnel)
-	engine.SendProviders(connector.Send, stderr)
+	engine.SendProviders(connector.Send, progressOf(stderr))
 	configuration, diags := from.load(engine)
 	if diags.HasErrors() {
 		return report(stderr, configuration, diags)

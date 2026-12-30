@@ -84,9 +84,7 @@ func (c *command) synopsis() string {
 
 // allOptions are the options of a command, with those that every one has.
 func (c *command) allOptions() []option {
-	return append(slices.Clone(c.options),
-		option{"no-color", "", "show no color, even on a terminal"},
-		option{"help", "", "show this help"})
+	return append(slices.Clone(c.options), commonOptions()...)
 }
 
 func (o option) String() string {

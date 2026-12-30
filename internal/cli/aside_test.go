@@ -195,7 +195,7 @@ func TestStackWithoutAMachine(t *testing.T) {
 }
 
 func TestColorsOfWhatIsAside(t *testing.T) {
-	text := paintPlan(screen{}, "host.a: unreachable\n  file.b is set aside\n\nNot complete: 1 set aside because of a machine that cannot be reached.\n")
+	text := paintPlan(screen{colors: true}, "host.a: unreachable\n  file.b is set aside\n\nNot complete: 1 set aside because of a machine that cannot be reached.\n")
 	if strings.Count(text, yellow) != 2 || !strings.Contains(text, "\n  file.b is set aside\n") {
 		t.Errorf("got %q", text)
 	}

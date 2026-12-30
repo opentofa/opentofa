@@ -170,8 +170,9 @@ func (r *roff) exitStatus() {
 	r.section("EXIT STATUS")
 	r.list([]option{
 		{"0", "", "The command succeeded."},
-		{"1", "", "The command failed."},
-		{"2", "", "The command line is wrong or, with plan -detailed-exitcode, there are changes to make."},
+		{"1", "", "The command failed, or the command line is wrong."},
+		{"2", "", "With plan -detailed-exitcode, there are changes to make."},
+		{"127", "", "state or metadata has no subcommand, or not this one."},
 	})
 }
 

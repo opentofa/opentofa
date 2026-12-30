@@ -124,6 +124,9 @@ func (c *command) needSubcommand(args []string, _ io.Reader, stdout, stderr io.W
 	return c.alone
 }
 
+// globalName is the name of what comes before a command.
+const globalName = "tofa"
+
 // whenParsed is called with the options of each command that is run, nil for
 // nothing. The tests compare them with what the help tells.
 var whenParsed func(*flagSet)
@@ -131,7 +134,11 @@ var whenParsed func(*flagSet)
 // parse parses the options of a command. The command ends with the code when ok is
 // false.
 func parse(flags *flagSet, args []string, stderr io.Writer, subcommands ...*cli.Command) (code int, ok bool) {
-	addNoColor(flags)
+	if flags.name == globalName {
+		addNoColor(flags)
+	} else {
+		addCommon(flags, viewOf(stderr))
+	}
 	if whenParsed != nil {
 		whenParsed(flags)
 	}

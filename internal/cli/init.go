@@ -184,7 +184,7 @@ func (a *installation) install(from source, saved *plan.Saved, stdout, stderr io
 	// An interruption removes what is half downloaded.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
-	say := func(text string) { _ = printTo(stdout, text+"\n") }
+	say := func(text string) { progress(stdout, text+"\n") }
 	installed, onMachine := 0, false
 	err = registry.Update(ctx, dir, func(locked *registry.Locked) (err error) {
 		remote := module.NewInstaller(ctx, locked.Modules, say)

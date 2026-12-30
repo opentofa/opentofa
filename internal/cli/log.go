@@ -24,9 +24,8 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	defer stop()
 	start, command := time.Now(), ""
-	if !disablesColor(args) {
-		stdout, stderr = screenOf(stdout), screenOf(stderr)
-	}
+	colors, shown := !disablesColor(args), &view{eachError: true}
+	stdout, stderr = screen{raw(stdout), colors && hasColors(stdout), shown}, screen{raw(stderr), colors && hasColors(stderr), shown}
 	given := parseGlobal(args, stderr)
 	// The arguments may hold secrets.
 	if given.command != nil {

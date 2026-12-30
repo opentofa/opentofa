@@ -34,7 +34,7 @@ type global struct {
 // parseGlobal parses a command line up to the name of its command.
 func parseGlobal(args []string, stderr io.Writer) *global {
 	g := &global{}
-	flags := newFlags("tofa")
+	flags := newFlags(globalName)
 	// It is the command of this name, as with tofu: versionFirst has replaced it.
 	flags.Bool("version", false)
 	flags.StringVar(&g.directory, "chdir")

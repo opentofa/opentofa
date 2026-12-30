@@ -329,7 +329,7 @@ func pullState(args []string, stdout, stderr io.Writer) int {
 	if recorded.Serial == 0 {
 		return failure(stderr, errors.New("there is no state yet"))
 	}
-	if !saved.IsInClear() && isTerminal(plain(stdout)) {
+	if !saved.IsInClear() && isTerminal(raw(stdout)) {
 		return failure(stderr, errors.New("the state is encrypted, and a terminal cannot show it: write it in a file, with tofa state pull >FILE. To see what is managed, run tofa show"))
 	}
 	text, err := saved.Export(recorded)

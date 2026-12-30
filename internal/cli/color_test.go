@@ -18,7 +18,7 @@ var style = regexp.MustCompile("\x1b\\[[0-9;]*m")
 func runInColor(t *testing.T, code int, stdin string, args ...string) (stdout, stderr string) {
 	t.Helper()
 	var out, errs bytes.Buffer
-	if got := runFrom(t, args, strings.NewReader(stdin), screen{&out}, screen{&errs}); got != code {
+	if got := runFrom(t, args, strings.NewReader(stdin), screen{Writer: &out, colors: true}, screen{Writer: &errs, colors: true}); got != code {
 		t.Fatalf("%v: got the exit code %d, want %d\n%s%s", args, got, code, out.String(), errs.String())
 	}
 	return out.String(), errs.String()
@@ -87,7 +87,7 @@ func TestPaintPlan(t *testing.T) {
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			if got := paintPlan(screen{}, tt.text); got != tt.want {
+			if got := paintPlan(screen{colors: true}, tt.text); got != tt.want {
 				t.Errorf("got  %q\nwant %q", got, tt.want)
 			}
 			if got := paintPlan(&bytes.Buffer{}, tt.text); got != tt.text {

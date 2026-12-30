@@ -164,7 +164,7 @@ func TestBlocksThatCannotBeWritten(t *testing.T) {
 }
 
 func TestBlocksKeepTheColors(t *testing.T) {
-	all := newBlocks([]string{"unit.a"}, false, nil, screen{io.Discard}, io.Discard)
+	all := newBlocks([]string{"unit.a"}, false, nil, screen{Writer: io.Discard, colors: true}, io.Discard)
 	if a := all.list[0]; !colored(a.stdout()) || colored(a.stderr()) {
 		t.Error("the outputs of a unit do not have the colors of those of the command")
 	}
