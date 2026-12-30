@@ -31,6 +31,7 @@ tofa apply -wave=N                # change N machines, then the next ones
 tofa apply -parallelism=N         # do at most N operations at the same time
 tofa run ACTION                   # do an action, once confirmed
 tofa show -json                   # show what is managed, as JSON
+tofa state list                   # list the addresses of what is managed
 tofa state rm NAME                # stop managing a resource or a host
 tofa import ADDRESS ID            # start managing an object that exists
 tofa discover HOST -package=NAME  # write what declares a package as it is
@@ -2110,6 +2111,17 @@ be read.** The file has the format of `age-keygen`. When it holds several keys,
 each one can read the state.
 
 A state that an older version saved in clear is encrypted by the next `apply`.
+
+### Looking at the state
+
+`tofa state list` writes the addresses of all that is managed, one on each line. With
+addresses, it lists what they name: a resource with its instances, all that a module
+has, or what is on a host.
+
+```bash
+tofa state list
+tofa state list module.web 'file.motd["web1"]' host.db1
+```
 
 ### State in clear
 
