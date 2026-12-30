@@ -111,8 +111,11 @@ func TestPlanAsJSON(t *testing.T) {
 func TestPlanOfAUnitAsJSON(t *testing.T) {
 	parent, _ := environments(t, func(string) string { return "" })
 	dir := filepath.Join(parent, "prod")
-	_, stderr := run(t, ExitError, "", "-chdir="+dir, "plan", "-json")
-	wantContains(t, stderr, "name one of its units with -unit")
+	stdout, _ := run(t, ExitOK, "", "-chdir="+dir, "plan", "-json", "-unit", "network")
+	wantContains(t, stdout, `"changes":[{"address":"file.a"`)
+	if !json.Valid([]byte(stdout)) {
+		t.Errorf("got %s, want JSON", stdout)
+	}
 }
 
 // TestShowPlanOfAnotherBuild shows plans as other builds save them.

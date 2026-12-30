@@ -68,6 +68,8 @@ func paintPlan(w io.Writer, text string) string {
 			})
 		case strings.HasPrefix(body, "No changes: "):
 			line = paint(w, green, line)
+		case strings.HasPrefix(body, "Not planned: "):
+			line = paint(w, yellow, "Not planned:") + strings.TrimPrefix(line, "Not planned:")
 		case strings.HasPrefix(body, "The state is "):
 			line = paint(w, yellow, line)
 		case body == "Outputs:":

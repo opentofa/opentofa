@@ -100,51 +100,74 @@ func (p *Plan) Save(home, sum string, locks registry.Locks) (*Saved, error) {
 
 // Write puts the plan in a file, encrypted as the state is. It only replaces another plan.
 func (s *Saved) Write(path, keyFile string) (keyCreated bool, err error) {
+	return writeSaved(path, keyFile, s.Clear, s)
+}
+
+func writeSaved(path, keyFile string, inClear bool, saved any) (keyCreated bool, err error) {
 	if _, err := os.Lstat(path); err == nil {
-		if _, err := ReadSaved(path, keyFile); err != nil {
+		if _, _, err := ReadSaved(path, keyFile); err != nil {
 			return false, fmt.Errorf("%s already exists and is not replaced: %w", path, err)
 		}
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return false, err
 	}
-	if s.Clear {
-		text, err := state.Readable(s)
+	if inClear {
+		text, err := state.Readable(saved)
 		if err != nil {
 			return false, err
 		}
 		return false, state.WriteClear(path, text)
 	}
-	text, err := json.Marshal(s)
+	text, err := json.Marshal(saved)
 	if err != nil {
 		return false, err
 	}
 	return state.WriteSealed(path, keyFile, text)
 }
 
-// ReadSaved reads the plan of a file.
-func ReadSaved(path, keyFile string) (*Saved, error) {
+// ReadSaved reads the plan of a file: the one of a configuration, or the one of a stack.
+// The other one is nil.
+func ReadSaved(path, keyFile string) (*Saved, *SavedStack, error) {
 	text, sealed, err := state.ReadSealed(path, keyFile)
 	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, state.ErrNoKey) {
-		return nil, err
+		return nil, nil, err
 	}
 	if err != nil {
-		return nil, fmt.Errorf("this is not a saved plan that the key can read: %w", err)
+		return nil, nil, fmt.Errorf("this is not a saved plan that the key can read: %w", err)
 	}
-	saved := &Saved{}
 	// The values that it keeps as JSON are given as they were before they were
 	// indented.
 	var compact bytes.Buffer
 	if json.Compact(&compact, text) == nil {
 		text = compact.Bytes()
 	}
-	if err := json.Unmarshal(text, saved); err != nil || saved.Kind != savedKind {
-		return nil, fmt.Errorf("this is not a saved plan: %s", path)
+	var header struct {
+		Kind   string
+		Format int
 	}
-	if saved.Format != savedFormat {
-		return nil, fmt.Errorf("%s has the format %d and this version reads the format %d", path, saved.Format, savedFormat)
+	err = json.Unmarshal(text, &header)
+	format, isStack := savedFormat, header.Kind == savedStackKind
+	if isStack {
+		format = savedStackFormat
 	}
-	saved.Sealed = sealed
-	return saved, nil
+	if err != nil || !isStack && header.Kind != savedKind {
+		return nil, nil, fmt.Errorf("this is not a saved plan: %s", path)
+	}
+	if header.Format != format {
+		return nil, nil, fmt.Errorf("%s has the format %d and this version reads the format %d", path, header.Format, format)
+	}
+	if isStack {
+		stack := &SavedStack{Sealed: sealed}
+		if err := json.Unmarshal(text, stack); err != nil {
+			return nil, nil, fmt.Errorf("this is not a saved plan: %s", path)
+		}
+		return nil, stack, nil
+	}
+	saved := &Saved{Sealed: sealed}
+	if err := json.Unmarshal(text, saved); err != nil {
+		return nil, nil, fmt.Errorf("this is not a saved plan: %s", path)
+	}
+	return saved, nil, nil
 }
 
 // CheckState refuses a state that is not the one that the plan was made from.

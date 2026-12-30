@@ -10,17 +10,17 @@ import (
 
 	"github.com/opentofa/opentofa/internal/config"
 	"github.com/opentofa/opentofa/internal/plan"
-	"github.com/opentofa/opentofa/internal/provider/registry"
 	"github.com/opentofa/opentofa/internal/state"
 )
 
+// writer is a plan that a file can hold: the one of a configuration, or of a stack.
+type writer interface {
+	Write(path, keyFile string) (keyCreated bool, err error)
+}
+
 // savePlan puts a plan in a file, and tells how to apply it.
-func savePlan(changes *plan.Plan, home, sum string, locks registry.Locks, path string, stdout, stderr io.Writer) error {
+func savePlan(saved writer, inClear bool, path string, stdout, stderr io.Writer) error {
 	key, err := keyFile()
-	if err != nil {
-		return err
-	}
-	saved, err := changes.Save(home, sum, locks)
 	if err != nil {
 		return err
 	}
@@ -32,49 +32,76 @@ func savePlan(changes *plan.Plan, home, sum string, locks registry.Locks, path s
 		return err
 	}
 	how := "encrypted"
-	if saved.Clear {
+	if inClear {
 		how = "in clear as the state is: whoever can read the file reads its secrets"
 	}
 	_, err = fmt.Fprintf(stdout, "The plan is saved, %s. Apply it with: %s\n", how, inDirectory("", "apply "+shellWord(path)))
 	return err
 }
 
-func readPlan(path string) (*plan.Saved, string, error) {
+// readPlan reads the plan of a configuration, or the one of a stack: the other one is
+// nil.
+func readPlan(path string) (*plan.Saved, *plan.SavedStack, string, error) {
 	key, err := keyFile()
 	if err != nil {
-		return nil, "", err
+		return nil, nil, "", err
 	}
-	saved, err := plan.ReadSaved(path, key)
-	return saved, key, err
+	saved, stack, err := plan.ReadSaved(path, key)
+	return saved, stack, key, err
 }
 
 // readTrustedPlan reads a plan to do what it says. Only the owners of the key can
 // write an encrypted one. Anyone can write one in clear: it is refused unless its
 // configuration keeps its state in clear.
-func readTrustedPlan(path string) (*plan.Saved, string, error) {
-	saved, key, err := readPlan(path)
-	if err != nil || saved.Sealed {
-		return saved, key, err
+func readTrustedPlan(path string) (*plan.Saved, *plan.SavedStack, string, error) {
+	saved, stack, key, err := readPlan(path)
+	if err != nil || saved != nil && saved.Sealed || stack != nil && stack.Sealed {
+		return saved, stack, key, err
 	}
-	inClear, err := keepsInClear(saved)
-	if err == nil && !inClear {
-		err = fmt.Errorf("%s is not encrypted, and its configuration, in %s, does not have encrypted = false: anyone may have written it. Make the plan again", path, saved.Configuration.Dir)
+	refuse := func(inClear bool, err error, dir string) error {
+		if err == nil && !inClear {
+			err = fmt.Errorf("%s is not encrypted, and its configuration, in %s, does not have encrypted = false: anyone may have written it. Make the plan again", path, dir)
+		}
+		return err
 	}
-	return saved, key, err
+	if saved != nil {
+		inClear, err := keepsInClear(saved)
+		return saved, nil, key, refuse(inClear, err, saved.Configuration.Dir)
+	}
+	for _, unit := range stack.Units {
+		home, _ := unit.Place()
+		inClear, err := stackKeepsInClear(home)
+		if err := refuse(inClear, err, stackOfHome(home)); err != nil {
+			return nil, nil, key, err
+		}
+	}
+	return nil, stack, key, nil
 }
 
 // keepsInClear tells whether the configuration of a plan, or its stack, keeps the
 // state in clear now.
 func keepsInClear(saved *plan.Saved) (bool, error) {
-	dir := saved.Configuration.Dir
-	if configuration, _ := state.WorkspaceAt(saved.Home); filepath.Clean(configuration) == filepath.Clean(dir) {
+	if dir := saved.Configuration.Dir; !ofStack(saved) {
 		from := newSource(dir)
 		from.isBase = true
 		at, err := placeOf(from)
 		return at.inClear, err
 	}
-	// The home of a unit is .tofa/units/NAME, next to its stack.
-	stack, diags := config.ReadStack(filepath.Dir(filepath.Dir(filepath.Dir(saved.Home))))
+	return stackKeepsInClear(saved.Home)
+}
+
+// ofStack tells whether a plan is the one of a unit of a stack.
+func ofStack(saved *plan.Saved) bool {
+	configuration, _ := state.WorkspaceAt(saved.Home)
+	return filepath.Clean(configuration) != filepath.Clean(saved.Configuration.Dir)
+}
+
+// stackOfHome returns the directory of the stack of a unit, whose home is
+// .tofa/units/NAME next to it.
+func stackOfHome(home string) string { return filepath.Dir(filepath.Dir(filepath.Dir(home))) }
+
+func stackKeepsInClear(home string) (bool, error) {
+	stack, diags := config.ReadStack(stackOfHome(home))
 	if diags.HasErrors() {
 		return false, &configurationError{Diagnostics: diags, files: stack.Files}
 	}
@@ -84,24 +111,17 @@ func keepsInClear(saved *plan.Saved) (bool, error) {
 // applySaved makes the changes of the plan of a file, which was read before: it
 // asks nothing.
 func applySaved(from source, path string, stdout, stderr io.Writer) int {
-	planned, key, err := readTrustedPlan(path)
+	planned, stack, key, err := readTrustedPlan(path)
 	if err != nil {
 		return failure(stderr, err)
+	}
+	if stack != nil {
+		return applySavedStack(from, stack, key, stdout, stderr)
 	}
 	if err := isHere(planned); err != nil {
 		return failure(stderr, err)
 	}
-	from.saved, from.dir, from.options = planned, planned.Configuration.Dir, planned.Options
-	store, err := place{planned.Home, planned.Bucket, planned.Clear}.open(key)
-	if err != nil {
-		return failure(stderr, err)
-	}
-	defer func() { warnNewKey(stderr, store, key) }()
-	command := "apply"
-	if from.options.Destroy {
-		command = "destroy"
-	}
-	return changeIn(store, command, from.options.Plan, from, func() bool { return true }, stdout, stderr)
+	return applyPlan(from, planned, key, stdout, stderr)
 }
 
 // isHere refuses a plan whose configuration is not on this computer.
@@ -115,6 +135,21 @@ func isHere(planned *plan.Saved) error {
 		return fmt.Errorf("there is no configuration here: apply the plan from the directory where it was made, with tofa -chdir=DIR apply")
 	}
 	return nil
+}
+
+// applyPlan makes the changes of the plan of a configuration, or of a unit.
+func applyPlan(from source, planned *plan.Saved, key string, stdout, stderr io.Writer) int {
+	from.saved, from.dir, from.options = planned, planned.Configuration.Dir, planned.Options
+	store, err := place{planned.Home, planned.Bucket, planned.Clear}.open(key)
+	if err != nil {
+		return failure(stderr, err)
+	}
+	defer func() { warnNewKey(stderr, store, key) }()
+	command := "apply"
+	if from.options.Destroy {
+		command = "destroy"
+	}
+	return changeIn(store, command, from.options.Plan, from, func() bool { return true }, stdout, stderr)
 }
 
 // show shows the plan of a file or the state, without reaching anything.
@@ -134,11 +169,14 @@ func show(args []string, stdout, stderr io.Writer) int {
 		return usageError(stderr, givenDirectory(flags, path))
 	}
 	if from.unitName != "" {
-		return usageError(stderr, "a saved plan is already the one of a unit: show takes no -unit with it")
+		return usageError(stderr, "a saved plan is shown as a whole: show takes no -unit with it")
 	}
-	saved, _, err := readPlan(path)
+	saved, stack, _, err := readPlan(path)
 	if err != nil {
 		return failure(stderr, err)
+	}
+	if stack != nil {
+		return showSavedStack(stack, *asJSON, stdout, stderr)
 	}
 	if *asJSON {
 		return printTo(stdout, string(saved.JSON)+"\n")

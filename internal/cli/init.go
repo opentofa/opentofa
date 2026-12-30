@@ -120,7 +120,7 @@ func (a *installation) each(from source, stdout, stderr io.Writer) int {
 	})
 }
 
-// installPlan installs the providers of a saved plan.
+// installPlan installs the providers of a saved plan, or of those of the units of a stack.
 func (a *installation) installPlan(from source, path string, stdout, stderr io.Writer) int {
 	if a.upgrade {
 		return usageError(stderr, "a saved plan has its own versions: init takes no -upgrade with it")
@@ -128,11 +128,26 @@ func (a *installation) installPlan(from source, path string, stdout, stderr io.W
 	if a.migrate {
 		return usageError(stderr, "a saved plan has its own place for the state: init takes no -migrate-state with it")
 	}
-	saved, _, err := readTrustedPlan(path)
+	saved, stack, _, err := readTrustedPlan(path)
 	if err != nil {
 		return failure(stderr, err)
 	}
-	return a.install(from, saved, stdout, stderr)
+	if stack == nil {
+		return a.install(from, saved, stdout, stderr)
+	}
+	for i, unit := range stack.Units {
+		if code := printTo(stdout, titleOf(stdout, i, unit)); code != ExitOK {
+			return code
+		}
+		if unit.Plan == nil {
+			if code := printTo(stdout, "It has no plan to install anything for.\n"); code != ExitOK {
+				return code
+			}
+		} else if code := a.install(from, unit.Plan, stdout, stderr); code != ExitOK {
+			return code
+		}
+	}
+	return ExitOK
 }
 
 // install installs the published providers and the remote modules of a

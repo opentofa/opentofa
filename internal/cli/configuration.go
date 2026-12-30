@@ -58,6 +58,8 @@ type source struct {
 	out string
 	// trial is the test to apply, nil for the configuration itself.
 	trial *trial
+	// keep gets the plan as it is kept in a file, nil when nobody wants it.
+	keep func(saved *plan.Saved)
 	// asJSON tells to show the plan as JSON, and nothing else on the output.
 	asJSON bool
 }

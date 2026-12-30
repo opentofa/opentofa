@@ -74,6 +74,10 @@ func (p *Plan) changedOutputs() []string {
 	})
 }
 
+// ChangedOutputs returns the names of the outputs that the plan changes, or may change:
+// some are only known once it is applied.
+func (p *Plan) ChangedOutputs() []string { return p.changedOutputs() }
+
 // showOutputs shows the outputs that change.
 func (p *Plan) showOutputs(text *strings.Builder) error {
 	names := p.changedOutputs()

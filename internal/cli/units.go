@@ -130,7 +130,11 @@ func summarize(list []source, steps []step, codes []int, interrupted bool, stder
 			if code == ExitOK {
 				code = codes[i]
 			}
-			_, _ = fmt.Fprintf(stderr, "%s stopped at %s. For a command on it only, add -unit=%s.\n", paint(stderr, red, "tofa:"), one.unit.Address(), one.unit.Name)
+			advice := ""
+			if one.stack != nil {
+				advice = " For a command on it only, add -unit=" + one.unit.Name + "."
+			}
+			_, _ = fmt.Fprintf(stderr, "%s stopped at %s.%s\n", paint(stderr, red, "tofa:"), one.unit.Address(), advice)
 		case waiting, skipped:
 			left = append(left, one.unit.Address())
 		}

@@ -38,7 +38,7 @@ func commands() []*command {
 				{"platform", "OS_ARCH", "install the providers that run on a machine for its platform too, such as linux_arm64; can be repeated"},
 				unitOption,
 				{"migrate-state", "", "move the state first to where the configuration keeps it, after a state block was added, changed or removed"},
-				{"plan", "FILE", "install the providers of this saved plan, instead"},
+				{"plan", "FILE", "install the providers of this saved plan, or of those of all its units, instead"},
 			},
 			refused: []string{"var"},
 			details: []string{
@@ -86,6 +86,7 @@ func commands() []*command {
 			details: []string{
 				"A resource that changed outside of tofa is shown with its drift: what was last applied and what was found. A sensitive value is never shown.",
 				"A saved plan holds the configuration and the values of the variables. It is refused by apply once the state or a machine has changed.",
+				"The saved plan of a stack holds the plan of each unit. A unit that reads what the plan of another one changes is left out, and needs another plan after the apply.",
 			},
 			examples: []example{
 				{"tofa plan -var domain=example.org", "Give a value to the variable domain."},

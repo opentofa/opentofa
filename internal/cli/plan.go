@@ -38,10 +38,14 @@ func showPlan(args []string, stdout, stderr io.Writer) int {
 	from.options = *options
 	from.sshConfig, from.parallelism, from.out, from.asJSON = *sshConfig, *parallelism, *out, *asJSON
 	if from.out != "" || from.asJSON {
-		var err error
-		if from, err = one(from); err != nil {
+		list, stack, err := open(from)
+		if err != nil {
 			return failure(stderr, err)
 		}
+		if stack != nil && from.unitName == "" {
+			return planStack(from, stack, stdout, stderr)
+		}
+		from = list[0]
 		return planOne(from, stdout, stderr, &sync.Map{})
 	}
 	changing := &sync.Map{}
@@ -177,8 +181,14 @@ func makePlan(planned planner, recall bool, from source, store *state.Store, std
 			_, err = io.WriteString(stdout, paintPlan(stdout, text.String()))
 		}
 	}
-	if err == nil && from.out != "" {
-		err = savePlan(changes, store.Home(), sum, installed.Locks(), from.out, messages, stderr)
+	if err == nil && (from.out != "" || from.keep != nil) {
+		var saved *plan.Saved
+		if saved, err = changes.Save(store.Home(), sum, installed.Locks()); err == nil && from.keep != nil {
+			from.keep(saved)
+		}
+		if err == nil && from.out != "" {
+			err = savePlan(saved, saved.Clear, from.out, messages, stderr)
+		}
 	}
 	if err == nil && from.asJSON {
 		err = describePlan(changes, stdout)
