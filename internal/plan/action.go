@@ -85,7 +85,7 @@ func (p *Plan) addActions(actions []target) error {
 		p.findCauses(change)
 		if change.pending || len(change.causes)+len(change.removals) > 0 {
 			change.Action = Run
-		} else if t.known && !reflect.DeepEqual(change.kept(), recorded) {
+		} else if t.known && !change.isKept(recorded) {
 			change.Action = Refresh
 		}
 		change.unprotected = change.rollback > 0 && !p.undoable(change)
@@ -133,6 +133,16 @@ func (c *Change) kept() *state.Action {
 	return kept
 }
 
+// isKept tells whether the state already has what it keeps of an action. The keys that the
+// machine may have are saved without being a change.
+func (c *Change) isKept(recorded *state.Action) bool {
+	kept := c.kept()
+	if kept != nil && recorded != nil {
+		kept.HostKey = recorded.HostKey
+	}
+	return reflect.DeepEqual(kept, recorded)
+}
+
 // keep puts in the state what it keeps of an action. It tells whether that
 // changes something.
 func (p *Plan) keep(action *Change) bool {
@@ -153,11 +163,14 @@ func (p *Plan) keep(action *Change) bool {
 
 // keepAction saves what the state keeps of an action that is not to be done now.
 func (p *Plan) keepAction(change *Change, done func(*Change)) error {
-	if change.Action == None {
-		return nil
-	}
 	p.mutex.Lock()
 	defer p.mutex.Unlock()
+	if change.Action == None {
+		if recorded := p.state.Actions[change.Address]; change.deferred == nil && recorded != nil && change.isKept(recorded) && p.keep(change) {
+			return p.store.Write(p.state)
+		}
+		return nil
+	}
 	if change.gone {
 		delete(p.state.Pending, change.Address)
 	}

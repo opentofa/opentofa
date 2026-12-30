@@ -536,11 +536,15 @@ func (h *Host) evaluate(known scope) (cty.Value, hcl.Diagnostics) {
 		"address":    cty.NullVal(cty.String),
 		"user":       cty.NullVal(cty.String),
 		"port":       cty.NullVal(cty.Number),
+		hostKeyName:  cty.NullVal(cty.List(cty.String)),
 	}
 	for _, name := range slices.Sorted(maps.Keys(h.Attributes)) {
 		expr := h.Attributes[name].Expr
 		value, valueDiags := known.of(expr)
 		if !valueDiags.HasErrors() {
+			if name == hostKeyName {
+				value = listed(value)
+			}
 			value, valueDiags = convertTo(value, attributes[name].Type(), expr)
 		}
 		if !valueDiags.HasErrors() {
@@ -587,6 +591,8 @@ func checkHost(name string, value cty.Value, expr hcl.Expression) hcl.Diagnostic
 	switch {
 	case name == "connection" && (value.IsNull() || value.AsString() != ConnectionSSH && value.AsString() != ConnectionLocal):
 		problem = `The connection to a host is "ssh" or "local".`
+	case name == hostKeyName:
+		problem = checkHostKey(value)
 	case name == "address" && (value.IsNull() || value.AsString() == ""):
 		problem = "The address of a host cannot be empty."
 	case name == "port" && !value.IsNull():

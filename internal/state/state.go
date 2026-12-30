@@ -82,6 +82,8 @@ type Resource struct {
 	Address string `json:"address,omitempty"`
 	User    string `json:"user,omitempty"`
 	Port    int    `json:"port,omitempty"`
+	// HostKey holds the fingerprints of the keys that the host may have.
+	HostKey []string `json:"host_key,omitempty"`
 	// Privileged tells that the resource is managed as root.
 	Privileged bool `json:"privileged,omitempty"`
 	// Sensitive tells that the content must not be shown.

@@ -255,7 +255,11 @@ func (e *Engine) machineOf(name string) string {
 	if sent == nil {
 		return ""
 	}
-	return fmt.Sprintf("%s@%s privileged=%t", sent.host.User, sent.host.Endpoint(), sent.privileged)
+	text := fmt.Sprintf("%s@%s privileged=%t", sent.host.User, sent.host.Endpoint(), sent.privileged)
+	if sent.host.Keys != "" {
+		text += " host_key=" + sent.host.Keys
+	}
+	return text
 }
 
 // hostName returns the name of the host that has an object, empty when its provider

@@ -59,6 +59,8 @@ func (m *machines) limit(engine *Engine) *machines {
 type connection struct {
 	// name is the one of the machine in the logs.
 	name string
+	// keys are the ones that the machine was expected to have.
+	keys string
 	// slots has room for the requests of all the machines, nil without a limit.
 	slots   chan struct{}
 	once    sync.Once
@@ -95,13 +97,16 @@ func (m *machines) get(host transport.Host) (*connection, error) {
 	m.mutex.Lock()
 	c, ok := m.open[host.Endpoint()]
 	if !ok {
-		c = &connection{name: host.Name()}
+		c = &connection{name: host.Name(), keys: host.Keys}
 		if m.limited {
 			c.slots = m.slots
 		}
 		m.open[host.Endpoint()] = c
 	}
 	m.mutex.Unlock()
+	if c.keys != host.Keys {
+		return nil, fmt.Errorf("several hosts have the address %s and not the same host_key: give them the same one", host.Address)
+	}
 
 	c.once.Do(func() {
 		m.slots <- struct{}{}
@@ -150,6 +155,9 @@ func (p place) recorded(hostName string) *state.Resource {
 		User:       p.host.User,
 		Port:       p.host.Port,
 		Privileged: p.privileged,
+	}
+	if p.host.Keys != "" {
+		recorded.HostKey = strings.Fields(p.host.Keys)
 	}
 	if p.host.Local {
 		recorded.Connection = config.ConnectionLocal
@@ -235,8 +243,8 @@ func reach(declared *config.Host) (transport.Host, bool) {
 	if connection.AsString() == config.ConnectionLocal {
 		return transport.Host{Local: true}, true
 	}
-	address, user, port := declared.Value.GetAttr("address"), declared.Value.GetAttr("user"), declared.Value.GetAttr("port")
-	if !address.IsKnown() || !user.IsKnown() || !port.IsKnown() || address.IsNull() {
+	address, user, port, keys := declared.Value.GetAttr("address"), declared.Value.GetAttr("user"), declared.Value.GetAttr("port"), declared.Value.GetAttr("host_key")
+	if !address.IsKnown() || !user.IsKnown() || !port.IsKnown() || !keys.IsWhollyKnown() || address.IsNull() {
 		return transport.Host{}, false
 	}
 	host := transport.Host{Address: address.AsString()}
@@ -247,18 +255,33 @@ func reach(declared *config.Host) (transport.Host, bool) {
 		number, _ := port.AsBigFloat().Int64()
 		host.Port = int(number)
 	}
+	if !keys.IsNull() {
+		var expected []string
+		for _, one := range keys.AsValueSlice() {
+			expected = append(expected, one.AsString())
+		}
+		slices.Sort(expected)
+		host.Keys = transport.JoinKeys(slices.Compact(expected))
+	}
 	return host, true
 }
 
 // lastHost tells how to reach the host of a resource of the state. The
 // declaration of the host comes first, as the address of a machine can change;
-// a host that is no longer declared is reached as it was.
+// a host that is no longer declared is reached as it was, unless another one has its
+// address, which then tells the keys to expect.
 func lastHost(configuration *config.Config, recorded *state.Resource) transport.Host {
 	local := recorded.Connection == config.ConnectionLocal
-	host := transport.Host{Local: local, Address: recorded.Address, User: recorded.User, Port: recorded.Port}
+	host := transport.Host{Local: local, Address: recorded.Address, User: recorded.User, Port: recorded.Port, Keys: transport.JoinKeys(recorded.HostKey)}
 	if declared, ok := configuration.Hosts[recorded.Host]; ok {
 		if current, known := reach(declared); known && current.Local == local {
 			return current
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(configuration.Hosts)) {
+		if current, known := reach(configuration.Hosts[name]); known && current.Endpoint() == host.Endpoint() {
+			host.Keys = current.Keys
+			break
 		}
 	}
 	return host

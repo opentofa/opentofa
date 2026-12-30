@@ -339,8 +339,8 @@ func (p *Plan) reachAll(configuration *config.Config, declared []target) hcl.Dia
 	var hosts []target
 	seen := map[string]bool{}
 	for _, t := range declared {
-		if t.reachable && !seen[t.host.Endpoint()] {
-			seen[t.host.Endpoint()] = true
+		if at := t.host.Endpoint() + " " + t.host.Keys; t.reachable && !seen[at] {
+			seen[at] = true
 			hosts = append(hosts, t)
 		}
 	}
