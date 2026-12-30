@@ -4,8 +4,14 @@
 package resource
 
 import (
+	"archive/tar"
+	"errors"
+	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -84,9 +90,193 @@ func TestLinkOfAnotherAccount(t *testing.T) {
 	}
 }
 
+// shared makes a directory that others can change, and one with a secret that they
+// cannot.
+func shared(t *testing.T) (open, closed string) {
+	t.Helper()
+	root := t.TempDir()
+	open, closed = filepath.Join(root, "open"), filepath.Join(root, "closed")
+	for _, directory := range []string{open, closed} {
+		if err := os.Mkdir(directory, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Chmod(open, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	return open, closed
+}
+
+func link(t *testing.T, target, path string) {
+	t.Helper()
+	if err := os.Symlink(target, path); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// wantOnly checks what a directory holds.
+func wantOnly(t *testing.T, directory string, names ...string) {
+	t.Helper()
+	var got []string
+	entries, err := os.ReadDir(directory)
+	for _, entry := range entries {
+		got = append(got, entry.Name())
+	}
+	if err != nil || strings.Join(got, " ") != strings.Join(names, " ") {
+		t.Errorf("%s: got %q (%v), want %q", directory, got, err, names)
+	}
+}
+
+func TestArchiveInTheDirectoryOfAnotherAccount(t *testing.T) {
+	data := tarOf(t, false, entry{name: "a", kind: tar.TypeReg, mode: 0o644, content: "a"})
+	for name, attack := range map[string]func(open, closed string) string{
+		"parent is a link": func(open, closed string) string {
+			link(t, closed, filepath.Join(open, "up"))
+			return filepath.Join(open, "up", "app")
+		},
+		"directory is a link": func(open, closed string) string {
+			link(t, filepath.Join(closed, "app"), filepath.Join(open, "app"))
+			return filepath.Join(open, "app")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			open, closed := shared(t)
+			object := saved(t, closed, "a.tar", data, "0")
+			if err := (Archive{}).Write("/", object); err != nil {
+				t.Fatal(err)
+			}
+			path := attack(open, closed)
+			if got, err := (Archive{}).Read("/", path); err == nil {
+				t.Errorf("got %+v, want nothing read through the link", got)
+			}
+			object.Attributes["path"] = path
+			if err := (Archive{}).Write("/", object); err == nil {
+				t.Error("the archive was extracted through the link")
+			}
+			if err := (Archive{}).Delete("/", path); err == nil {
+				t.Error("the directory was removed through the link")
+			}
+			wantOnly(t, closed, "a.tar", "app")
+			wantOnly(t, filepath.Join(closed, "app"), archiveMark, "a")
+			for _, entry := range []string{"up", "app"} {
+				if info, err := os.Lstat(filepath.Join(open, entry)); err == nil && info.Mode()&fs.ModeSymlink == 0 {
+					t.Errorf("got %v, want the link to stay", info)
+				}
+			}
+			if left, err := filepath.Glob(filepath.Join(open, ".tofa-*")); err != nil || len(left) > 0 {
+				t.Errorf("got %v (%v), want no temporary directory", left, err)
+			}
+		})
+	}
+}
+
+// TestArchiveKeepsWhatIsNotItsOwn has another directory in place of the extracted one,
+// which its owner put there after the plan.
+func TestArchiveKeepsWhatIsNotItsOwn(t *testing.T) {
+	open, closed := shared(t)
+	object := saved(t, closed, "a.tar", tarOf(t, false, entry{name: "a", kind: tar.TypeReg, mode: 0o644}), "0")
+	path := filepath.Join(open, "app")
+	object.Attributes["path"] = path
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(path, "kept"), "")
+	for what, err := range map[string]error{"written": Archive{}.Write("/", object), "removed": Archive{}.Delete("/", path)} {
+		if err == nil || !strings.Contains(err.Error(), "does not come from an archive") {
+			t.Errorf("%s: got %v, want the directory to be refused", what, err)
+		}
+	}
+	wantOnly(t, path, "kept")
+	wantOnly(t, open, "app")
+}
+
+// TestArchiveByALinkInside has a link to another archive of the same directory.
+func TestArchiveByALinkInside(t *testing.T) {
+	open, closed := shared(t)
+	object := saved(t, closed, "a.tar", tarOf(t, false, entry{name: "a", kind: tar.TypeReg, mode: 0o644}), "0")
+	object.Attributes["path"] = filepath.Join(open, "real")
+	if err := (Archive{}).Write("/", object); err != nil {
+		t.Fatal(err)
+	}
+	link(t, "real", filepath.Join(open, "app"))
+	if err := (Archive{}).Delete("/", filepath.Join(open, "app")); err == nil {
+		t.Error("got no error")
+	}
+	wantOnly(t, filepath.Join(open, "real"), archiveMark, "a")
+}
+
+func TestReplacedDirectory(t *testing.T) {
+	_, closed := shared(t)
+	directory, err := os.OpenRoot(closed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = directory.Close() }()
+	write(t, filepath.Join(closed, "kept"), "")
+	if err := emptyAndOurs(directory); !errors.Is(err, errReplaced) {
+		t.Errorf("got %v, want a directory with something in it to be refused", err)
+	}
+	made, err := makeEmpty(directory, "new")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := made.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSourceOfAnotherAccount(t *testing.T) {
+	open, closed := shared(t)
+	object := saved(t, closed, "a.tar", tarOf(t, false, entry{name: "a", kind: tar.TypeReg, mode: 0o644}), "0")
+	link(t, filepath.Join(closed, "a.tar"), filepath.Join(open, "a.tar"))
+	if err := syscall.Mkfifo(filepath.Join(open, "pipe.tar"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{"a.tar": "escapes", "pipe.tar": "not a regular file"} {
+		object.Options["source"] = filepath.Join(open, name)
+		if err := (Archive{}).Write("/", object); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: got %v, want %q", name, err, want)
+		}
+	}
+	// This link is the one of root.
+	link(t, "/open/real.tar", filepath.Join(closed, "current.tar"))
+	write(t, filepath.Join(open, "real.tar"), contentOf(t, filepath.Join(closed, "a.tar")))
+	object.Attributes["path"], object.Options["source"] = "/closed/app", "/closed/current.tar"
+	if err := (Archive{}).Write(filepath.Dir(open), object); err != nil {
+		t.Error(err)
+	}
+
+	// What was checked is what is extracted, whatever becomes of the source.
+	source := filepath.Join(open, "b.tar")
+	write(t, source, "checked")
+	work, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = work.Close() }()
+	file, err := checkedCopy("/", source, sumText(t, "checked"), work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = file.Close() }()
+	write(t, source, "another")
+	if got, err := io.ReadAll(file); err != nil || string(got) != "checked" {
+		t.Errorf("got %q (%v), want what was checked", got, err)
+	}
+}
+
 func wantContent(t *testing.T, path, want string) {
 	t.Helper()
 	if got, err := os.ReadFile(path); err != nil || string(got) != want {
 		t.Errorf("%s: got %q (%v), want %q", path, got, err, want)
 	}
+}
+
+func contentOf(t *testing.T, path string) string {
+	t.Helper()
+	text, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(text)
 }

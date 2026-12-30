@@ -7,6 +7,7 @@ import (
 	"archive/tar"
 	"archive/zip"
 	"compress/gzip"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,6 +18,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 )
 
 // archiveMark is the file that tells what a directory was extracted from.
@@ -66,58 +68,95 @@ func (Archive) Object(arguments map[string]string) *Object {
 // Read returns the archive that a directory comes from, nil when there is no
 // directory.
 func (Archive) Read(root, path string) (*Object, error) {
-	target := filepath.Join(root, path)
-	text, err := os.ReadFile(filepath.Join(target, archiveMark))
+	directory, name, err := place(root, path)
 	if errors.Is(err, fs.ErrNotExist) {
-		if _, err := os.Lstat(target); err == nil {
-			return nil, fmt.Errorf("%s exists and does not come from an archive", target)
-		} else if !errors.Is(err, fs.ErrNotExist) {
-			return nil, err
-		}
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	attributes := map[string]string{}
-	if err := json.Unmarshal(text, &attributes); err != nil {
-		return nil, fmt.Errorf("%s: %w", filepath.Join(target, archiveMark), err)
+	defer func() { _ = directory.Close() }()
+	opened, from, err := openArchive(directory, name, filepath.Join(root, path))
+	if err != nil || opened == nil {
+		return nil, err
 	}
-	return &Object{Attributes: map[string]string{"path": path, "sha256": attributes["sha256"], "strip": attributes["strip"]}}, nil
+	return &Object{Attributes: map[string]string{"path": path, "sha256": from["sha256"], "strip": from["strip"]}}, opened.Close()
+}
+
+// openArchive opens the directory that has a name in another one, and tells what it
+// was extracted from. There is nothing without such a directory, and one that does
+// not come from an archive is an error. The target is how errors name it.
+func openArchive(directory *os.Root, name, target string) (opened *os.Root, from map[string]string, err error) {
+	info, err := directory.Lstat(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil, nil
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	if !info.IsDir() {
+		return nil, nil, foreign(target)
+	}
+	if opened, err = directory.OpenRoot(name); err != nil {
+		return nil, nil, err
+	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, opened.Close())
+			opened = nil
+		}
+	}()
+	// It may have become a link since.
+	if now, err := opened.Stat("."); err != nil || !os.SameFile(info, now) {
+		return opened, nil, errors.Join(errReplaced, err)
+	}
+	mark, err := openRegular(opened, archiveMark, filepath.Join(target, archiveMark))
+	if err != nil {
+		return opened, nil, err
+	}
+	if mark == nil {
+		return opened, nil, foreign(target)
+	}
+	defer func() { _ = mark.Close() }()
+	if err := json.NewDecoder(mark).Decode(&from); err != nil {
+		return opened, nil, fmt.Errorf("%s: %w", filepath.Join(target, archiveMark), err)
+	}
+	return opened, from, nil
+}
+
+func foreign(target string) error {
+	return fmt.Errorf("%s exists and does not come from an archive", target)
 }
 
 // Write extracts the archive next to the directory, then replaces it.
 func (Archive) Write(root string, object *Object) (err error) {
-	target, source := filepath.Join(root, object.Attributes["path"]), object.Options["source"]
+	source, target := object.Options["source"], filepath.Join(root, object.Attributes["path"])
 	strip, err := strconv.Atoi(object.Attributes["strip"])
 	if err != nil {
 		return err
 	}
-	file, err := os.Open(filepath.Join(root, source))
+	directory, name, err := place(root, object.Attributes["path"])
+	if err != nil {
+		return err
+	}
+	defer func() { _ = directory.Close() }()
+	aside := filepath.Join(filepath.Dir(name), ".tofa-"+rand.Text())
+	work, err := makeEmpty(directory, aside)
+	if err != nil {
+		return err
+	}
+	// What is removed is in the directory that was opened, whatever has its name now.
+	defer func() { err = errors.Join(err, removeAll(work), work.Close(), directory.Remove(aside)) }()
+	file, err := checkedCopy(root, source, object.Attributes["sha256"], work)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = file.Close() }()
-	if sum, err := sumOf(file); err != nil {
-		return err
-	} else if sum != object.Attributes["sha256"] {
-		return fmt.Errorf("the SHA-256 of %s is %s, not the declared one: nothing was extracted", source, sum)
-	}
-	if _, err := file.Seek(0, io.SeekStart); err != nil {
-		return err
-	}
-	work, err := os.MkdirTemp(filepath.Dir(target), ".tofa-*")
+	fresh, err := makeEmpty(work, "new")
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, os.RemoveAll(work)) }()
-	fresh, old := filepath.Join(work, "new"), filepath.Join(work, "old")
-	if err := os.Mkdir(fresh, 0o755); err != nil {
-		return err
-	}
-	if err := os.Chmod(fresh, 0o755); err != nil {
-		return err
-	}
+	defer func() { _ = fresh.Close() }()
 	if err := extract(file, archiveKind(source), fresh, strip); err != nil {
 		return fmt.Errorf("%s: %w", source, err)
 	}
@@ -125,29 +164,136 @@ func (Archive) Write(root string, object *Object) (err error) {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(fresh, archiveMark), mark, 0o644); err != nil {
+	// A link of the archive must not lead it elsewhere.
+	if err := writeNew(fresh, archiveMark, mark); err != nil {
+		return fmt.Errorf("%s: %w", source, err)
+	}
+	if err := openTo(fresh, 0o755); err != nil {
 		return err
 	}
-	if err := os.Rename(target, old); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := directory.Rename(name, filepath.Join(aside, "old")); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	if err := os.Rename(fresh, target); err != nil {
-		if back := os.Rename(old, target); back != nil && !errors.Is(back, fs.ErrNotExist) {
-			return errors.Join(err, back)
+	back := func(err error) error {
+		if failed := directory.Rename(filepath.Join(aside, "old"), name); failed != nil && !errors.Is(failed, fs.ErrNotExist) {
+			return errors.Join(err, failed)
 		}
 		return err
+	}
+	// It is about to be removed: it must be what was read.
+	old, _, err := openArchive(work, "old", target)
+	if err != nil {
+		return back(err)
+	}
+	if old != nil {
+		_ = old.Close()
+	}
+	if err := directory.Rename(filepath.Join(aside, "new"), name); err != nil {
+		return back(err)
 	}
 	return nil
 }
 
-// extract writes what an archive holds in a directory, and nothing outside of
-// it.
-func extract(file *os.File, kind, directory string, strip int) error {
-	inside, err := os.OpenRoot(directory)
+// makeEmpty makes a directory that only this account enters, and opens it. The owner
+// of the one that holds it may put another one in its place: that one is refused,
+// unless there is nothing in it.
+func makeEmpty(directory *os.Root, name string) (*os.Root, error) {
+	if err := directory.Mkdir(name, 0o700); err != nil {
+		return nil, err
+	}
+	made, err := directory.OpenRoot(name)
+	if err != nil {
+		return nil, err
+	}
+	if err := emptyAndOurs(made); err != nil {
+		return nil, errors.Join(err, made.Close())
+	}
+	return made, nil
+}
+
+func emptyAndOurs(directory *os.Root) error {
+	info, err := directory.Stat(".")
 	if err != nil {
 		return err
 	}
-	defer func() { _ = inside.Close() }()
+	entries, err := fs.ReadDir(directory.FS(), ".")
+	if err == nil && (!onlyOurs(info) || len(entries) > 0) {
+		err = errReplaced
+	}
+	return err
+}
+
+var errReplaced = errors.New("someone else replaced a directory while it was made: nothing was done")
+
+// openTo gives a directory its permissions.
+func openTo(directory *os.Root, mode fs.FileMode) error {
+	opened, err := directory.Open(".")
+	if err != nil {
+		return err
+	}
+	return errors.Join(opened.Chmod(mode), opened.Close())
+}
+
+func writeNew(directory *os.Root, name string, content []byte) error {
+	file, err := directory.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	_, err = file.Write(content)
+	return errors.Join(err, file.Close())
+}
+
+// removeAll removes what a directory holds, and not the directory. The mark of an
+// archive goes last: without it, nothing would remove the rest later.
+func removeAll(directory *os.Root) error {
+	entries, err := fs.ReadDir(directory.FS(), ".")
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if entry.Name() != archiveMark {
+			err = errors.Join(err, directory.RemoveAll(entry.Name()))
+		}
+	}
+	if err != nil {
+		return err
+	}
+	return directory.RemoveAll(archiveMark)
+}
+
+// checkedCopy copies an archive that has a sum in a directory: whoever can change the
+// source could do it between its check and its extraction.
+func checkedCopy(root, source, sum string, work *os.Root) (*os.File, error) {
+	directory, name, err := placeOf(root, source)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = directory.Close() }()
+	file, err := stillRegular(directory.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0))
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", source, err)
+	}
+	defer func() { _ = file.Close() }()
+	copied, err := work.OpenFile("source", os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	got, err := sumOf(io.TeeReader(file, copied))
+	if err == nil && got != sum {
+		err = fmt.Errorf("the SHA-256 of %s is %s, not the declared one: nothing was extracted", source, got)
+	}
+	if err == nil {
+		_, err = copied.Seek(0, io.SeekStart)
+	}
+	if err != nil {
+		return nil, errors.Join(err, copied.Close())
+	}
+	return copied, nil
+}
+
+// extract writes what an archive holds in a directory, and nothing outside of
+// it.
+func extract(file *os.File, kind string, inside *os.Root, strip int) (err error) {
 	count := 0
 	add := func(name string, mode fs.FileMode, link string, hard bool, content io.Reader) error {
 		name, ok := stripped(name, strip)
@@ -271,9 +417,21 @@ func addZipped(entry *zip.File, add addFile) error {
 func (Archive) Removable(bool) bool { return true }
 
 // Delete removes the directory and all that it holds.
-func (a Archive) Delete(root, path string) error {
-	if existing, err := a.Read(root, path); err != nil || existing == nil {
+func (Archive) Delete(root, path string) error {
+	directory, name, err := place(root, path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
 		return err
 	}
-	return os.RemoveAll(filepath.Join(root, path))
+	defer func() { _ = directory.Close() }()
+	opened, _, err := openArchive(directory, name, filepath.Join(root, path))
+	if err != nil || opened == nil {
+		return err
+	}
+	if err := errors.Join(removeAll(opened), opened.Close()); err != nil {
+		return err
+	}
+	return directory.Remove(name)
 }

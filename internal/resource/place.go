@@ -26,7 +26,13 @@ const maxLinks = 40
 // out of it is refused. Above it, only root chooses the links, and they are
 // followed inside the root. Without such a directory, the parent of the path is
 // opened.
-func place(root, path string) (*os.Root, string, error) {
+func place(root, path string) (*os.Root, string, error) { return locate(root, path, false) }
+
+// placeOf does the same for what a path leads to: when only root can change the
+// directory of the path, and the path is a link, its target is taken instead.
+func placeOf(root, path string) (*os.Root, string, error) { return locate(root, path, true) }
+
+func locate(root, path string, follow bool) (*os.Root, string, error) {
 	path = filepath.Join("/", path)
 	if path == "/" {
 		return openPlace(root, ".")
@@ -35,7 +41,11 @@ restart:
 	for range maxLinks {
 		current := "/"
 		parts := strings.Split(strings.TrimPrefix(path, "/"), "/")
-		for at, part := range parts[:len(parts)-1] {
+		last := len(parts) - 1
+		for at, part := range parts {
+			if at == last && !follow {
+				break
+			}
 			info, err := os.Stat(filepath.Join(root, current))
 			if err != nil {
 				return nil, "", err
@@ -58,9 +68,11 @@ restart:
 				path = filepath.Join(append([]string{"/", target}, parts[at+1:]...)...)
 				continue restart
 			}
-			current = next
+			if at < last {
+				current = next
+			}
 		}
-		return openPlace(filepath.Join(root, current), parts[len(parts)-1])
+		return openPlace(filepath.Join(root, current), parts[last])
 	}
 	return nil, "", fmt.Errorf("%s: too many links lead to it", path)
 }

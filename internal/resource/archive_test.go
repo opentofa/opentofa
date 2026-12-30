@@ -134,7 +134,16 @@ func TestArchiveStaysInItsDirectory(t *testing.T) {
 		"hard link outside": {{name: "a", kind: tar.TypeLink, link: "../secret"}},
 		"device":            {{name: "a", kind: tar.TypeChar}},
 		"the mark":          {regular(archiveMark)},
-		"nothing":           {},
+		"the mark by a link": {
+			{name: "d", kind: tar.TypeSymlink, link: "."},
+			{name: "d/" + archiveMark, kind: tar.TypeSymlink, link: "../../secret"},
+		},
+		"the mark by a link inside": {
+			regular("a"),
+			{name: "d", kind: tar.TypeSymlink, link: "."},
+			{name: "d/" + archiveMark, kind: tar.TypeSymlink, link: "a"},
+		},
+		"nothing": {},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -145,6 +154,7 @@ func TestArchiveStaysInItsDirectory(t *testing.T) {
 			if left, err := os.ReadDir(dir); err != nil || len(left) != 2 {
 				t.Errorf("got %v (%v), want nothing extracted", left, err)
 			}
+			wantContent(t, filepath.Join(dir, "secret"), "")
 		})
 	}
 }
