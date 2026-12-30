@@ -24,6 +24,8 @@ type tunnels struct {
 	named  map[string]*transport.Tunnel
 	// through holds the machines of the tunnels by name.
 	through map[string]transport.Host
+	// unreached holds the names of the hosts that are only reached during the apply, by tunnel.
+	unreached map[string]string
 	// left holds the names of the hosts that a choice leaves out, by tunnel.
 	left map[string]string
 	// used holds the names of the tunnels that each provider uses.
@@ -41,7 +43,7 @@ type tunnelPlace struct {
 func (e *Engine) OpenTunnels(open func(host transport.Host, target string, expect func(transport.Host) transport.Host) (*transport.Tunnel, error)) {
 	e.tunnels.open, e.tunnels.opened = open, map[tunnelPlace]*transport.Tunnel{}
 	e.tunnels.named, e.tunnels.used, e.tunnels.through = map[string]*transport.Tunnel{}, map[string][]string{}, map[string]transport.Host{}
-	e.tunnels.left = map[string]string{}
+	e.tunnels.left, e.tunnels.unreached = map[string]string{}, map[string]string{}
 }
 
 // Tunnel returns the address of this computer that leads to a target. This
@@ -50,9 +52,13 @@ func (e *Engine) Tunnel(tunnel *config.Tunnel, through *config.Host, target stri
 	host, known := reach(through)
 	e.tunnels.mutex.Lock()
 	defer e.tunnels.mutex.Unlock()
+	if e.tunnels.open != nil && !known {
+		e.tunnels.unreached[tunnel.Name] = through.Name
+	}
 	if e.tunnels.open == nil || !known {
 		return "", false, nil
 	}
+	delete(e.tunnels.unreached, tunnel.Name)
 	if e.tunnels.closed {
 		return "", false, errInterrupted
 	}

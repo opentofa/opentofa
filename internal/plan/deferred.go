@@ -12,6 +12,7 @@ import (
 	"github.com/zclconf/go-cty/cty"
 
 	"github.com/opentofa/opentofa/internal/config"
+	"github.com/opentofa/opentofa/internal/resource"
 )
 
 // deferred is a resource, or an action, that depends on what the changes give:
@@ -138,6 +139,9 @@ func (p *Plan) settle(change *Change, expected bool) error {
 	if change.at.machine == nil {
 		change.at = now.at
 	}
+	if kind, ok := t.kind.(resource.Successor); ok && !change.restarts && (now.Actual == nil || !kind.Runs(now.Actual.Attributes)) {
+		return fmt.Errorf("the machine is to restart on %s, which the plan did not show: plan again", t.key)
+	}
 	if err := change.welcome(now, t.key); err != nil {
 		return err
 	}
@@ -181,8 +185,15 @@ func (p *Plan) arrive(current *config.Config, change *Change, t target) error {
 		p.machines.expect(t.host, patience)
 		p.say("%s: waiting for %s to answer, %d seconds at most.\n", change.Address, host.Name, int(patience.Seconds()))
 	}
-	_, err := p.machines.get(t.host)
-	return err
+	machine, err := p.machines.get(t.host)
+	if err != nil {
+		return err
+	}
+	if waiting := p.awaited[unknownMachine(host.Name)]; waiting != nil && p.early[change.Address] {
+		// From now on, nothing else is done there before this system runs.
+		machine.awaits.Store(waiting)
+	}
+	return nil
 }
 
 // settleAction gives its values to an action that was deferred.

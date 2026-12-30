@@ -36,8 +36,11 @@ func (t target) machine() string {
 	if t.reachable {
 		return t.host.Endpoint()
 	}
-	return "host " + t.declared.HostName
+	return unknownMachine(t.declared.HostName)
 }
+
+// unknownMachine stands for the machine of a host that is only reached during the apply.
+func unknownMachine(host string) string { return "host " + host }
 
 // systemsAmong returns the targets that are the systems of their machines.
 func systemsAmong(list []target) []target {
@@ -107,21 +110,14 @@ func (p *Plan) awaitSystems(configuration *config.Config, declared []target, cla
 	p.early, p.awaited = map[string]bool{}, map[string]*awaited{}
 	var diags hcl.Diagnostics
 	for _, t := range systems {
-		if !t.reachable {
-			diags = append(diags, failure("Unknown host", fmt.Errorf("how to reach host.%s is only known during the apply, and %s is installed there. Apply first what gives it", t.declared.HostName, t.address()), t.declared.Range.Ptr()))
-			continue
-		}
 		p.early[t.address()] = true
 		for address := range comesBefore(configuration, t.address()) {
 			p.early[address] = true
 		}
 	}
-	if diags.HasErrors() {
-		return nil, diags
-	}
 	changes, errs := make([]*Change, len(systems)), make([]error, len(systems))
 	each(len(systems), func(i int) {
-		if t := systems[i]; t.key != "" && t.declared.Privileged.IsKnown() && t.declared.CreateOnly.IsKnown() {
+		if t := systems[i]; t.reachable && t.key != "" && t.declared.Privileged.IsKnown() && t.declared.CreateOnly.IsKnown() {
 			changes[i], errs[i] = p.compare(configuration, t, claimed)
 		} else {
 			changes[i], errs[i] = p.postpone(configuration, t)
@@ -146,9 +142,11 @@ func (p *Plan) awaitSystems(configuration *config.Config, declared []target, cla
 		var waiting *awaited
 		if change.restarts {
 			waiting = &awaited{address: t.address(), installs: change.Actual == nil}
-			p.awaited[t.host.Endpoint()] = waiting
+			p.awaited[t.machine()] = waiting
 		}
-		change.at.machine.awaits.Store(waiting)
+		if change.at.machine != nil {
+			change.at.machine.awaits.Store(waiting)
+		}
 	}
 	return list, diags
 }
@@ -165,6 +163,8 @@ func (p *Plan) holdBack() hcl.Diagnostics {
 			change.after = through[change.object.source.Name]
 		} else if waiting := change.at.awaits(); waiting != nil {
 			change.after = waiting
+		} else if change.at.machine == nil && !p.early[change.Address] {
+			change.after = p.awaited[unknownMachine(change.Host)]
 		}
 	}
 	if diags.HasErrors() {
@@ -183,6 +183,11 @@ func (p *Plan) providersThatWait() (map[string]*awaited, hcl.Diagnostics) {
 	p.engine.values.Lock()
 	defer p.engine.values.Unlock()
 	for name, source := range p.engine.sources {
+		for _, host := range p.engine.unreachedBy(source) {
+			if system := p.awaited[unknownMachine(host)]; system != nil {
+				diags = append(diags, failure("System that does not run yet", fmt.Errorf("the provider %q needs host.%s, which is only reached during the apply, before %s is installed there. Apply the installation without this provider first, or put it in another unit of a stack", name, host, system.address), source.Range.Ptr()))
+			}
+		}
 		for _, one := range p.engine.waysOf(source) {
 			system := p.awaited[one.host.Endpoint()]
 			if system == nil {
@@ -194,6 +199,25 @@ func (p *Plan) providersThatWait() (map[string]*awaited, hcl.Diagnostics) {
 		}
 	}
 	return waiting, diags
+}
+
+// unreachedBy returns the hosts that a provider runs on, or goes through, and that are only
+// reached during the apply.
+func (e *Engine) unreachedBy(source *config.Source) []string {
+	var hosts []string
+	if on := source.RunOn; on != nil && on.Host != nil {
+		if _, known := reach(on.Host); !known {
+			hosts = append(hosts, on.Host.Name)
+		}
+	}
+	e.tunnels.mutex.Lock()
+	defer e.tunnels.mutex.Unlock()
+	for _, name := range source.Tunnels {
+		if host, unreached := e.tunnels.unreached[name]; unreached {
+			hosts = append(hosts, host)
+		}
+	}
+	return hosts
 }
 
 // used tells whether a provider already reached a machine.
