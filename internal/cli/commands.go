@@ -9,8 +9,8 @@ var (
 	unitOption        = option{"unit", "NAME", "of the units of a stack, work on this one only"}
 	sshOption         = option{"ssh-config", "FILE", "the configuration file that ssh uses"}
 	parallelismOption = option{"parallelism", "N", "do at most N operations at the same time"}
-	approveOption     = option{"auto-approve", "", "make the changes without asking"}
 	waveOption        = option{"wave", "N", "change N machines, then the next ones if all went well"}
+	approveOption     = option{"auto-approve", "", "make the changes without asking"}
 )
 
 // aboutStack tells what the commands do on a stack.

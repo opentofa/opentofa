@@ -33,7 +33,7 @@ func runAction(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 // change shows the changes to make, asks for a confirmation and makes them.
 func change(command string, planned planner, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	flags := newFlags(command)
-	confirmed := flags.Bool("auto-approve", false)
+	confirmed := addApprove(flags)
 	sshConfig, parallelism := addSSHConfig(flags), addParallelism(flags)
 	wave := flags.Int("wave", 0)
 	count, missing := 0, ""

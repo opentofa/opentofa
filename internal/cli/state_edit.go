@@ -230,6 +230,42 @@ func removeState(args []string, stdout, stderr io.Writer) int {
 	})
 }
 
+// replaceProvider gives the objects of a provider to another one.
+func replaceProvider(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	flags := newFlags("state replace-provider")
+	confirmed := addApprove(flags)
+	from, code, ok := parseState(2, "state replace-provider needs the name of a provider, then the one that replaces it", flags, args, stderr)
+	if !ok {
+		return code
+	}
+	former, next := flags.Arg(0), flags.Arg(1)
+	if strings.Contains(former+next, "/") {
+		return usageError(stderr, "the state has the names that the configuration gives to the providers, such as random, and not their addresses. To change an address, change it in the providers block: the state stays as it is")
+	}
+	return editState(from, false, stdout, stderr, func(_ *state.Store, recorded *state.State) (string, error) {
+		text := ""
+		for _, address := range recorded.Addresses() {
+			if one := recorded.Objects[address]; one != nil && one.Provider == former {
+				one.Provider = next
+				text += address + "\n"
+			}
+		}
+		if text == "" {
+			return "", fmt.Errorf("the state has no object of the provider %s", former)
+		}
+		if !*confirmed {
+			_ = printTo(stdout, fmt.Sprintf("The provider %s will manage these objects of %s:\n%s", next, former, text))
+			if !confirm(stdin, stdout, "Type yes to change the state:") {
+				return "", errDeclined
+			}
+		}
+		return fmt.Sprintf("The provider %s now manages the objects of %s: %d.\n", next, former, strings.Count(text, "\n")), nil
+	})
+}
+
+// addApprove adds the option that confirms a change.
+func addApprove(flags *flagSet) *bool { return flags.Bool(approveOption.name, false) }
+
 // pullState writes the whole state, as it is kept.
 func pullState(args []string, stdout, stderr io.Writer) int {
 	from, code, ok := parseSource(newFlags("state pull"), args, stderr)

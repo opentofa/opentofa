@@ -74,6 +74,15 @@ func stateCommands() []*command {
 			run:     pushState,
 		},
 		{
+			name: "state replace-provider", arguments: "[options] FROM TO",
+			summary: "give the objects of a provider to another one, once confirmed",
+			description: []string{
+				"FROM and TO are the names that the configuration gives to the providers, such as random, and not their addresses: the state only has the names.",
+			},
+			options: []option{approveOption, unitOption},
+			run:     replaceProvider,
+		},
+		{
 			name: "state rm", arguments: "[options] ADDRESS...",
 			summary: "stop managing resources, without reaching the machines",
 			description: []string{
