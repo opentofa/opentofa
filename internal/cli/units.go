@@ -39,6 +39,11 @@ func together(from source, backwards, ordered bool, stdout, stderr io.Writer, do
 	if stack == nil {
 		return do(from, stdout, stderr)
 	}
+	if choice := from.options.Choice; choice != nil && from.unitName == "" {
+		if err := chooseUnits(list, choice); err != nil {
+			return failure(stderr, err)
+		}
+	}
 	if backwards {
 		slices.Reverse(list)
 	}
@@ -73,7 +78,7 @@ func inOrder(list []source, backwards, ordered bool, stdout, stderr io.Writer, d
 	type result struct{ unit, code int }
 	results, steps, codes := make(chan result), make([]step, len(list)), make([]int, len(list))
 	started := 0
-	left := &gaps{units: map[string]gap{}}
+	left := &gaps{units: map[string]gap{}, left: map[string]leftovers{}, backwards: backwards}
 	for {
 		for i, one := range list {
 			if steps[i] != waiting {
@@ -102,7 +107,7 @@ func inOrder(list []source, backwards, ordered bool, stdout, stderr io.Writer, d
 				started++
 				one.group, one.ask, one.gaps = group, shown.list[i].ask, left
 				if one.tolerant && !one.options.RefreshOnly {
-					one.aside = left.reason(one, backwards)
+					one.aside = left.reason(one)
 				}
 				go func() {
 					shown.list[i].begin()

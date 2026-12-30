@@ -69,6 +69,9 @@ type source struct {
 	tolerant bool
 	gaps     *gaps
 	aside    string
+	// several tells that the choice of the hosts is for several units, and unchosen that it
+	// has none of this one.
+	several, unchosen bool
 	// asJSON tells to show the plan as JSON, and nothing else on the output.
 	asJSON bool
 }

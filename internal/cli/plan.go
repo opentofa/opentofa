@@ -80,7 +80,9 @@ func planOne(from source, stdout, stderr io.Writer, changing *sync.Map) int {
 		return from.leave(stdout)
 	}
 	var missing *errNotApplied
-	if err := from.fill(); errors.As(err, &missing) && from.out == "" && !from.asJSON {
+	if err := from.fill(); errors.As(err, &missing) && from.unchosen {
+		return from.leaveUnchosen(stdout)
+	} else if errors.As(err, &missing) && from.out == "" && !from.asJSON {
 		changing.Store(from.unit.Name, true)
 		from.tellChanges()
 		return printTo(stdout, paint(stdout, yellow, "Not planned:")+" "+missing.Error()+".\n")
@@ -126,6 +128,7 @@ func (s source) connector() transport.Connector {
 func addOptions(flags *flagSet) *plan.Options {
 	options := &plan.Options{}
 	flags.BoolVar(&options.RefreshOnly, "refresh-only")
+	addChoice(flags, &options.Choice)
 	return options
 }
 
@@ -180,6 +183,7 @@ func makePlan(planned planner, recall bool, from source, store *state.Store, std
 	} else if from.tolerant {
 		engine.SetAside(nil)
 	}
+	engine.Choose(from.options.Choice, from.several)
 	configuration, diags := engine.Load(func() (*config.Config, hcl.Diagnostics) { return from.load(engine) })
 	if diags.HasErrors() {
 		return nil, report(stderr, configuration, diags)
@@ -189,6 +193,12 @@ func makePlan(planned planner, recall bool, from source, store *state.Store, std
 		return nil, code
 	}
 	planning = true
+	if from.gaps != nil && from.options.Choice != nil && from.stack != nil && !changes.Empty() {
+		if reason := from.gaps.refusal(from); reason != "" {
+			_ = changes.Close()
+			return nil, failure(stderr, errors.New(reason))
+		}
+	}
 	if from.saved != nil {
 		err = from.saved.Check(changes)
 	}

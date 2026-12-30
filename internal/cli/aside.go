@@ -18,6 +18,41 @@ import (
 type gaps struct {
 	mutex sync.Mutex
 	units map[string]gap
+	// left holds what a choice of hosts leaves out of the units. The units are taken
+	// backwards for a removal.
+	left      map[string]leftovers
+	backwards bool
+}
+
+// leftovers is what a choice leaves out of a unit: some of what it manages, and the names of
+// the outputs that would have another value without it.
+type leftovers struct {
+	some    bool
+	outputs []string
+}
+
+// refusal tells why the changes of a unit cannot be made because of what a choice leaves out
+// of another one, and is empty when they can.
+func (g *gaps) refusal(from source) string {
+	g.mutex.Lock()
+	defer g.mutex.Unlock()
+	if g.backwards {
+		for _, name := range from.stack.Order {
+			if g.left[name].some && slices.Contains(from.stack.Units[name].Dependencies, from.unit.Name) {
+				return "unit." + name + ", which needs it, still has what is left out by " + from.options.Choice.String()
+			}
+		}
+		return ""
+	}
+	for _, name := range from.unit.Dependencies {
+		read, all := from.unit.Reads(name)
+		for _, output := range g.left[name].outputs {
+			if all || slices.Contains(read, output) {
+				return "it reads " + output + " of unit." + name + ", which comes from what is left out by " + from.options.Choice.String() + " and has changes to make"
+			}
+		}
+	}
+	return ""
 }
 
 // gap is what a unit leaves: some outputs, or the whole unit.
@@ -34,10 +69,10 @@ func (g *gaps) add(unit string, left gap) {
 
 // reason tells why a unit is left as it is because of the ones before it, and is empty when
 // it is not.
-func (g *gaps) reason(from source, backwards bool) string {
+func (g *gaps) reason(from source) string {
 	g.mutex.Lock()
 	defer g.mutex.Unlock()
-	if backwards {
+	if g.backwards {
 		for _, name := range from.stack.Order {
 			if _, ok := g.units[name]; ok && slices.Contains(from.stack.Units[name].Dependencies, from.unit.Name) {
 				return "unit." + name + ", which needs it, is not complete"
@@ -80,6 +115,11 @@ func (s source) leaveUnit() int {
 // complete returns the exit code of what was done, and tells when it left something because
 // of the machines that cannot be reached: nothing should take it for a success.
 func (s source) complete(changes *plan.Plan, stderr io.Writer) int {
+	if s.gaps != nil && s.options.Choice != nil {
+		s.gaps.mutex.Lock()
+		s.gaps.left[s.unit.Name] = leftovers{some: len(changes.LeftOut()) > 0, outputs: changes.KeptOutputs()}
+		s.gaps.mutex.Unlock()
+	}
 	aside := changes.Aside()
 	if len(aside) == 0 {
 		return ExitOK

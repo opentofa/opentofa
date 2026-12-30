@@ -9,6 +9,8 @@ var (
 	unitOption        = option{"unit", "NAME", "of the units of a stack, work on this one only"}
 	sshOption         = option{"ssh-config", "FILE", "the configuration file that ssh uses"}
 	parallelismOption = option{"parallelism", "N", "do at most N operations at the same time"}
+	hostOption        = option{"host", "NAME", "work on this host only, or on all those of this block; can be repeated"}
+	labelOption       = option{"label", "NAME=VALUE", "work on the hosts that have this label only; can be repeated"}
 	waveOption        = option{"wave", "N", "change N machines, then the next ones if all went well"}
 	refreshOnlyOption = option{"refresh-only", "", "only record in the state what is there, whatever is declared"}
 	platformsOption   = option{"platform", "OS_ARCH", "get the providers for this platform, such as linux_arm64, instead of this one; can be repeated"}
@@ -22,6 +24,9 @@ const aboutStack = "The units of a stack are taken one after the other."
 
 // aboutUnits is the same for the commands that take several units together.
 const aboutUnits = "The units of a stack are taken at the same time when they do not depend on each other."
+
+// aboutChoice tells what the options of the hosts leave.
+const aboutChoice = "With -host and -label, the other hosts are neither contacted nor changed, nor is what the providers that run on none of the chosen hosts manage. A host needs one of the names, and one of the values given for each label. A change that needs something that is left out is refused, unless the state has it as it is declared."
 
 // commands returns the commands of tofa, in the order of the help.
 func commands() []*command {
@@ -78,7 +83,7 @@ func commands() []*command {
 				"It compares the configuration, the state and the machines, and changes nothing.",
 			},
 			options: []option{
-				varOption, unitOption, sshOption, parallelismOption,
+				varOption, unitOption, hostOption, labelOption, sshOption, parallelismOption,
 				refreshOnlyOption,
 				{"destroy", "", "show what destroy removes, instead of the changes to make"},
 				{"out", "FILE", "save the plan in a file, encrypted as the state is, to apply it later"},
@@ -86,6 +91,7 @@ func commands() []*command {
 				detailedOption,
 			},
 			details: []string{
+				aboutChoice,
 				"A resource that changed outside of tofa is shown with its drift: what was last applied and what was found. A sensitive value is never shown.",
 				"A saved plan holds the configuration and the values of the variables. It is refused by apply once the state or a machine has changed.",
 				"The saved plan of a stack holds the plan of each unit. A unit that reads what the plan of another one changes is left out, and needs another plan after the apply.",
@@ -107,12 +113,14 @@ func commands() []*command {
 				aboutUnits + " Given a PLAN that tofa plan saved, make its changes without asking.",
 				"The changes of a machine are made one by one, and those of several machines at the same time. A failure stops the rest of its machine and what depends on it. What was done is kept in the state.",
 			},
-			options: []option{varOption, refreshOnlyOption, unitOption, sshOption, parallelismOption, waveOption, approveOption},
+			options: []option{varOption, refreshOnlyOption, unitOption, hostOption, labelOption, sshOption, parallelismOption, waveOption, approveOption},
 			details: []string{
+				aboutChoice,
 				"Only yes confirms. The state is locked from the plan to the last change, and saved after each one. A resource that changed since the plan was shown is not touched.",
 			},
 			examples: []example{
 				{"tofa apply -wave=2", "Change two machines, then the next two once all went well."},
+				{"tofa apply -label role=web -label site=paris", "Change only the hosts that have both labels."},
 				{"tofa apply web.plan", "Make the changes of a saved plan, without asking."},
 			},
 			related: []string{"plan", "destroy"},
@@ -125,8 +133,9 @@ func commands() []*command {
 				"The units of a stack are taken backwards, and at the same time when they do not depend on each other.",
 				"The configuration is only used to reach the machines and to configure the providers.",
 			},
-			options: []option{varOption, unitOption, sshOption, parallelismOption, waveOption, approveOption},
+			options: []option{varOption, unitOption, hostOption, labelOption, sshOption, parallelismOption, waveOption, approveOption},
 			details: []string{
+				aboutChoice,
 				"What was on a machine before tofa managed it may stay: a package that was already installed is not removed. The resources with destroy = false are only forgotten.",
 			},
 			examples: []example{
@@ -448,7 +457,7 @@ func commands() []*command {
 				aboutUnits,
 				"It is apply -refresh-only -auto-approve: what changed outside of tofa is no longer told as a drift, and what is gone is no longer managed until the next apply makes it again. Nothing changes but the state. plan -refresh-only shows it first.",
 			},
-			options: []option{varOption, unitOption, sshOption, parallelismOption},
+			options: []option{varOption, unitOption, hostOption, labelOption, sshOption, parallelismOption},
 			details: []string{
 				"The state that was there is copied in .tofa/backups first. The outputs stay those of the last apply. A content that was found is not kept, only its sum. plan and apply do not need this command: they read what is there each time.",
 			},

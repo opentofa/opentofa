@@ -110,6 +110,11 @@ func (p *stackPlanner) plan(from source, stdout, stderr io.Writer) int {
 	}
 	var missing *errNotApplied
 	err = from.fill()
+	if errors.As(err, &missing) && from.unchosen {
+		unit.Reason = from.noHost()
+		p.keep(unit, nil)
+		return printTo(stdout, paintPlan(stdout, unit.Text()))
+	}
 	if errors.As(err, &missing) {
 		return without(missing.Error())
 	}

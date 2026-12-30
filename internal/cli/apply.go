@@ -34,11 +34,13 @@ func runAction(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 func refresh(args []string, stdout, stderr io.Writer) int {
 	flags := newFlags("refresh")
 	sshConfig, parallelism := addSSHConfig(flags), addParallelism(flags)
+	options := plan.Options{RefreshOnly: true}
+	addChoice(flags, &options.Choice)
 	from, code, ok := parseSource(flags, args, stderr)
 	if !ok {
 		return code
 	}
-	from.sshConfig, from.parallelism, from.options = *sshConfig, *parallelism, plan.Options{RefreshOnly: true}
+	from.sshConfig, from.parallelism, from.options = *sshConfig, *parallelism, options
 	from.tolerant = true
 	return together(from, false, false, stdout, stderr, func(from source, stdout, stderr io.Writer) int {
 		return changeOne("refresh", from.options.Plan, from, true, nil, stdout, stderr)
@@ -53,8 +55,11 @@ func change(command string, planned planner, args []string, stdin io.Reader, std
 	sshConfig, parallelism := addSSHConfig(flags), addParallelism(flags)
 	wave := flags.Int("wave", 0)
 	options := &plan.Options{}
-	if command == "apply" {
+	switch command {
+	case "apply":
 		options = addOptions(flags)
+	case "destroy":
+		addChoice(flags, &options.Choice)
 	}
 	count, missing := 0, ""
 	if command == "run" {
@@ -89,6 +94,9 @@ func change(command string, planned planner, args []string, stdin io.Reader, std
 		}
 		if from.options.RefreshOnly {
 			return usageError(stderr, "a saved plan already tells what is done: apply takes no -refresh-only with it")
+		}
+		if from.options.Choice != nil {
+			return usageError(stderr, "a saved plan already has its hosts: apply takes no -host nor -label with it")
 		}
 		from.tolerant = false
 		return applySaved(from, flags.Arg(0), stdout, stderr)
@@ -130,7 +138,10 @@ func changeOne(command string, planned planner, from source, confirmed bool, std
 	if from.aside != "" {
 		return from.leave(stdout)
 	}
-	if err := from.fill(); err != nil {
+	var missing *errNotApplied
+	if err := from.fill(); errors.As(err, &missing) && from.unchosen {
+		return from.leaveUnchosen(stdout)
+	} else if err != nil {
 		return failure(stderr, err)
 	}
 	saved, key, err := store(from)
