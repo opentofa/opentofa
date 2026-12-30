@@ -29,6 +29,7 @@ func showPlan(args []string, stdout, stderr io.Writer) int {
 	asJSON := flags.Bool("json", false)
 	options := addOptions(flags)
 	flags.BoolVar(&options.Destroy, "destroy")
+	addWaves(flags, options)
 	detailed := flags.Bool(detailedOption.name, false)
 	from, code, ok := parseSource(flags, args, stderr)
 	if !ok {
@@ -36,6 +37,9 @@ func showPlan(args []string, stdout, stderr io.Writer) int {
 	}
 	if options.Destroy && options.RefreshOnly {
 		return usageError(stderr, "plan takes either -destroy or -refresh-only")
+	}
+	if problem := checkWaves(flags, *options); problem != "" {
+		return usageError(stderr, problem)
 	}
 	from.options, from.changing, from.tolerant = *options, &atomic.Bool{}, true
 	from.sshConfig, from.parallelism, from.out, from.asJSON = *sshConfig, *parallelism, *out, *asJSON
@@ -199,7 +203,8 @@ func makePlan(planned planner, recall bool, from source, store *state.Store, std
 			return nil, failure(stderr, errors.New(reason))
 		}
 	}
-	if from.saved != nil {
+	err = changes.Roll(from.options.Wave, from.options.MaxFailures)
+	if err == nil && from.saved != nil {
 		err = from.saved.Check(changes)
 	}
 	messages := stdout

@@ -229,6 +229,12 @@ func applySavedStack(from source, saved *plan.SavedStack, key string, stdout, st
 	if from.unitName != "" {
 		return usageError(stderr, "the saved plan of a stack is applied as a whole: apply takes no -unit with it")
 	}
+	if from.options.Wave > 0 && saved.Options.Wave > 0 {
+		return usageError(stderr, hasWaves)
+	}
+	if from.options.Wave == 0 {
+		from.options.Wave, from.options.MaxFailures = saved.Options.Wave, saved.Options.MaxFailures
+	}
 	units := map[string]*plan.SavedUnit{}
 	var list []source
 	var left []string

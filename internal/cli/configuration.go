@@ -45,8 +45,6 @@ type source struct {
 	parallelism int
 	// options tell which plan is made.
 	options plan.Options
-	// wave is the number of machines to change before the next ones, 0 for all.
-	wave int
 	// group is what the plans of a stack share, nil for one that is made alone, and ask
 	// has the unit ask a question when the others do not.
 	group *plan.Group
@@ -63,6 +61,9 @@ type source struct {
 	keep func(saved *plan.Saved)
 	// changing is set to true when a plan has changes to make, unless it is nil.
 	changing *atomic.Bool
+	// halted is set to true when too many machines of a wave failed, unless it is nil: no
+	// other unit of a stack starts then.
+	halted *atomic.Bool
 	// tolerant sets aside the machines that cannot be reached, with what depends on them,
 	// instead of failing. gaps knows what the units of a stack left because of them, and
 	// aside tells why this unit is left as it is, empty when it is not.
@@ -149,6 +150,26 @@ func (s source) tellChanges() {
 	if s.changing != nil {
 		s.changing.Store(true)
 	}
+}
+
+// addWaves adds the options that change the machines in waves.
+func addWaves(flags *flagSet, options *plan.Options) {
+	flags.IntVar(&options.Wave, "wave")
+	flags.Func("max-failures", func(text string) (err error) {
+		options.MaxFailures, err = plan.ParseLimit(text)
+		return err
+	})
+}
+
+// checkWaves tells what is wrong in the options of the waves, and is empty when nothing is.
+func checkWaves(flags *flagSet, options plan.Options) string {
+	switch {
+	case options.Wave < 0:
+		return "a wave has at least one machine"
+	case flags.isGiven("max-failures") && options.Wave == 0:
+		return "-max-failures counts the machines of a wave: it needs -wave"
+	}
+	return ""
 }
 
 func newSource(dir string) source { return source{dir: dir} }

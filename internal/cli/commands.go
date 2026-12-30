@@ -11,7 +11,8 @@ var (
 	parallelismOption = option{"parallelism", "N", "do at most N operations at the same time"}
 	hostOption        = option{"host", "NAME", "work on this host only, or on all those of this block; can be repeated"}
 	labelOption       = option{"label", "NAME=VALUE", "work on the hosts that have this label only; can be repeated"}
-	waveOption        = option{"wave", "N", "change N machines, then the next ones if all went well"}
+	waveOption        = option{"wave", "N", "change N machines, then the next ones if no more of them failed than allowed"}
+	failuresOption    = option{"max-failures", "LIMIT", "start the next wave when no more machines of one failed than this number, such as 2, or this share of them, such as 20%"}
 	refreshOnlyOption = option{"refresh-only", "", "only record in the state what is there, whatever is declared"}
 	platformsOption   = option{"platform", "OS_ARCH", "get the providers for this platform, such as linux_arm64, instead of this one; can be repeated"}
 	unsignedOption    = option{"allow-unsigned", "NAME", "accept this provider without a signature; can be repeated"}
@@ -30,6 +31,9 @@ const aboutChoice = "With -host and -label, the other hosts are neither contacte
 
 // aboutUnreachable tells what happens without some of the machines.
 const aboutUnreachable = "A machine that cannot be reached is set aside with all that needs it, and the others go on. The exit code is then 1, whatever was done."
+
+// aboutWaves tells what a wave does.
+const aboutWaves = "With -wave, a machine failed when one of its changes or actions did, or was not made. The next waves are not started when a machine of a wave failed, or more of them than -max-failures allows. Any failure gives an exit code of 1."
 
 // commands returns the commands of tofa, in the order of the help.
 func commands() []*command {
@@ -87,7 +91,7 @@ func commands() []*command {
 			},
 			options: []option{
 				varOption, unitOption, hostOption, labelOption, sshOption, parallelismOption,
-				refreshOnlyOption,
+				waveOption, failuresOption, refreshOnlyOption,
 				{"destroy", "", "show what destroy removes, instead of the changes to make"},
 				{"out", "FILE", "save the plan in a file, encrypted as the state is, to apply it later"},
 				{"json", "", "write the plan as JSON, without the sensitive values"},
@@ -102,6 +106,7 @@ func commands() []*command {
 			},
 			examples: []example{
 				{"tofa plan -var domain=example.org", "Give a value to the variable domain."},
+				{"tofa plan -wave=10 -max-failures=1 -out=web.plan", "Save a plan that changes ten machines, then the next ones."},
 				{"tofa plan -out=web.plan", "Save the plan, for tofa show and tofa apply."},
 				{"tofa plan -destroy -out=removal.plan", "Save the removal of all that is managed, to review it before tofa apply."},
 				{"tofa plan -detailed-exitcode", "Tell a CI by the exit code whether there is something to do."},
@@ -116,13 +121,14 @@ func commands() []*command {
 				aboutUnits + " Given a PLAN that tofa plan saved, make its changes without asking.",
 				"The changes of a machine are made one by one, and those of several machines at the same time. A failure stops the rest of its machine and what depends on it. What was done is kept in the state.",
 			},
-			options: []option{varOption, refreshOnlyOption, unitOption, hostOption, labelOption, sshOption, parallelismOption, waveOption, approveOption},
+			options: []option{varOption, refreshOnlyOption, unitOption, hostOption, labelOption, sshOption, parallelismOption, waveOption, failuresOption, approveOption},
 			details: []string{
-				aboutChoice, aboutUnreachable,
+				aboutChoice, aboutUnreachable, aboutWaves,
 				"Only yes confirms. The state is locked from the plan to the last change, and saved after each one. A resource that changed since the plan was shown is not touched.",
 			},
 			examples: []example{
 				{"tofa apply -wave=2", "Change two machines, then the next two once all went well."},
+				{"tofa apply -wave=10 -max-failures=20%", "Go on as long as no more than two machines out of ten fail."},
 				{"tofa apply -label role=web -label site=paris", "Change only the hosts that have both labels."},
 				{"tofa apply web.plan", "Make the changes of a saved plan, without asking."},
 			},
@@ -136,7 +142,7 @@ func commands() []*command {
 				"The units of a stack are taken backwards, and at the same time when they do not depend on each other.",
 				"The configuration is only used to reach the machines and to configure the providers.",
 			},
-			options: []option{varOption, unitOption, hostOption, labelOption, sshOption, parallelismOption, waveOption, approveOption},
+			options: []option{varOption, unitOption, hostOption, labelOption, sshOption, parallelismOption, waveOption, failuresOption, approveOption},
 			details: []string{
 				aboutChoice,
 				"What was on a machine before tofa managed it may stay: a package that was already installed is not removed. The resources with destroy = false are only forgotten.",

@@ -118,11 +118,17 @@ func applySaved(from source, path string, stdout, stderr io.Writer) int {
 	if stack != nil {
 		return applySavedStack(from, stack, key, stdout, stderr)
 	}
+	if from.options.Wave > 0 && planned.Options.Wave > 0 {
+		return usageError(stderr, hasWaves)
+	}
 	if err := isHere(planned); err != nil {
 		return failure(stderr, err)
 	}
 	return applyPlan(from, planned, key, stdout, stderr)
 }
+
+// hasWaves refuses other waves than those that a plan was shown with.
+const hasWaves = "this saved plan already has its waves: apply takes no -wave with it"
 
 // isHere refuses a plan whose configuration is not on this computer.
 func isHere(planned *plan.Saved) error {
@@ -139,7 +145,11 @@ func isHere(planned *plan.Saved) error {
 
 // applyPlan makes the changes of the plan of a configuration, or of a unit.
 func applyPlan(from source, planned *plan.Saved, key string, stdout, stderr io.Writer) int {
+	given := from.options
 	from.saved, from.dir, from.options = planned, planned.Configuration.Dir, planned.Options
+	if from.options.Wave == 0 {
+		from.options.Wave, from.options.MaxFailures = given.Wave, given.MaxFailures
+	}
 	store, err := place{planned.Home, planned.Bucket, planned.Clear}.open(key)
 	if err != nil {
 		return failure(stderr, err)

@@ -8,6 +8,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"github.com/opentofa/opentofa/internal/plan"
 )
@@ -63,7 +64,7 @@ func inOrder(list []source, backwards, ordered bool, stdout, stderr io.Writer, d
 	defer group.Close()
 	group.Limit(list[0].parallelism)
 	limit := group.Parallelism()
-	if list[0].wave > 0 {
+	if list[0].options.Wave > 0 {
 		// The machines of a wave are those of one unit.
 		limit = 1
 	}
@@ -78,6 +79,7 @@ func inOrder(list []source, backwards, ordered bool, stdout, stderr io.Writer, d
 	type result struct{ unit, code int }
 	results, steps, codes := make(chan result), make([]step, len(list)), make([]int, len(list))
 	started := 0
+	halted := &atomic.Bool{}
 	left := &gaps{units: map[string]gap{}, left: map[string]leftovers{}, backwards: backwards}
 	for {
 		for i, one := range list {
@@ -102,10 +104,10 @@ func inOrder(list []source, backwards, ordered bool, stdout, stderr io.Writer, d
 			}
 			if steps[i] == skipped {
 				shown.list[i].end()
-			} else if ready && started < limit && !group.IsInterrupted() {
+			} else if ready && started < limit && !group.IsInterrupted() && !halted.Load() {
 				steps[i] = running
 				started++
-				one.group, one.ask, one.gaps = group, shown.list[i].ask, left
+				one.group, one.ask, one.gaps, one.halted = group, shown.list[i].ask, left, halted
 				if one.tolerant && !one.options.RefreshOnly {
 					one.aside = left.reason(one)
 				}

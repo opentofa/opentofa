@@ -53,13 +53,16 @@ func change(command string, planned planner, args []string, stdin io.Reader, std
 	flags := newFlags(command)
 	confirmed := addApprove(flags)
 	sshConfig, parallelism := addSSHConfig(flags), addParallelism(flags)
-	wave := flags.Int("wave", 0)
 	options := &plan.Options{}
 	switch command {
 	case "apply":
 		options = addOptions(flags)
+		addWaves(flags, options)
 	case "destroy":
 		addChoice(flags, &options.Choice)
+		addWaves(flags, options)
+	default:
+		flags.IntVar(&options.Wave, "wave")
 	}
 	count, missing := 0, ""
 	if command == "run" {
@@ -77,10 +80,10 @@ func change(command string, planned planner, args []string, stdin io.Reader, std
 	if command == "run" {
 		planned = plan.RunAction(flags.Arg(0))
 	}
-	if *wave < 0 {
-		return usageError(stderr, "a wave has at least one machine")
+	if problem := checkWaves(flags, *options); problem != "" {
+		return usageError(stderr, problem)
 	}
-	from.sshConfig, from.parallelism, from.wave, from.options = *sshConfig, *parallelism, *wave, *options
+	from.sshConfig, from.parallelism, from.options = *sshConfig, *parallelism, *options
 	from.asks, from.tolerant = !*confirmed, command != "run"
 	if planned == nil {
 		planned = from.options.Plan
@@ -171,16 +174,6 @@ func changeIn(saved *state.Store, command string, planned planner, from source, 
 		return code
 	}
 	defer func() { _ = changes.Close() }()
-	changes.WaveSize = from.wave
-	if from.wave > 0 && !changes.Empty() {
-		var names []string
-		for _, hosts := range changes.Waves(from.wave) {
-			names = append(names, strings.Join(hosts, ", "))
-		}
-		if code := printTo(stdout, "Waves: "+strings.Join(names, " | ")+".\n"); code != ExitOK {
-			return code
-		}
-	}
 	// Nothing takes back what was once in clear.
 	exposes := saved.Converts() && saved.IsInClear()
 	if (!changes.Empty() || exposes) && !confirmed() {
@@ -203,6 +196,9 @@ func changeIn(saved *state.Store, command string, planned planner, from source, 
 		count++
 		_ = printTo(stdout, fmt.Sprintf("%s: %s\n", change.Address, paint(stdout, actionStyle(change.Action), string(change.Action)+" done")))
 	})
+	if from.halted != nil && errors.Is(err, plan.ErrWaveFailed) {
+		from.halted.Store(true)
+	}
 	if err != nil {
 		return failure(stderr, err)
 	}
