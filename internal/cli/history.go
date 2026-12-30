@@ -27,7 +27,7 @@ const (
 
 // entry returns what the history tells of a command, without its changes.
 func (s source) entry(command string) (state.Entry, error) {
-	entry := state.Entry{Command: command, Version: version.Version, Account: state.Account(), Actor: os.Getenv(actorVariable), Commit: s.commit(), Replace: s.options.Replace}
+	entry := state.Entry{Command: command, Version: version.Version, Account: state.Account(), Actor: os.Getenv(actorVariable), Commit: s.commit(), Replace: s.options.Replace, Targets: s.targets()}
 	if utf8.RuneCountInString(entry.Actor) > longestActor || strings.ContainsFunc(entry.Actor, func(r rune) bool { return !unicode.IsPrint(r) }) {
 		return entry, fmt.Errorf("%s names who runs the command in the history: it is one line of at most %d characters. Nothing was changed", actorVariable, longestActor)
 	}
@@ -129,6 +129,9 @@ func historyText(stdout io.Writer, entries []*state.Entry, complete bool) string
 		}
 		if !one.PlannedAt.IsZero() {
 			text.WriteString("  plan saved on " + localTime(one.PlannedAt) + "\n")
+		}
+		if len(one.Targets) > 0 {
+			text.WriteString("  only for " + harmless(strings.Join(one.Targets, ", ")) + "\n")
 		}
 		if len(one.Replace) > 0 {
 			text.WriteString("  asked to replace " + harmless(strings.Join(one.Replace, ", ")) + "\n")

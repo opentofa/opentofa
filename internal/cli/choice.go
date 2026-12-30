@@ -19,12 +19,7 @@ import (
 
 // addChoice adds the options that choose the hosts. The choice stays nil without them.
 func addChoice(flags *flagSet, choice **plan.Choice) {
-	given := func() *plan.Choice {
-		if *choice == nil {
-			*choice = &plan.Choice{}
-		}
-		return *choice
-	}
+	given := func() *plan.Choice { return given(choice) }
 	flags.Func("host", func(text string) error {
 		if text = strings.TrimPrefix(text, "host."); text == "" {
 			return errors.New("a host is given by its name")
@@ -48,6 +43,13 @@ func addChoice(flags *flagSet, choice **plan.Choice) {
 		}
 		return nil
 	})
+}
+
+func given(choice **plan.Choice) *plan.Choice {
+	if *choice == nil {
+		*choice = &plan.Choice{}
+	}
+	return *choice
 }
 
 // chooseUnits finds which units of a stack have no chosen host. It refuses, before anything is

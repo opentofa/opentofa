@@ -39,7 +39,7 @@ func (e *Engine) Data(source *config.Resource) (cty.Value, hcl.Diagnostics) {
 	defer e.values.Unlock()
 	address := source.Address()
 	e.aside.read(address, source)
-	if e.leaves(address) || e.without(source.Provider) {
+	if e.leaves(address) || e.leavesTarget(address) || e.without(source.Provider) {
 		delete(e.data, address)
 		return unknown, nil
 	}

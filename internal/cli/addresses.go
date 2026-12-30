@@ -24,6 +24,26 @@ func addReplace(flags *flagSet, options *plan.Options) {
 	})
 }
 
+// addTarget adds the option that chooses resources, actions and modules.
+func addTarget(flags *flagSet, choice **plan.Choice) {
+	flags.Func("target", func(text string) error {
+		if err := plan.CheckTarget(text); err != nil {
+			return err
+		}
+		if one := given(choice); !slices.Contains(one.Targets, text) {
+			one.Targets = append(one.Targets, text)
+		}
+		return nil
+	})
+}
+
+func (s source) targets() []string {
+	if s.options.Choice == nil {
+		return nil
+	}
+	return s.options.Choice.Targets
+}
+
 // checkReplace tells what is wrong with -replace among the other options, and is empty when
 // nothing is.
 func checkReplace(options plan.Options) string {
@@ -45,6 +65,9 @@ func (s source) refuseAddresses() error {
 	}
 	if len(s.options.Replace) > 0 {
 		return errors.New(unitNeeded("-replace"))
+	}
+	if len(s.targets()) > 0 {
+		return errors.New(unitNeeded("-target"))
 	}
 	return nil
 }

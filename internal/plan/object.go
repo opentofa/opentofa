@@ -109,7 +109,7 @@ func (e *Engine) Configure(source *config.Source, value cty.Value) hcl.Diagnosti
 	if sent := e.senders.of(source.Name); sent != nil {
 		before = sent.placement
 	}
-	if source.RunOn == nil && e.without(source) {
+	if e.unusedByTargets(source.Name) || source.RunOn == nil && e.without(source) {
 		return nil
 	}
 	if former, ok := e.configured[source.Name]; ok && former.RawEquals(value) && before == where {
@@ -162,7 +162,7 @@ func (e *Engine) Value(resource *config.Resource) (cty.Value, hcl.Diagnostics) {
 		resource.Secret = keptSecret(schema, resource, recorded)
 		return running.Upgrade(e.context, resource.Type, recorded.SchemaVersion, recorded.Value)
 	}
-	if e.leavesObject(resource.Provider) {
+	if e.leavesObject(resource.Provider) || e.leavesTarget(address) {
 		delete(e.objects, address)
 		value, stale, diags := e.lastValue(running, resource)
 		if e.stale == nil {
@@ -173,6 +173,7 @@ func (e *Engine) Value(resource *config.Resource) (cty.Value, hcl.Diagnostics) {
 		}
 		return value, diags
 	}
+	delete(e.stale, address)
 	if e.leaves(address) || e.without(resource.Provider) {
 		delete(e.objects, address)
 		return schema.Unknown(resource.Declared), running.Validate(e.context, resource.Type, resource.Declared)

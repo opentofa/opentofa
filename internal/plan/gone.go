@@ -26,7 +26,11 @@ type goneHosts struct {
 
 // findGone returns the hosts that leave with this plan, by block. A machine that is still
 // declared under another name does not leave.
-func (p *Plan) findGone() []goneHosts {
+func (p *Plan) findGone() []goneHosts { return p.gone(false) }
+
+// gone returns the hosts that leave, or all those of their blocks that are to leave, also
+// without this plan.
+func (p *Plan) gone(all bool) []goneHosts {
 	if p.state == nil || p.configuration == nil || p.options.RefreshOnly || p.options.Destroy {
 		return nil
 	}
@@ -52,6 +56,17 @@ func (p *Plan) findGone() []goneHosts {
 	if len(leaving) == 0 {
 		return nil
 	}
+	if all {
+		touched := map[string]bool{}
+		for name := range leaving {
+			touched[config.BlockOf(name)] = true
+		}
+		for _, recorded := range p.state.Resources {
+			if p.configuration.Hosts[recorded.Host] == nil && touched[config.BlockOf(recorded.Host)] && !declared[lastHost(p.configuration, recorded).Endpoint()] {
+				leaving[recorded.Host] = true
+			}
+		}
+	}
 	blocks := map[string]*goneHosts{}
 	seen := map[string]bool{}
 	for _, recorded := range p.state.Resources {
@@ -68,15 +83,15 @@ func (p *Plan) findGone() []goneHosts {
 			blocks[name].Hosts = append(blocks[name].Hosts, recorded.Host)
 		}
 	}
-	var all []goneHosts
+	var list []goneHosts
 	for _, block := range blocks {
 		if len(block.Hosts) > 0 {
 			slices.Sort(block.Hosts)
-			all = append(all, *block)
+			list = append(list, *block)
 		}
 	}
-	slices.SortFunc(all, func(a, b goneHosts) int { return strings.Compare(a.Block, b.Block) })
-	return all
+	slices.SortFunc(list, func(a, b goneHosts) int { return strings.Compare(a.Block, b.Block) })
+	return list
 }
 
 // maxNamed is the number of hosts that a line names.
@@ -115,7 +130,9 @@ func (p *Plan) showGone(text *strings.Builder) {
 // allows: an inventory that answers a part of the hosts, or none, must not empty the others.
 func (p *Plan) refuseGone() hcl.Diagnostics {
 	var diags hcl.Diagnostics
-	for _, block := range p.findGone() {
+	// With targets, it counts what a plan of everything would: several plans of a few resources
+	// would otherwise take away what it refuses.
+	for _, block := range p.gone(p.engine != nil && p.engine.choice.hasTargets()) {
 		limit, ok := p.configuration.MaxRemoved[strings.TrimPrefix(block.Block, "host.")]
 		if !ok {
 			continue

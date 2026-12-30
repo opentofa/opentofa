@@ -30,6 +30,7 @@ func showPlan(args []string, stdout, stderr io.Writer) int {
 	options := addOptions(flags)
 	flags.BoolVar(&options.Destroy, "destroy")
 	addReplace(flags, options)
+	addTarget(flags, &options.Choice)
 	addWaves(flags, options)
 	detailed := flags.Bool(detailedOption.name, false)
 	from, code, ok := parseSource(flags, args, stderr)

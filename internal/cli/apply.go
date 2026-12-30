@@ -58,10 +58,12 @@ func change(command string, planned planner, args []string, stdin io.Reader, std
 	case "apply":
 		options = addOptions(flags)
 		addReplace(flags, options)
+		addTarget(flags, &options.Choice)
 		flags.BoolVar(&options.Destroy, "destroy")
 		addWaves(flags, options)
 	case "destroy":
 		addChoice(flags, &options.Choice)
+		addTarget(flags, &options.Choice)
 		addWaves(flags, options)
 	default:
 		flags.IntVar(&options.Wave, "wave")
@@ -111,6 +113,9 @@ func change(command string, planned planner, args []string, stdin io.Reader, std
 		}
 		if len(from.options.Replace) > 0 {
 			return usageError(stderr, "a saved plan already tells what it replaces: apply takes no -replace with it")
+		}
+		if len(from.targets()) > 0 {
+			return usageError(stderr, "a saved plan already tells what it is about: apply takes no -target with it")
 		}
 		if from.options.Choice != nil {
 			return usageError(stderr, "a saved plan already has its hosts: apply takes no -host nor -label with it")
@@ -235,6 +240,9 @@ func changeIn(saved *state.Store, command string, planned planner, from source, 
 	}
 	if count > 0 {
 		if code := printTo(stdout, paint(stdout, green, fmt.Sprintf("Changes applied: %d.\n", count))); code != ExitOK {
+			return code
+		}
+		if code := printTo(stdout, changes.Rest()); code != ExitOK {
 			return code
 		}
 	}

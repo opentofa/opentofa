@@ -31,6 +31,13 @@ func (a Address) IsModule() bool { return a.kind == moduleStep }
 // IsAction tells that it is the address of an action.
 func (a Address) IsAction() bool { return strings.HasPrefix(a.kind, "action.") }
 
+// Names tells whether an address is this one, one of its instances or something that this
+// module has.
+func (a Address) Names(address string) bool {
+	_, ok := a.rest(address)
+	return ok
+}
+
 // ParseAddress reads an address such as file.motd, module.web or
 // module.web["a"].file.motd[0].
 func ParseAddress(text string) (Address, error) {

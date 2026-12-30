@@ -56,6 +56,8 @@ type Entry struct {
 	Actor   string `json:"actor,omitempty"`
 	// Replace holds the addresses that the command was asked to replace.
 	Replace []string `json:"replace,omitempty"`
+	// Targets holds the addresses that it was asked to choose, without any for all of them.
+	Targets []string `json:"targets,omitempty"`
 	// Commit is the commit of git that the configuration was at, and PlannedAt when the
 	// saved plan was made, if there was one.
 	Commit    string    `json:"commit,omitempty"`

@@ -72,6 +72,7 @@ type asides struct {
 	left      map[string]string
 	leftHosts int
 	stale     map[string]string
+	aims      aims
 	// data holds the data sources by address.
 	data map[string]*config.Resource
 }
@@ -166,7 +167,7 @@ func (a *asides) has(address string) bool {
 func (a *asides) leaves(address string) bool {
 	_, aside := a.items[address]
 	_, left := a.left[address]
-	return aside || left
+	return aside || left || a.aims.data[address]
 }
 
 // Again tells whether the configuration is to be evaluated again: some machines could not

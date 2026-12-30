@@ -208,6 +208,9 @@ type Plan struct {
 	waiting []*Change
 	// keptOutputs names the outputs that are not what they would be without a choice.
 	keptOutputs []string
+	// unfinished holds the names of the hosts that a rollout before did not finish, and that
+	// this one does not either.
+	unfinished []string
 	// replaced holds, by change, what is set aside and that replace_triggered_by of its
 	// lifecycle asks to replace for it.
 	replaced map[string][]string
@@ -257,6 +260,12 @@ func compute(configuration *config.Config, store *state.Store, reached *machines
 		engine.aside.again()
 		return nil, nil
 	}
+	if engine != nil && engine.choice.hasTargets() {
+		// So does it for what is chosen.
+		if diags := engine.separateChosen(configuration, recorded, what); diags.HasErrors() || engine.aside.unsettled() {
+			return nil, diags
+		}
+	}
 	waiting, diags := conditionsOf(configuration)
 	if diags.HasErrors() {
 		return nil, diags
@@ -282,6 +291,10 @@ func compute(configuration *config.Config, store *state.Store, reached *machines
 	}
 	claimed := claims(declared)
 	files := managedFiles(configuration, declared, recorded)
+	before := &Plan{state: recorded, store: store, machines: reached, configuration: configuration, rules: configuration.BlockRules(), engine: engine, files: files}
+	if diags = append(diags, before.refuseSystems(declared, actions, claimed)...); diags.HasErrors() {
+		return nil, diags
+	}
 	var later []target
 	declared, _ = separate(engine, declared)
 	actions, later = separate(engine, actions)

@@ -223,7 +223,11 @@ func (p *Plan) showWaves(text *strings.Builder) {
 		return
 	}
 	if left := p.unfinishedLeft(); len(left) > 0 {
-		fmt.Fprintf(text, "Not finished by the last apply in waves, and left out: %s.\n\n", strings.Join(left, ", "))
+		how := "left out"
+		if p.options.Choice.hasTargets() {
+			how = "left out, or some of it"
+		}
+		fmt.Fprintf(text, "Not finished by the last apply in waves, and %s: %s.\n\n", how, strings.Join(left, ", "))
 	}
 	if !r.inWaves() {
 		return

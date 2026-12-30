@@ -18,7 +18,7 @@ import (
 	"github.com/opentofa/opentofa/internal/state"
 )
 
-// Choice tells which hosts a plan is about. The others are left as they are, and are not
+// Choice tells which hosts a plan is about, and which resources. The other hosts are left as they are, and are not
 // contacted, as well as what the providers make that do not run on a chosen host.
 type Choice struct {
 	// Hosts holds names of hosts; the one of a block is for all its instances. Without
@@ -27,6 +27,9 @@ type Choice struct {
 	// Labels holds the values that fit, by name of label: a host needs one of them for
 	// each name.
 	Labels map[string][]string `json:"labels,omitempty"`
+	// Targets holds the addresses of resources, of actions and of modules: only they count,
+	// with what they depend on. Without any, all that is on the hosts does.
+	Targets []string `json:"targets,omitempty"`
 }
 
 // String returns the options that make the choice.
@@ -42,6 +45,9 @@ func (c *Choice) String() string {
 		for _, value := range c.Labels[name] {
 			parts = append(parts, "-label "+name+"="+value)
 		}
+	}
+	for _, target := range c.Targets {
+		parts = append(parts, "-target="+target)
 	}
 	return strings.Join(parts, " ")
 }
@@ -111,7 +117,7 @@ func (e *Engine) picks(host *config.Host) bool {
 // leavesObject tells whether an object of a provider is left out: only the providers that
 // run on a chosen host are used.
 func (e *Engine) leavesObject(source *config.Source) bool {
-	return e.choice != nil && (source == nil || source.RunOn == nil || source.RunOn.Host == nil || !e.picks(source.RunOn.Host))
+	return e.choice.ofHosts() && (source == nil || source.RunOn == nil || source.RunOn.Host == nil || !e.picks(source.RunOn.Host))
 }
 
 // wayLeft tells how a provider needs a host that is left out, and is empty when it does not.
@@ -313,6 +319,28 @@ func (e *Engine) separateChosen(configuration *config.Config, recorded *state.St
 	if e.nothingChosen = count == 0; e.nothingChosen && !e.ofUnit {
 		return hcl.Diagnostics{failure("Nothing to choose", fmt.Errorf("no host fits %s together", e.choice), nil)}
 	}
+	var now *aims
+	if e.choice.hasTargets() {
+		withChosen, found, diags := e.separateTargets(configuration, recorded, what, left)
+		if found == nil {
+			return diags
+		}
+		count, now = 0, found
+		for name := range hosts {
+			if withChosen[name] {
+				count++
+			}
+		}
+		e.aside.mutex.Lock()
+		settled, err := e.aside.settle(now)
+		e.aside.mutex.Unlock()
+		if err != nil {
+			return hcl.Diagnostics{failure("Nothing to choose", err, nil)}
+		}
+		if settled && diags.HasErrors() {
+			return diags
+		}
+	}
 	e.keepNeeded(configuration, recorded, what, left)
 	e.aside.mutex.Lock()
 	defer e.aside.mutex.Unlock()
@@ -346,7 +374,7 @@ func (e *Engine) refuseLeft(configuration *config.Config, recorded *state.State,
 		return nil
 	}
 	e.aside.mutex.Lock()
-	left, data := maps.Clone(e.aside.left), maps.Clone(e.aside.data)
+	left, data, aims := maps.Clone(e.aside.left), maps.Clone(e.aside.data), e.aside.aims
 	e.aside.mutex.Unlock()
 	isLeft := func(address string) bool { _, ok := left[address]; return ok }
 	var diags hcl.Diagnostics
@@ -365,7 +393,11 @@ func (e *Engine) refuseLeft(configuration *config.Config, recorded *state.State,
 				if one != nil && claimed[claim(lastHost(configuration, one).Endpoint(), one.Type, keyOf(one))] {
 					continue
 				}
-				diags = append(diags, failure("Left out and needed", fmt.Errorf("%s cannot be removed before %s, which needs it and is left out by %s", address, e.withHost(needer, left), e.choice), nil))
+				advice := ""
+				if aims.left[needer] {
+					advice = ". Choose it too, with -target=" + needer
+				}
+				diags = append(diags, failure("Left out and needed", fmt.Errorf("%s cannot be removed before %s, which needs it and is left out by %s%s", address, e.withHost(needer, left), e.choice, advice), nil))
 			}
 		}
 	}
@@ -379,6 +411,7 @@ func (e *Engine) refuseLeft(configuration *config.Config, recorded *state.State,
 			if reason := staleTarget(configuration, t, recorded.Resources[t.address()]); reason != "" {
 				stale[t.address()] = reason
 			}
+			diags = append(diags, e.refuseRenamed(configuration, recorded, t, aims)...)
 			continue
 		}
 		if one := recorded.Resources[t.address()]; one != nil && t.reachable {
@@ -408,7 +441,9 @@ func (e *Engine) refuseLeft(configuration *config.Config, recorded *state.State,
 		before = len(stale)
 		for _, address := range slices.Sorted(maps.Keys(data)) {
 			one := data[address]
-			if way := e.wayLeft(one.Provider); way != "" {
+			if aims.data[address] {
+				stale[address] = "is not read"
+			} else if way := e.wayLeft(one.Provider); way != "" {
 				stale[address] = fmt.Sprintf("cannot be read, as its provider %q %s", one.Provider.Name, way)
 			} else if needed, _ := needs(one); needed != "" && stale[address] == "" {
 				stale[address] = "cannot be read, as it needs " + needed
@@ -417,7 +452,9 @@ func (e *Engine) refuseLeft(configuration *config.Config, recorded *state.State,
 	}
 	refuse := func(address string, one *config.Resource, needed, reason string) {
 		advice := ""
-		if host := left[needed]; host != "" {
+		if aims.left[needed] {
+			advice = ". Choose it too, with -target=" + needed
+		} else if host := left[needed]; host != "" {
 			advice = ". Choose host." + host + " too, with -host"
 		}
 		diags = append(diags, failure("Left out and needed", fmt.Errorf("%s needs %s, which is left out by %s and %s%s", address, needed, e.choice, reason, advice), one.Range.Ptr()))
@@ -442,6 +479,23 @@ func (e *Engine) refuseLeft(configuration *config.Config, recorded *state.State,
 	e.aside.mutex.Lock()
 	defer e.aside.mutex.Unlock()
 	e.aside.stale = stale
+	return diags
+}
+
+// refuseRenamed refuses to choose an object under its former address without the resource that
+// takes it: the state would lose it.
+func (e *Engine) refuseRenamed(configuration *config.Config, recorded *state.State, t target, aims aims) hcl.Diagnostics {
+	if !aims.left[t.address()] || !t.reachable || t.key == "" || recorded.Resources[t.address()] != nil {
+		return nil
+	}
+	var diags hcl.Diagnostics
+	object := claim(t.host.Endpoint(), t.declared.Type, t.key)
+	for _, address := range slices.Sorted(maps.Keys(recorded.Resources)) {
+		one := recorded.Resources[address]
+		if configuration.Resources[address] == nil && !e.aside.has(address) && claim(lastHost(configuration, one).Endpoint(), one.Type, keyOf(one)) == object {
+			diags = append(diags, failure("Left out and needed", fmt.Errorf("%[1]s becomes %[2]s, which is left out by %[3]s: choose -target=%[2]s instead", address, t.address(), e.choice), t.declared.Range.Ptr()))
+		}
+	}
 	return diags
 }
 
@@ -516,5 +570,5 @@ func (p *Plan) countLeft() string {
 	p.engine.aside.mutex.Lock()
 	hosts := p.engine.aside.leftHosts
 	p.engine.aside.mutex.Unlock()
-	return fmt.Sprintf("Left out by %s: hosts: %d, resources and actions: %d.\n", printable(p.options.Choice.String()), hosts, len(p.LeftOut()))
+	return fmt.Sprintf("Left out by %s: hosts: %d, resources and actions: %d.\n", printable(p.options.Choice.String()), hosts, len(p.LeftOut())) + p.Rest()
 }

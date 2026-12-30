@@ -51,6 +51,9 @@ func (p *Plan) countChanges() string {
 	if p.Empty() && p.options.RefreshOnly {
 		return "No changes: the state has what is there.\n"
 	}
+	if p.Empty() && p.options.Choice.hasTargets() {
+		return "No changes: what is chosen matches the configuration.\n"
+	}
 	if p.Empty() && p.options.Choice != nil {
 		return "No changes: the chosen machines match the configuration.\n"
 	}

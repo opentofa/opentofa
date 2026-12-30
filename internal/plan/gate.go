@@ -70,6 +70,8 @@ func newGates(p *Plan, r *rollout, made *progress) *gates {
 			g.hosts[r.of[i]] = append(g.hosts[r.of[i]], change.Host)
 		}
 	}
+	// Those that are partly chosen stay so, whatever is done of them.
+	p.unfinished = p.unfinishedLeft()
 	g.start(0)
 	close(g.open[0])
 	g.advance()
@@ -179,7 +181,7 @@ func (g *gates) start(wave int) {
 		hosts = map[string]bool{}
 	}
 	for i, change := range p.Changes {
-		if g.rollout.of[i] == wave-1 && !g.failing[change.at.machine] {
+		if g.rollout.of[i] == wave-1 && !g.failing[change.at.machine] && !slices.Contains(p.unfinished, change.Host) {
 			delete(hosts, change.Host)
 		}
 	}
@@ -203,7 +205,7 @@ func (p *Plan) finish(made *progress) error {
 		return nil
 	}
 	kept := map[string]bool{}
-	for _, name := range p.unfinishedLeft() {
+	for _, name := range p.unfinished {
 		kept[name] = true
 	}
 	for _, machine := range p.away {
@@ -227,14 +229,14 @@ func (p *Plan) finish(made *progress) error {
 }
 
 // unfinishedLeft returns the names of the hosts that the last rollout did not finish and that
-// the choice leaves out.
+// the choice leaves out, or some of them.
 func (p *Plan) unfinishedLeft() []string {
 	if p.options.Choice == nil || p.engine == nil {
 		return nil
 	}
 	var names []string
 	for _, name := range slices.Sorted(maps.Keys(p.state.UnfinishedHosts)) {
-		if host := p.configuration.Hosts[name]; host == nil && !p.options.Choice.named(name) || host != nil && !p.engine.picks(host) {
+		if host := p.configuration.Hosts[name]; host == nil && !p.options.Choice.named(name) || host != nil && !p.engine.picks(host) || p.options.Choice.hasTargets() && p.partly(name) {
 			names = append(names, name)
 		}
 	}
