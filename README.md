@@ -3144,6 +3144,10 @@ tofa show removal.plan
 tofa apply removal.plan
 ```
 
+`tofa apply -destroy` is `tofa destroy`, under the form that `tofu` also has. It is the same
+command: a [stack](#stacks) is removed backwards, and the history names it `destroy`. With a saved plan, it is
+refused.
+
 What has [`prevent_destroy`](#protected-objects) stops `plan`, and nothing is saved.
 
 ### Saved plan of a stack
