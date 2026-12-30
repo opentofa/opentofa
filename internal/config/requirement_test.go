@@ -49,3 +49,39 @@ func TestReadRequirements(t *testing.T) {
 		t.Errorf("got %v, want an error at the call of the module", diags)
 	}
 }
+
+// The name of a provider of GitHub is the one of its repository, or the one that the
+// configuration gives it.
+func TestProvidersOfGitHub(t *testing.T) {
+	dir := t.TempDir()
+	write := func(text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, "main.hcl"), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(`providers {
+  demo   = { source = "github.com/Org/tofu-demo", version = "~> 1.0" }
+  google = { source = "github.com/org/terraform-provider-google-beta" }
+}
+trust "github.com/org" { keys = ["./org.asc"] }
+`)
+	required, diags := config.ReadRequirements(dir, nil, nil)
+	if diags.HasErrors() {
+		t.Fatal(diags)
+	}
+	var got []string
+	for _, one := range required.List {
+		got = append(got, one.Address.String()+" "+one.Address.Type)
+	}
+	if want := []string{"github.com/org/tofu-demo//demo demo", "github.com/org/terraform-provider-google-beta google-beta"}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if len(required.Trusted) != 1 || required.Trusted[0].Name != "github.com/org" {
+		t.Errorf("got %+v, want the keys of the organisation", required.Trusted)
+	}
+	write(`providers { Demo = { source = "github.com/org/tofu-demo" } }`)
+	if _, diags := config.ReadRequirements(dir, nil, nil); !diags.HasErrors() || !strings.Contains(diags.Error(), "cannot be the name of a provider") {
+		t.Errorf("got %v, want an invalid name", diags)
+	}
+}
