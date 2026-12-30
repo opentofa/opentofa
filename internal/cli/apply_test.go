@@ -129,6 +129,19 @@ func TestPlanReportsErrors(t *testing.T) {
 	wantContains(t, stderr, "-auto-approve")
 }
 
+func TestHostKeyThatDiffers(t *testing.T) {
+	const shown, expected = "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "SHA256:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA"
+	fakeSSH(t, `[ "$1" = -G ] && { echo hostkeyalgorithms ssh-ed25519; exit 0; }; echo "tofa-host-key ssh-ed25519 `+shown+`" >&2; echo Host key verification failed. >&2; exit 255`)
+	remote := configure(t, "host \"web\" {\n  address = \"a\"\n  host_key = \""+expected+"\"\n}\nresource \"file\" \"a\" {\n  host = host.web\n  path = \"/a\"\n  content = \"\"\n}\n")
+	_, stderr := run(t, ExitError, "", "-chdir="+remote, "plan")
+	// The lines of an error are cut.
+	stderr = strings.Join(strings.Fields(stderr), " ")
+	wantContains(t, stderr, "cannot reach a: its SSH server shows the key "+shown+" (ssh-ed25519), and host_key expects "+expected)
+	if strings.Contains(stderr, "verification failed") {
+		t.Errorf("got %q, want no more than what it means", stderr)
+	}
+}
+
 func TestSSHConfig(t *testing.T) {
 	fakeSSH(t, `echo "$@" >&2; exit 255`)
 	remote := configure(t, "host \"web\" { address = \"a\" }\nresource \"file\" \"a\" {\n  host = host.web\n  path = \"/a\"\n  content = \"\"\n}\n")
