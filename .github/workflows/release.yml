@@ -106,6 +106,16 @@ jobs:
           persist-credentials: true
       # NOTE: no python-version pin here - multicz needs Python >=3.12 and
       # `uv tool install multicz` fails under 3.11.
+      # The gate checked one commit: nothing else is tagged, even when main
+      # moved since.
+      - name: Check that main is the commit of the gate
+        env:
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          if [ "$(git rev-parse HEAD)" != "$HEAD_SHA" ]; then
+            echo "::error::main moved since the gate checked ${HEAD_SHA:0:7}: a newer pipeline releases"
+            exit 1
+          fi
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
