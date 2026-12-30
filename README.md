@@ -2116,6 +2116,7 @@ outputs, an example and what to know before using it.
 | [openvpn](examples/modules/openvpn/README.md) | runs an OpenVPN server that gives access to its machine |
 | [k3s](examples/modules/k3s/README.md) | runs a Kubernetes cluster of one or several servers, without a network |
 | [cilium](examples/modules/cilium/README.md) | gives this cluster its network |
+| [inventory](examples/modules/inventory/README.md) | turns the machines of an inventory, such as NetBox or a file, into hosts with labels |
 | [flux](examples/modules/flux/README.md) | makes a cluster follow a Git repository |
 
 ## Actions
@@ -2516,6 +2517,57 @@ host "web" {
   does not protect a resource whose own `for_each` loses a key.
 - **When the whole block is removed from the files, its limit is too.** `destroy` does not have it.
 - `tofa state rm 'host.web["17"]'` takes a machine that is gone for good out of the state.
+
+### Hosts of an inventory
+
+The machines can come from what already lists them: a file, or the [data sources](#data-sources)
+of any provider. The module [inventory](examples/modules/inventory/README.md) checks them and
+makes their labels, and has an example for NetBox:
+
+```hcl
+module "inventory" {
+  source   = "./modules/inventory"
+  machines = csvdecode(file("machines.csv"))
+}
+
+host "machine" {
+  for_each = module.inventory.hosts
+  address  = each.value.address
+  host_key = each.value.host_key
+  labels   = each.value.labels
+  lifecycle {
+    max_removed = "5%"
+  }
+}
+
+resource "file" "motd" {
+  for_each = host.machine
+  host     = host.machine[each.key]
+  path     = "/etc/motd"
+  content  = "${each.value.labels.name}\n"
+}
+```
+
+`tofa apply -label rack=p01 -wave=5` then changes the machines of one rack, five at a time.
+
+- **Key**: use the identifier that the inventory never changes, not the name of the machine. With it, a
+  machine that is renamed, or gets another address, keeps what it has. When the key and the address
+  change together, tofa takes it for another machine: it creates the new resources, then deletes the
+  former ones, even if they are the same files.
+- **Machines that are missing**: do not leave out a machine whose entry is not complete, such as one
+  without an address: it would lose its resources. Refuse the plan instead, as the module does.
+  An error names the instance that has it.
+- **Answers in part**: many providers have a largest number of results, and do not tell when there are
+  more. Set `max_removed`, and a `postcondition` on the data source that compares
+  `length(self.NAME)` with this number.
+- **Without an answer**, `plan` and `apply` stop and nothing is changed. A [saved plan](#saved-plan) asks
+  the inventory again: it is refused without an answer, or when the answer changes what would be done.
+- **Tokens**: give the one of the provider as a [`sensitive`](#secrets) variable, with `TOFA_VAR_NAME`. It is
+  neither shown nor kept in the state. A saved plan has the values of the variables, and is encrypted.
+- **Keys of SSH**: with a fingerprint for each machine in the inventory,
+  [`host_key`](#key-of-a-host) needs no `known_hosts`. Whoever can write in the inventory then chooses
+  which machine is trusted.
+- `-label` does not remove what the hosts that left have, as they have no label any more.
 
 ## Plan and apply
 
