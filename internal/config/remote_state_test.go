@@ -4,9 +4,11 @@
 package config
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -90,6 +92,10 @@ func TestRemoteStateErrors(t *testing.T) {
 	tests := []struct{ name, text, want string }{
 		{"nothing", "remote_state \"a\" {}\n", "either a source"},
 		{"both", "remote_state \"a\" {\n  source = \"../a\"\n" + bucket + "}\n", "either a source"},
+		{"source and unit", "remote_state \"a\" {\n  source = \"../a\"\n  unit = \"a\"\n}\n", "either a source"},
+		{"unit and state", "remote_state \"a\" {\n  unit = \"a\"\n" + bucket + "}\n", "either a source"},
+		{"name of a unit", "remote_state \"a\" { unit = \"../a\" }\n", "the name of another unit"},
+		{"reference to a unit", "remote_state \"a\" { unit = unit.a }\n", "Variables not allowed"},
 		{"not a path", "remote_state \"a\" { source = \"network\" }\n", "starts with ./ or ../"},
 		{"variable", "variable \"v\" {}\nremote_state \"a\" { source = var.v }\n", "Variables not allowed"},
 		{"twice", network + network, "remote_state.network is already declared"},
@@ -106,4 +112,98 @@ func TestRemoteStateErrors(t *testing.T) {
 	if _, err := loadRemote(t, nil, "remote_state \"a\" {\n"+bucket+"}\n"); err != nil {
 		t.Error(err)
 	}
+}
+
+// readsUnit writes, next to a stack, a configuration that reads the unit a.
+func readsUnit(t *testing.T, stack, text string) (dir string) {
+	t.Helper()
+	dir = stackOf(t, stack)
+	reads := filepath.Join(filepath.Dir(dir), "reads")
+	if err := os.Mkdir(reads, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(reads, "main.hcl"), []byte("remote_state \"other\" { unit = \"a\" }\n"+text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func TestRemoteStateOfAUnit(t *testing.T) {
+	dir := readsUnit(t, "unit \"b\" { source = \"../reads\" }\nunit \"c\" {\n  source = \"../unit\"\n  depends_on = [unit.b]\n}\nunit \"a\" { source = \"../unit\" }\n",
+		"output \"id\" { value = remote_state.other.id }\noutput \"token\" {\n  value = remote_state.other.token\n  sensitive = true\n}\n")
+	stack, diags := ReadStack(dir)
+	if diags.HasErrors() {
+		t.Fatal(diags)
+	}
+	if want := []string{"a", "b", "c"}; !slices.Equal(stack.Order, want) {
+		t.Errorf("got the order %v, want %v", stack.Order, want)
+	}
+	outputs := map[string]map[string]RemoteOutput{"a": {"id": {Value: cty.StringVal("42")}, "token": {Value: cty.StringVal("hunter2"), Sensitive: true}}}
+	// Another engine has nothing to read.
+	loaded, diags := stack.Load(stack.Units["b"], nil, outputs, &remote{err: errors.New("no route")})
+	if diags.HasErrors() {
+		t.Fatal(diags)
+	}
+	made, err := loaded.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, err := json.Marshal(made)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot := &Snapshot{}
+	if err := json.Unmarshal(text, snapshot); err != nil {
+		t.Fatal(err)
+	}
+	saved, diags := snapshot.Load(nil)
+	if diags.HasErrors() {
+		t.Fatal(diags)
+	}
+	for _, configuration := range []*Config{loaded, saved} {
+		if got := configuration.Outputs["id"].Value; !got.RawEquals(cty.StringVal("42")) {
+			t.Errorf("got %#v, want the output of the unit", got)
+		}
+	}
+
+	// Its sensitive outputs stay so, in the plan too.
+	overwrite := func(text string) {
+		if err := os.WriteFile(filepath.Join(filepath.Dir(dir), "reads", "main.hcl"), []byte("remote_state \"other\" { unit = \"a\" }\n"+text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	overwrite("output \"token\" { value = remote_state.other.token }\n")
+	_, diags = stack.Load(stack.Units["b"], nil, outputs, nil)
+	wantText(t, diags, "uses a sensitive value")
+	snapshot.Files[filepath.Join(filepath.Dir(dir), "reads", "main.hcl")] = []byte("remote_state \"other\" { unit = \"a\" }\noutput \"token\" { value = remote_state.other.token }\n")
+	_, diags = snapshot.Load(nil)
+	wantText(t, diags, "uses a sensitive value")
+	overwrite("output \"none\" { value = remote_state.other.none }\n")
+	_, diags = stack.Load(stack.Units["b"], nil, outputs, nil)
+	wantText(t, diags, "none")
+
+	// On its own, it is checked without the values.
+	overwrite("output \"id\" { value = remote_state.other.id }\n")
+	if alone, diags := Load(filepath.Join(filepath.Dir(dir), "reads"), nil, nil); diags.HasErrors() || alone.Outputs["id"].Value.IsKnown() {
+		t.Errorf("got %v, want an unknown value", diags)
+	}
+}
+
+func TestRemoteStateOfAUnitMistakes(t *testing.T) {
+	const b = "unit \"b\" { source = \"../reads\" }\n"
+	for text, want := range map[string]string{
+		b:                                        "unit.a, which remote_state.other reads in",
+		"unit \"a\" { source = \"../reads\" }\n": "a -> a",
+		b + "unit \"a\" {\n  source = \"../unit\"\n  depends_on = [unit.b]\n}\n": "a -> b -> a",
+	} {
+		_, diags := ReadStack(readsUnit(t, text, ""))
+		wantText(t, diags, want)
+	}
+	dir := readsUnit(t, b+"unit \"a\" { source = \"../unit\" }\n", "")
+	caller := filepath.Join(filepath.Dir(dir), "unit")
+	if err := os.WriteFile(filepath.Join(caller, "main.hcl"), []byte("module \"m\" { source = \"../reads\" }\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, diags := Load(caller, nil, nil)
+	wantText(t, diags, "Unit read in a module")
 }
