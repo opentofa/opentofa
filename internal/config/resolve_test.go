@@ -123,6 +123,8 @@ func TestResolveErrors(t *testing.T) {
 		{"function", resource(`path = nope("a")`), "Call to unknown function", 4},
 		{"unknown dependency", resource("depends_on = [file.b]"), "file.b is not declared", 4},
 		{"dependency on a host", resource("depends_on = [host.web1]"), "Invalid dependency", 4},
+		{"dependency on a call", resource("depends_on = [length([])]"), "Invalid dependency", 4},
+		{"dependency on a text", resource("depends_on = [\"file.motd\"]"), "Invalid dependency", 4},
 		{"dependency on itself", resource("depends_on = [file.a]"), "file.a -> file.a", 2},
 		{"cycle", "locals {\n  a = local.b\n  b = local.a\n}\n", "local.a -> local.b -> local.a", 2},
 		{"unknown connection", `host "web1" { connection = "telnet" }`, `"ssh" or "local"`, 1},

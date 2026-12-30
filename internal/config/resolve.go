@@ -681,7 +681,12 @@ func linksOf(list hcl.Expression, actions bool) (after []link, diags hcl.Diagnos
 	items, diags := hcl.ExprList(list)
 	for _, item := range items {
 		l, ok := linkOf(item)
-		if root := l.block.RootName(); !ok || reserved[root] && root != "module" && (root != actionRoot || !actions) {
+		// What is not a reference has no root.
+		root := ""
+		if ok {
+			root = l.block.RootName()
+		}
+		if !ok || reserved[root] && root != "module" && (root != actionRoot || !actions) {
 			diags = append(diags, &hcl.Diagnostic{
 				Severity: hcl.DiagError,
 				Summary:  "Invalid dependency",
