@@ -256,18 +256,8 @@ func verifySSH(payload, signature []byte) (ssh.PublicKey, error) {
 func claimed(signature []byte) string {
 	switch {
 	case bytes.HasPrefix(signature, []byte(armorPGP)):
-		content, err := unarmor(signature)
-		if err != nil {
-			break
-		}
-		read, err := packet.Read(bytes.NewReader(content))
-		if err != nil {
-			break
-		}
-		if made, ok := read.(*packet.Signature); ok && len(made.IssuerFingerprint) > 0 {
-			return fmt.Sprintf("the OpenPGP key, or subkey, %X", made.IssuerFingerprint)
-		} else if ok && made.IssuerKeyId != nil {
-			return fmt.Sprintf("the OpenPGP key, or subkey, %016X", *made.IssuerKeyId)
+		if content, err := unarmor(signature); err == nil {
+			return issuer(content)
 		}
 	case bytes.HasPrefix(signature, []byte(armorSSH)):
 		if _, key, err := parseSSH(signature); err == nil {
@@ -276,7 +266,23 @@ func claimed(signature []byte) string {
 	case bytes.HasPrefix(signature, []byte(armorX509)):
 		return "a certificate, which tofa cannot check"
 	}
-	return "a key that tofa cannot read"
+	return unreadable
+}
+
+const unreadable = "a key that tofa cannot read"
+
+// issuer returns the key that an OpenPGP signature, in its binary form, says it is from.
+func issuer(signature []byte) string {
+	read, err := packet.Read(bytes.NewReader(signature))
+	if err != nil {
+		return unreadable
+	}
+	if made, ok := read.(*packet.Signature); ok && len(made.IssuerFingerprint) > 0 {
+		return fmt.Sprintf("the OpenPGP key, or subkey, %X", made.IssuerFingerprint)
+	} else if ok && made.IssuerKeyId != nil {
+		return fmt.Sprintf("the OpenPGP key, or subkey, %016X", *made.IssuerKeyId)
+	}
+	return unreadable
 }
 
 // errUnproven tells that nothing proves who made a module. Unlike a wrong
