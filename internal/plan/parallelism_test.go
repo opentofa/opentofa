@@ -4,11 +4,13 @@
 package plan
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/opentofa/opentofa/internal/agent"
 	"github.com/opentofa/opentofa/internal/resource"
@@ -165,4 +167,56 @@ func TestInterruptionStopsWhatWaitsForItsTurn(t *testing.T) {
 			t.Errorf("got %v after %v, want at most %d changes", err, done, want)
 		}
 	}
+}
+
+// TestMachinesThatDoNotAnswer has more machines that are off than connections at the same
+// time: the one that answers does not wait for the end of theirs.
+func TestMachinesThatDoNotAnswer(t *testing.T) {
+	defer func(before time.Duration) { answerDelay = before }(answerDelay)
+	answerDelay = time.Millisecond
+	l := newLab(t)
+	answered := make(chan struct{})
+	var mutex sync.Mutex
+	started := 0
+	reached := newMachines(func(host transport.Host) (transport.Machine, error) {
+		if host.Local {
+			close(answered)
+			return l.connect(host)
+		}
+		mutex.Lock()
+		started++
+		mutex.Unlock()
+		<-answered
+		return nil, errors.New("no answer")
+	})
+	reached.slots = make(chan struct{}, 2)
+	var group sync.WaitGroup
+	for i := range 20 {
+		group.Go(func() {
+			if _, err := reached.get(transport.Host{Address: fmt.Sprint(i)}); err == nil {
+				t.Error("got a machine that does not answer")
+			}
+		})
+	}
+	// They are all there before the one that answers.
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(time.Millisecond) {
+		mutex.Lock()
+		all := started == 20
+		mutex.Unlock()
+		if all {
+			break
+		}
+		if time.Now().After(deadline) {
+			close(answered)
+			t.Fatal("the connections wait for each other")
+		}
+	}
+	if _, err := reached.get(transport.Host{Local: true}); err != nil {
+		t.Error(err)
+	}
+	group.Wait()
+	if len(reached.slots)+len(reached.waiting) > 0 {
+		t.Error("the places of the connections are not given back")
+	}
+	l.check(reached.close())
 }
