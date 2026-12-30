@@ -96,6 +96,8 @@ type Resource struct {
 	Matches map[string][]string `json:"matches,omitempty"`
 	// Spared tells that the object is left as it is once it is no longer managed.
 	Spared bool `json:"spared,omitempty"`
+	// Tainted tells that the next apply is to replace the object.
+	Tainted bool `json:"tainted,omitempty"`
 	// Brought holds the versions, by name, of what came with the object.
 	Brought   map[string]string `json:"brought,omitempty"`
 	DependsOn []string          `json:"depends_on,omitempty"`
@@ -126,6 +128,8 @@ type Object struct {
 	// Unfinished tells that the object was made and that its creation failed: it
 	// is to be replaced.
 	Unfinished bool `json:"unfinished,omitempty"`
+	// Tainted tells that the next apply is to replace the object.
+	Tainted bool `json:"tainted,omitempty"`
 	// Spared tells that the object is left as it is once it is no longer managed.
 	Spared    bool     `json:"spared,omitempty"`
 	DependsOn []string `json:"depends_on,omitempty"`
