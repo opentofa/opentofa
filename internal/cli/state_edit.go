@@ -127,8 +127,12 @@ func notManaged(recorded *state.State, address string) error {
 
 // editState changes a state that is locked, once a copy of it is kept. The function
 // tells what it did. When it is only a trial, nothing is written.
-func editState(from source, trial bool, stdout, stderr io.Writer, edit func(*state.Store, *state.State) (string, error)) int {
+func editState(from source, command string, trial bool, stdout, stderr io.Writer, edit func(*state.Store, *state.State) (string, error)) int {
 	from, err := one(from)
+	if err != nil {
+		return failure(stderr, err)
+	}
+	entry, err := from.entry(command)
 	if err != nil {
 		return failure(stderr, err)
 	}
@@ -165,12 +169,20 @@ func editState(from source, trial bool, stdout, stderr io.Writer, edit func(*sta
 	if err != nil {
 		return failure(stderr, err)
 	}
-	_, _ = io.WriteString(stderr, paint(stderr, yellow, saved.Notice()))
-	if err := saved.Write(recorded); err != nil {
+	if entry.Changes, err = former.Edited(recorded); err != nil {
 		return failure(stderr, err)
 	}
-	// The contents stay until the next apply: the copy may be put back.
-	if err := saved.Convert(); err != nil {
+	saved.Describe(entry)
+	_, _ = io.WriteString(stderr, paint(stderr, yellow, saved.Notice()))
+	if err = saved.Write(recorded); err == nil {
+		// The contents stay until the next apply: the copy may be put back.
+		err = saved.Convert()
+	}
+	result := resultOf(err)
+	for i := range entry.Changes {
+		entry.Changes[i].Result = result
+	}
+	if err := errors.Join(err, saved.End(result, entry.Changes)); err != nil {
 		return failure(stderr, err)
 	}
 	if code := printTo(stdout, done); code != ExitOK {
@@ -202,7 +214,7 @@ func moveState(args []string, stdout, stderr io.Writer) int {
 	if !ok {
 		return code
 	}
-	return editState(from, *trial, stdout, stderr, func(_ *state.Store, recorded *state.State) (string, error) {
+	return editState(from, "state mv", *trial, stdout, stderr, func(_ *state.Store, recorded *state.State) (string, error) {
 		moves, err := recorded.Move(flags.Arg(0), flags.Arg(1))
 		text := ""
 		for _, one := range moves {
@@ -230,7 +242,7 @@ func removeState(args []string, stdout, stderr io.Writer) int {
 	if flags.NArg() == 0 {
 		return usageError(stderr, "state rm needs the addresses of what to stop managing")
 	}
-	return editState(from, *trial, stdout, stderr, func(_ *state.Store, recorded *state.State) (string, error) {
+	return editState(from, "state rm", *trial, stdout, stderr, func(_ *state.Store, recorded *state.State) (string, error) {
 		// The next apply starts with these machines, even without any resource left.
 		var hosts, names []string
 		for _, name := range flags.Args() {
@@ -273,7 +285,7 @@ func replaceProvider(args []string, stdin io.Reader, stdout, stderr io.Writer) i
 	if strings.Contains(former+next, "/") {
 		return usageError(stderr, "the state has the names that the configuration gives to the providers, such as random, and not their addresses. To change an address, change it in the providers block: the state stays as it is")
 	}
-	return editState(from, false, stdout, stderr, func(_ *state.Store, recorded *state.State) (string, error) {
+	return editState(from, "state replace-provider", false, stdout, stderr, func(_ *state.Store, recorded *state.State) (string, error) {
 		text := ""
 		for _, address := range recorded.Addresses() {
 			if one := recorded.Objects[address]; one != nil && one.Provider == former {
@@ -346,7 +358,7 @@ func pushState(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if err != nil {
 		return failure(stderr, err)
 	}
-	return editState(from, false, stdout, stderr, func(saved *state.Store, recorded *state.State) (string, error) {
+	return editState(from, "state push", false, stdout, stderr, func(saved *state.Store, recorded *state.State) (string, error) {
 		next, err := saved.Parse(path, text)
 		if err == nil {
 			err = recorded.CanBecome(next)

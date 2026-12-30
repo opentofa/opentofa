@@ -170,6 +170,7 @@ func (s *State) Move(from, to string) ([]Moved, error) {
 		}
 	}
 	s.rename(moves)
+	s.moved = append(s.moved, list...)
 	return list, nil
 }
 

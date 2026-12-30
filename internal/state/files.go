@@ -23,10 +23,15 @@ type files interface {
 	// write replaces a file at once, so that an interruption leaves the old
 	// content or the new one.
 	write(name string, content []byte) error
+	// add writes a file that the state does not name: when the last state could not be
+	// sent, it waits with it.
+	add(name string, content []byte) error
 	// remove deletes a file, which may be absent.
 	remove(name string) error
 	// list returns the names of the files of a directory, which may be absent.
 	list(directory string) ([]string, error)
+	// names is list for whoever only reads the files, and does not hold the lock.
+	names(directory string) ([]string, error)
 	// lock keeps others from changing the files until unlock is called.
 	lock() (unlock func() error, err error)
 	// gone returns an error when there is no state because it went elsewhere.
@@ -58,6 +63,8 @@ func (d localFiles) write(name string, content []byte) error {
 	return writeFile(path, content)
 }
 
+func (d localFiles) add(name string, content []byte) error { return d.write(name, content) }
+
 func (d localFiles) remove(name string) error {
 	if err := os.Remove(d.path(name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
@@ -76,6 +83,8 @@ func (d localFiles) list(directory string) ([]string, error) {
 	}
 	return names, nil
 }
+
+func (d localFiles) names(directory string) ([]string, error) { return d.list(directory) }
 
 func (localFiles) gone() error { return nil }
 

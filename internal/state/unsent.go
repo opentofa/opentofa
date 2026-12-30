@@ -178,6 +178,24 @@ func (b *bucketFiles) writeContent(name string, content []byte) error {
 	return nil
 }
 
+// add sends a file that no state names. Once a state could not be sent, it waits here
+// with it.
+func (b *bucketFiles) add(name string, content []byte) error {
+	b.mutex.Lock()
+	if b.broken != nil && !b.direct {
+		defer b.mutex.Unlock()
+		if !slices.Contains(b.waiting, name) {
+			b.waiting = append(b.waiting, name)
+		}
+		return b.unsent().write(name, content)
+	}
+	b.mutex.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), patience)
+	defer cancel()
+	_, err := b.send(ctx, name, content, always)
+	return err
+}
+
 // isWaiting tells whether a content is only here.
 func (b *bucketFiles) isWaiting(name string) bool {
 	b.mutex.Lock()
@@ -234,9 +252,13 @@ func (s *Store) Push() (err error) {
 	if info.Place != b.Bucket {
 		return fmt.Errorf("the unsent state is the one of %s, not of %s", info.Place, b)
 	}
-	waiting, err := b.unsent().list(contentsName)
-	if err != nil {
-		return err
+	var waiting []string
+	for _, directory := range []string{contentsName, historyName} {
+		names, err := b.unsent().list(directory)
+		if err != nil {
+			return err
+		}
+		waiting = append(waiting, names...)
 	}
 	if err := b.takeAgain(info.Lock); err != nil {
 		return err

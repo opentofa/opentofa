@@ -60,7 +60,11 @@ func migrateState(from source, stdout, stderr io.Writer) int {
 	if err != nil {
 		return failure(stderr, err)
 	}
-	saved, former, err := state.Move(at.home, key, at.bucket, at.inClear)
+	entry, err := from.entry("init -migrate-state")
+	if err != nil {
+		return failure(stderr, err)
+	}
+	saved, former, err := state.Move(at.home, key, at.bucket, at.inClear, entry)
 	var there *state.AlreadyError
 	if errors.As(err, &there) {
 		return printTo(stdout, "The state is where the configuration keeps it: it is not moved.\n")

@@ -56,8 +56,9 @@ func (e *LockedError) Error() string {
 // Is makes the error an ErrLocked.
 func (e *LockedError) Is(target error) bool { return target == ErrLocked }
 
-// holder names this command.
-func holder() string {
+// Account returns the user of this command and the name of this computer, as it gives
+// them.
+func Account() string {
 	name := "unknown"
 	if current, err := user.Current(); err == nil {
 		name = current.Username
@@ -66,8 +67,11 @@ func holder() string {
 	if err != nil {
 		host = "unknown"
 	}
-	return fmt.Sprintf("%s@%s (process %d)", name, host, os.Getpid())
+	return name + "@" + host
 }
+
+// holder names this command.
+func holder() string { return fmt.Sprintf("%s (process %d)", Account(), os.Getpid()) }
 
 // readLock returns the lock and its version, both empty when there is none.
 func (b *bucketFiles) readLock() (info lockInfo, tag string, err error) {

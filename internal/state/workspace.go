@@ -124,15 +124,19 @@ func (b *bucketFiles) workspaces() (names []string, err error) {
 // Home returns the directory next to which the state is.
 func (s *Store) Home() string { return filepath.Dir(s.dir) }
 
-// Drop deletes a state and its contents, and all that this computer keeps for it, but
+// Drop deletes a state, its contents and its history, and all that this computer keeps for it, but
 // nothing of what it manages. The store must be locked.
 func (s *Store) Drop() error {
-	names, err := s.files.list(contentsName)
-	if err != nil {
-		return err
+	names := []string{fileName, clearName}
+	for _, directory := range []string{contentsName, historyName} {
+		more, err := s.files.list(directory)
+		if err != nil {
+			return err
+		}
+		names = append(names, more...)
 	}
 	// Without its state, an interrupted command leaves nothing that is used.
-	for _, name := range append([]string{fileName, clearName}, names...) {
+	for _, name := range names {
 		if err := s.files.remove(name); err != nil {
 			return err
 		}

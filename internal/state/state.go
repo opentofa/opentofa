@@ -59,6 +59,9 @@ type State struct {
 	UnfinishedHosts map[string]bool `json:"unfinished_hosts,omitempty"`
 	// Outputs holds the outputs of the last apply by name.
 	Outputs map[string]*Output `json:"outputs,omitempty"`
+
+	// moved holds the changes of addresses since it was read, for the history.
+	moved []Moved
 }
 
 // Undo is what puts a machine back as it was before a change.
@@ -193,6 +196,10 @@ type Store struct {
 	// former is the text of the state that was read, when it was not in the form
 	// that this store writes. Convert then changes it.
 	former []byte
+	// serial is the number of the state that was read or written last, and history the
+	// entry of this command, nil for none.
+	serial  int
+	history *history
 	// converted tells that no state is left in the other form.
 	converted bool
 }
@@ -244,6 +251,7 @@ func (s *Store) Read() (*State, error) {
 		if err := s.files.gone(); err != nil {
 			return nil, err
 		}
+		s.serial = 0
 		logging.Info("no state yet", "place", s.files.path(stateName(s.inClear)), logging.Since(start))
 		return &State{Format: format, Resources: map[string]*Resource{}, Objects: map[string]*Object{}}, nil
 	}
@@ -259,7 +267,7 @@ func (s *Store) Read() (*State, error) {
 	if name == fileName {
 		s.salt = state.Salt
 	}
-	if former {
+	if s.serial = state.Serial; former {
 		s.former, s.converted = text, false
 	}
 	logging.Info("state read", "place", s.files.path(name), "serial", state.Serial, "resources", len(state.Resources), "objects", len(state.Objects), logging.Since(start))
@@ -309,8 +317,11 @@ func (s *Store) Write(state *State) error {
 	return s.write(state)
 }
 
-// write saves a state in the form of the store.
+// write saves a state in the form of the store, once the history tells who does.
 func (s *Store) write(state *State) error {
+	if err := s.Begin(); err != nil {
+		return err
+	}
 	text, err := s.encode(state)
 	if err != nil {
 		return err
@@ -318,6 +329,11 @@ func (s *Store) write(state *State) error {
 	start, name := time.Now(), stateName(s.inClear)
 	err = s.files.write(name, text)
 	logging.Info("state written", "place", s.files.path(name), "serial", state.Serial, "bytes", len(text), logging.Failure(err), logging.Since(start))
+	var unsent *UnsentError
+	if err == nil || errors.As(err, &unsent) {
+		s.serial = state.Serial
+		s.follow(state.Serial)
+	}
 	return err
 }
 

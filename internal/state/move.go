@@ -29,8 +29,8 @@ func (e *AlreadyError) Error() string { return "the state is already " + e.where
 // new store and where the state was. The former state is deleted once the new
 // one has been read back. An interrupted move can be done again. The new state is in
 // clear or encrypted, whatever the former one was. One that only changes this stays
-// where it is.
-func Move(configuration, keyFile string, bucket *Bucket, inClear bool) (to *Store, former string, err error) {
+// where it is. The history goes with the state, and gets the entry.
+func Move(configuration, keyFile string, bucket *Bucket, inClear bool, entry Entry) (to *Store, former string, err error) {
 	here := localFiles(filepath.Join(configuration, Directory))
 	last, lastInClear, err := readPlace(here)
 	if err != nil {
@@ -41,6 +41,7 @@ func Move(configuration, keyFile string, bucket *Bucket, inClear bool) (to *Stor
 	}
 	// Whoever moves a state wants this one, even if it is in clear.
 	to.inClear, to.trusted = inClear, true
+	to.Describe(entry)
 	if samePlace(last, bucket) {
 		former, err = to.convertHere()
 		return to, former, err
@@ -115,16 +116,18 @@ func Move(configuration, keyFile string, bucket *Bucket, inClear bool) (to *Stor
 	if err := writePlace(here, bucket, inClear); err != nil {
 		return nil, "", err
 	}
-	names, err := from.files.list(contentsName)
-	if err != nil {
-		return nil, "", err
-	}
-	for _, name := range names {
-		if err := from.files.remove(name); err != nil {
+	for _, directory := range []string{contentsName, historyName} {
+		names, err := from.files.list(directory)
+		if err != nil {
 			return nil, "", err
 		}
+		for _, name := range names {
+			if err := from.files.remove(name); err != nil {
+				return nil, "", err
+			}
+		}
 	}
-	return to, former, nil
+	return to, former, to.End(Done, nil)
 }
 
 // convertHere changes the form of a state that stays where it is, and tells what
@@ -146,7 +149,10 @@ func (s *Store) convertHere() (former string, err error) {
 	if _, err := s.Read(); err != nil {
 		return "", err
 	}
-	return where + ", " + formOf(!s.inClear), s.Convert()
+	if err := s.Convert(); err != nil {
+		return "", err
+	}
+	return where + ", " + formOf(!s.inClear), s.End(Done, nil)
 }
 
 func formOf(inClear bool) string {
@@ -228,9 +234,13 @@ func copyState(from, to *Store) error {
 	if err != nil {
 		return err
 	}
+	if err := copyHistory(from, to); err != nil {
+		return err
+	}
 	if occupied {
 		return to.Convert()
 	}
+	to.serial = source.Serial
 	copied := *source
 	return to.Write(&copied)
 }

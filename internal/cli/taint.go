@@ -27,7 +27,7 @@ func mark(command string, args []string, stdout, stderr io.Writer) int {
 	if !ok {
 		return code
 	}
-	return editState(from, false, stdout, stderr, func(_ *state.Store, recorded *state.State) (string, error) {
+	return editState(from, command, false, stdout, stderr, func(_ *state.Store, recorded *state.State) (string, error) {
 		resource, object := recorded.Resources[address], recorded.Objects[address]
 		switch {
 		case recorded.Actions[address] != nil || strings.HasPrefix(address, "action."):

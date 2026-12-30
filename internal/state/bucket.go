@@ -296,6 +296,12 @@ func (b *bucketFiles) read(name string) ([]byte, error) {
 	} else if b.isWaiting(name) {
 		return b.unsent().read(name)
 	}
+	if strings.HasPrefix(name, historyName+"/") && b.here != "" {
+		// The one that waits here is the last one.
+		if content, err := b.unsent().read(name); !errors.Is(err, fs.ErrNotExist) {
+			return content, err
+		}
+	}
 	content, tag, err := b.get(name)
 	if name == stateName(b.store.inClear) && (err == nil || errors.Is(err, fs.ErrNotExist)) {
 		b.mutex.Lock()
@@ -344,7 +350,19 @@ func (b *bucketFiles) remove(name string) (err error) {
 	return nil
 }
 
-func (b *bucketFiles) list(directory string) (names []string, err error) {
+// list returns the names of files to delete when nothing uses them: another command may
+// use them once the lock is lost.
+func (b *bucketFiles) list(directory string) ([]string, error) {
+	names, err := b.names(directory)
+	if err != nil {
+		return nil, err
+	}
+	b.mutex.Lock()
+	defer b.mutex.Unlock()
+	return names, b.checkLock()
+}
+
+func (b *bucketFiles) names(directory string) (names []string, err error) {
 	start := time.Now()
 	defer func() { b.logged("list", directory, start, err) }()
 	ctx, cancel := context.WithTimeout(context.Background(), patience)
@@ -359,9 +377,5 @@ func (b *bucketFiles) list(directory string) (names []string, err error) {
 			names = append(names, strings.TrimPrefix(aws.ToString(object.Key), b.Path+"/"))
 		}
 	}
-	// The names are those to delete when nothing uses them: another command may
-	// use them once the lock is lost.
-	b.mutex.Lock()
-	defer b.mutex.Unlock()
-	return names, b.checkLock()
+	return names, nil
 }

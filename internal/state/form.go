@@ -86,9 +86,16 @@ func (s *Store) Convert() (err error) {
 		}
 	}
 	other := stateName(!s.inClear)
-	if left, err := s.files.exists(other); err != nil {
+	left, err := s.files.exists(other)
+	if err != nil {
 		return err
-	} else if left {
+	}
+	if former != nil || left && s.trusted {
+		if err := s.convertHistory(); err != nil {
+			return err
+		}
+	}
+	if left {
 		if err := s.files.remove(other); err != nil {
 			return err
 		}

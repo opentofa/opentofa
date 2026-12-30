@@ -25,6 +25,11 @@ import (
 // already made. The outputs are saved when all went well. The store must be
 // locked since before the plan was made.
 func (p *Plan) Apply(done func(*Change)) error {
+	tell := done
+	done = func(change *Change) {
+		change.result = state.Done
+		tell(change)
+	}
 	waves := p.rollOut(p.WaveSize)
 	previous, err := p.order(waves)
 	if err != nil {
@@ -111,7 +116,7 @@ func (p *Plan) Apply(done func(*Change)) error {
 			logging.Info("change applied", "address", change.Address, "action", string(change.Action), "host", host, "failed", err != nil, logging.Since(began))
 		}
 		if err != nil {
-			errs[i] = fmt.Errorf("%s: %w", change.Address, err)
+			errs[i], change.result = fmt.Errorf("%s: %w", change.Address, err), state.Failed
 			stopped[i], behind[i] = true, i
 		} else if p.engine != nil && change.object == nil {
 			p.engine.changed(change.Address)

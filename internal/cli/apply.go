@@ -162,6 +162,10 @@ func changeOne(command string, planned planner, from source, confirmed bool, std
 // changeIn makes the changes of a configuration whose state is in a store, once
 // they are confirmed.
 func changeIn(saved *state.Store, command string, planned planner, from source, confirmed func() bool, stdout, stderr io.Writer) int {
+	entry, err := from.entry(command)
+	if err != nil {
+		return failure(stderr, err)
+	}
 	// Nobody else changes the state between the plan and its end.
 	unlock, err := lock(saved, stderr)
 	if err != nil {
@@ -191,11 +195,20 @@ func changeIn(saved *state.Store, command string, planned planner, from source, 
 		}
 		defer func() { _ = printTo(stderr, backup) }()
 	}
+	entry.Changes = changes.Entries(false)
+	saved.Describe(entry)
+	if len(entry.Changes) > 0 {
+		if err := saved.Begin(); err != nil {
+			return failure(stderr, err)
+		}
+	}
 	count := 0
 	err = changes.Apply(func(change *plan.Change) {
 		count++
+		saved.Tell(change.Entry())
 		_ = printTo(stdout, fmt.Sprintf("%s: %s\n", change.Address, paint(stdout, actionStyle(change.Action), string(change.Action)+" done")))
 	})
+	err = errors.Join(err, saved.End(resultOf(err), changes.Entries(true)))
 	if from.halted != nil && errors.Is(err, plan.ErrWaveFailed) {
 		from.halted.Store(true)
 	}

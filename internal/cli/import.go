@@ -11,6 +11,7 @@ import (
 
 	"github.com/opentofa/opentofa/internal/plan"
 	"github.com/opentofa/opentofa/internal/provider/registry"
+	"github.com/opentofa/opentofa/internal/state"
 )
 
 // importObject starts to manage an object of a provider that already exists.
@@ -38,6 +39,10 @@ func importObject(args []string, stdout, stderr io.Writer) int {
 
 // importIn imports an object in the state of a configuration, or of a unit.
 func importIn(from source, address, id string, stdout, stderr io.Writer) int {
+	entry, err := from.entry("import")
+	if err != nil {
+		return failure(stderr, err)
+	}
 	saved, key, err := store(from)
 	if err != nil {
 		return failure(stderr, err)
@@ -65,7 +70,17 @@ func importIn(from source, address, id string, stdout, stderr io.Writer) int {
 	if diags.HasErrors() {
 		return report(stderr, configuration, diags)
 	}
+	change := state.EntryChange{Address: address, Action: "import"}
+	entry.Changes = []state.EntryChange{change}
+	saved.Describe(entry)
 	imported, importDiags := plan.Import(configuration, saved, address, id)
+	if change.Result = state.Done; importDiags.HasErrors() {
+		change.Result = state.Failed
+	}
+	if err := saved.End(change.Result, []state.EntryChange{change}); err != nil {
+		failure(stderr, err)
+		return ExitError
+	}
 	if code := report(stderr, configuration, append(diags, importDiags...)); code != ExitOK {
 		return code
 	}

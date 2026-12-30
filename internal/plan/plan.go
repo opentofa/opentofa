@@ -155,6 +155,8 @@ type Change struct {
 	// after is the system that this change waits for, nil for none.
 	restarts bool
 	after    *awaited
+	// result tells how the apply of the change ended, empty as long as it did not.
+	result state.Result
 }
 
 // Plan is a list of changes, in the order they are applied.
@@ -211,6 +213,8 @@ type Plan struct {
 	replaced map[string][]string
 	// alone tells that the plan only does one action, whatever has changed.
 	alone bool
+	// changing holds the outputs to change, for the history of the state.
+	changing []state.EntryChange
 	// madeAt is when the plan was first described or saved.
 	madeAt time.Time
 }

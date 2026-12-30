@@ -302,6 +302,30 @@ func commands() []*command {
 			run: withoutInput(showGraph),
 		},
 		{
+			name: "history", arguments: "[options]",
+			summary: "show who changed the state, when, and what was done",
+			description: []string{
+				"The last command comes first. Each one that changed something, or tried to, is there with its changes and their results.",
+				"The history is kept with the state, in the same form. It has the addresses, and never a value, a content nor an error.",
+			},
+			options: []option{
+				{"last", "N", "show the last N commands, instead of 20"},
+				{"json", "", "write it as JSON"},
+				unitOption,
+			},
+			refused: []string{"var"},
+			details: []string{
+				"The last 500 commands are kept. A command is written before its first change: one that was killed is there too, without an end, and what it had not told yet is not known.",
+				"The user, the computer, its clock and the name that TOFA_ACTOR gives are what the command was told: they are declared, and nothing proves them.",
+			},
+			examples: []example{
+				{"tofa history -last=5", "Show the last five commands."},
+				{"tofa history -json -unit=web", "Give the history of a unit of a stack to another program."},
+			},
+			related: []string{"show", "state", "state push"},
+			run:     withoutInput(showHistory),
+		},
+		{
 			name: "import", arguments: "[options] ADDRESS ID",
 			summary: "start managing an object of a provider that already exists",
 			description: []string{
