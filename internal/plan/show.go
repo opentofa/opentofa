@@ -35,6 +35,7 @@ func (p *Plan) Show(w io.Writer) error {
 	}
 	p.showConditions(&text)
 	p.showWaves(&text)
+	p.showGone(&text)
 	text.WriteString(p.summary())
 	text.WriteString(p.store.Notice())
 	_, err := io.WriteString(w, text.String())

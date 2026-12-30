@@ -92,6 +92,9 @@ func (b *BlockRules) Of(address string) (BlockRule, bool, hcl.Diagnostics) {
 	return rule, ok, nil
 }
 
+// BlockOf returns the name of the block of a host, given the one of an instance.
+func BlockOf(host string) string { return withoutKeys(host) }
+
 // withoutKeys returns the address of a block, given the one of its instance.
 func withoutKeys(address string) string {
 	var text strings.Builder

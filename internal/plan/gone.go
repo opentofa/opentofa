@@ -1,0 +1,110 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Chris <goabonga@pm.me>
+
+package plan
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/opentofa/opentofa/internal/config"
+)
+
+// goneHosts are the hosts of a block that are no longer declared, and whose resources the
+// plan takes away.
+type goneHosts struct {
+	// Block is the address of the block, without any key.
+	Block string `json:"block"`
+	// Hosts are their names, and Known is the number of hosts of the block that the state
+	// has, with those that stay.
+	Hosts []string `json:"hosts"`
+	Known int      `json:"known"`
+}
+
+// findGone returns the hosts that leave with this plan, by block. A machine that is still
+// declared under another name does not leave.
+func (p *Plan) findGone() []goneHosts {
+	if p.state == nil || p.configuration == nil || p.options.RefreshOnly || p.options.Destroy {
+		return nil
+	}
+	declared := map[string]bool{}
+	for _, host := range p.configuration.Hosts {
+		if at, known := reach(host); known {
+			declared[at.Endpoint()] = true
+		}
+	}
+	leaving := map[string]bool{}
+	for _, change := range p.Changes {
+		recorded := change.Recorded
+		if recorded == nil || change.operation != nil || change.onlyRecords {
+			continue
+		}
+		switch change.Action {
+		case Delete, Forget, Replace:
+			if p.configuration.Hosts[recorded.Host] == nil && !declared[lastHost(p.configuration, recorded).Endpoint()] {
+				leaving[recorded.Host] = true
+			}
+		}
+	}
+	if len(leaving) == 0 {
+		return nil
+	}
+	blocks := map[string]*goneHosts{}
+	seen := map[string]bool{}
+	for _, recorded := range p.state.Resources {
+		if seen[recorded.Host] {
+			continue
+		}
+		seen[recorded.Host] = true
+		name := config.BlockOf(recorded.Host)
+		if blocks[name] == nil {
+			blocks[name] = &goneHosts{Block: "host." + name}
+		}
+		blocks[name].Known++
+		if leaving[recorded.Host] {
+			blocks[name].Hosts = append(blocks[name].Hosts, recorded.Host)
+		}
+	}
+	var all []goneHosts
+	for _, block := range blocks {
+		if len(block.Hosts) > 0 {
+			slices.Sort(block.Hosts)
+			all = append(all, *block)
+		}
+	}
+	slices.SortFunc(all, func(a, b goneHosts) int { return strings.Compare(a.Block, b.Block) })
+	return all
+}
+
+// maxNamed is the number of hosts that a line names.
+const maxNamed = 10
+
+// text names the hosts, and tells how many there are of them in the block.
+func (g goneHosts) text() string {
+	names := g.Hosts
+	more := ""
+	if len(names) > maxNamed {
+		more = fmt.Sprintf(" and %d more", len(names)-maxNamed)
+		names = names[:maxNamed]
+	}
+	named := printable(strings.Join(names, ", ")) + more
+	if g.Known == len(g.Hosts) && g.Known > 1 {
+		return fmt.Sprintf("ALL %d hosts of %s: %s", g.Known, g.Block, named)
+	}
+	return fmt.Sprintf("%d of the %d hosts of %s: %s", len(g.Hosts), g.Known, g.Block, named)
+}
+
+// showGone tells which hosts leave: their resources are among the changes, where they can
+// be missed.
+func (p *Plan) showGone(text *strings.Builder) {
+	gone := p.findGone()
+	if len(gone) == 0 {
+		return
+	}
+	text.WriteString("No longer declared, with their resources:\n")
+	for _, block := range gone {
+		fmt.Fprintf(text, "  %s\n", block.text())
+	}
+	text.WriteString("\n")
+}
