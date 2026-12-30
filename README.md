@@ -1243,7 +1243,8 @@ The objects are read again by each plan, which shows what changed outside of
 - Keep the provider in the configuration until its objects are deleted.
 
 An interruption, such as Ctrl-C, lets the changes under way end, so that no
-object is lost. A second one stops at once.
+object is lost, and starts no other one. A second one stops at once. A command that
+tofa runs on its own computer also gets the Ctrl-C of the terminal, and may stop.
 
 ### Existing objects
 
@@ -2127,12 +2128,24 @@ configuration of a unit can also read them itself, with a
 [`remote_state` block](#outputs-of-another-configuration) that names the unit.
 What is sensitive stays so: the variable that gets it needs `sensitive = true`.
 
-`validate`, `init`, `graph`, `plan`, `apply`, `destroy` and `output` work on every
-unit, one after the other, and stop at the first failure. `destroy` goes backwards.
-`apply` shows the plan of each unit and asks for each one, unless `-auto-approve` is
-given: the plan of a unit depends on what the former ones gave. For the same
-reason, `plan` does not plan a unit whose dependencies were never applied, and
-tells when they have changes to make.
+`validate`, `init`, `graph` and `output` work on every unit, one after the other, and
+stop at the first failure.
+
+`plan`, `apply`, `refresh` and `destroy` handle the units that do not depend on each
+other at the same time, within the limit of `-parallelism`. `destroy` goes backwards.
+
+- `apply` shows the plan of each unit and asks for each one, unless `-auto-approve` is
+  given: the plan of a unit depends on what the former ones gave. The questions come
+  one by one. For the same reason, `plan` does not plan a unit whose dependencies were
+  never applied, and tells when they have changes to make.
+- The lines of a unit stay together, under its name. When another unit has a question,
+  the rest comes later, under the name again.
+- A unit that fails, or whose changes are refused, keeps those that depend on it from
+  starting. The others go on, and the command tells at the end what was not done.
+- An interruption lets the changes under way end in every unit, and starts nothing else.
+- A machine that several units manage is changed by one of them at a time. When a unit
+  needs what another one does there, tell it with `depends_on`: no other order is kept.
+- With `-wave`, the units come one after the other: the waves are those of one unit.
 
 `-unit=NAME` works on one unit only, and the other commands need it:
 
@@ -2201,8 +2214,9 @@ nothing. `apply` shows the same plan and asks before making the changes.
   depend on each other then comes in any order. In a wave of `-wave`, at most N
   machines change together. Without it, the plan reads all the machines at the same
   time, over connections opened ten at a time, and ten changes are made together.
-  The plan always reads the objects of the providers one by one, and the units of a
-  [stack](#stacks) always come one after the other.
+  The plan always reads the objects of the providers one by one. The units of a
+  [stack](#stacks) share these N operations, and at most N of them, or ten without this
+  option, are handled at the same time.
 - `apply` refuses to touch a resource that changed since the plan was shown,
   and checks each one after its change.
 
