@@ -62,9 +62,11 @@ jobs:
             echo "main moved to ${tip:0:7} since ci started: a newer pipeline releases" >> gate.txt
           fi
           for sha in $(git rev-list "${last:+${last}..}${HEAD_SHA}"); do
-            reason=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${sha}" --jq .commit.verification.reason)
-            echo "${sha:0:7} ${reason} $(git log -1 --format=%s "$sha")" >> gate.txt
-            if [ "$reason" = "unsigned" ]; then signed=false; fi
+            # A signature of an unknown key, or one that does not match, is
+            # not a signature: only a verified one counts.
+            verification=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${sha}" --jq '.commit.verification | "\(.verified) \(.reason)"')
+            echo "${sha:0:7} ${verification#* } $(git log -1 --format=%s "$sha")" >> gate.txt
+            if [ "${verification%% *}" != "true" ]; then signed=false; fi
           done
           echo "signed=$signed" >> "$GITHUB_OUTPUT"
       - name: Summary
