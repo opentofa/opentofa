@@ -1732,7 +1732,8 @@ These rules are the same for what this section describes:
 
 `tofa plan -json` writes the plan instead of showing it, and `tofa show -json
 FILE` writes a [saved plan](#saved-plan), which needs its key, but no machine. With
-`-out` too, `plan` saves the same plan. Of a stack, `plan -json` needs `-unit`.
+`-out` too, `plan` saves the same plan. That of a stack has
+[one plan for each unit](#json-of-the-plan-of-a-stack).
 When `plan` fails, nothing is on the standard output.
 
 ```bash
@@ -1799,6 +1800,21 @@ version cannot read is refused.
 
 A plan has no member for its checks: a validation of a variable that is false stops
 `plan`, and there is no plan.
+
+### JSON of the plan of a stack
+
+`tofa plan -json` on a stack, and `tofa show -json` on its saved plan, give:
+
+| Member | Content |
+| --- | --- |
+| `format`, `tofa_version`, `made_at` | as in the [JSON of a plan](#json-of-a-plan) |
+| `destroy` | `true` for a plan that removes all that the units manage, if any |
+| `units` | the units in their order: `name`, `depends_on` if any, `plan`, which is the JSON of its plan, and `reason` when `plan` is `null` |
+
+```bash
+# Which units are left for another plan?
+tofa show -json prod.plan | jq -r '.units[] | select(.plan == null) | .name + ": " + .reason'
+```
 
 ### JSON of a configuration
 
@@ -2330,6 +2346,37 @@ tofa apply removal.plan
 ```
 
 What has [`prevent_destroy`](#protected-objects) stops `plan`, and nothing is saved.
+
+### Saved plan of a stack
+
+Without `-unit`, `plan -out` saves the plans of all the units of a
+[stack](#stacks) in one file, and `show` and `apply` take it as any other plan:
+
+```bash
+tofa -chdir=live/prod plan -out=prod.plan
+tofa -chdir=live/prod show prod.plan
+tofa -chdir=live/prod apply prod.plan
+```
+
+`apply` only makes the changes that the plan showed. So a unit is not planned, and the
+plan tells why, when:
+
+- a unit that it depends on was never applied;
+- it reads an output that the plan of another unit changes, or may change;
+- it depends on a unit that is not planned.
+
+With `-destroy`, a unit is also not planned when one that needs it is not. `apply`
+leaves these units as they are and names them at the end: make another plan then, as
+many times as there are such steps.
+
+`apply` first checks the state of every unit, planned or not, and does nothing at all
+when one of them changed. Then, just before the changes of each unit, it makes its plan
+again and refuses it when it is not the same, or when the outputs that it reads are not
+those of the plan. The units that depend on a refused one are not started; what the
+others did stays, and the rest needs a new plan. This happens when a unit changes, on a
+machine, something that a next one manages or looks at.
+
+The whole file is applied: `apply` takes no `-unit` with it.
 
 ### State
 
