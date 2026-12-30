@@ -64,7 +64,11 @@ func logout(args []string, stdout, stderr io.Writer) int {
 	if !ok {
 		return code
 	}
-	if err := registry.RemoveToken(context.Background(), path, host); err != nil {
+	err := registry.RemoveToken(context.Background(), path, host)
+	if errors.Is(err, registry.ErrNoToken) {
+		return printTo(stdout, host+": "+err.Error()+".\n")
+	}
+	if err != nil {
 		return failure(stderr, fmt.Errorf("%s: %w", host, err))
 	}
 	return printTo(stdout, "The token of "+host+" is no longer in "+path+". It is still valid: revoke it on the registry.\n")

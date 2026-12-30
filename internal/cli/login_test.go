@@ -23,8 +23,8 @@ func TestLoginAndLogout(t *testing.T) {
 
 	stdout, _ = run(t, ExitOK, "", "logout", "registry.example.org")
 	wantContains(t, stdout, "It is still valid")
-	_, stderr = run(t, ExitError, "", "logout", "registry.example.org")
-	wantContains(t, stderr, "there is no token for it")
+	stdout, _ = run(t, ExitOK, "", "logout", "registry.example.org")
+	wantContains(t, stdout, "there is no token for it")
 	_, stderr = run(t, ExitError, "", "login", "registry.example.org")
 	wantContains(t, stderr, "this is not a token")
 
