@@ -149,3 +149,11 @@ func TestInputFalse(t *testing.T) {
 	run(t, ExitError, "yes\n", "-chdir="+dir, "destroy", "-input=false")
 	wantText(t, path, "hello\n")
 }
+
+// TestLockTimeoutIsADuration also counts for the commands that do not lock the state.
+func TestLockTimeoutIsADuration(t *testing.T) {
+	for _, command := range []string{"apply", "plan"} {
+		_, stderr := run(t, ExitError, "", command, "-lock-timeout=soon")
+		wantContains(t, stderr, "it is a duration")
+	}
+}

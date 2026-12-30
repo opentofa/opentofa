@@ -34,12 +34,7 @@ func (c *command) addOptions(flags *flagSet, shown *view) {
 		case lockOption.name:
 			flags.add([]string{lockOption.name}, not(&shown.unlocked), true)
 		case lockTimeoutOption.name:
-			flags.Func(lockTimeoutOption.name, func(text string) (err error) {
-				if shown.lockTimeout, err = time.ParseDuration(text); err != nil || shown.lockTimeout < 0 {
-					return errors.New("it is a duration, such as 30s or 5m")
-				}
-				return nil
-			})
+			addLockTimeout(flags, shown)
 		case sensitiveOption.name:
 			flags.BoolVar(&shown.sensitive, sensitiveOption.name)
 		case inputOption.name:
@@ -47,9 +42,12 @@ func (c *command) addOptions(flags *flagSet, shown *view) {
 		}
 	}
 	for _, option := range c.idle {
-		if option.isBool() {
+		switch {
+		case option.name == lockTimeoutOption.name:
+			addLockTimeout(flags, shown)
+		case option.isBool():
 			flags.Bool(option.name, false)
-		} else {
+		default:
 			flags.String(option.name)
 		}
 	}
@@ -88,4 +86,13 @@ func writeDocument(asJSON bool, stdout, stderr io.Writer, write func(asJSON bool
 		return code
 	}
 	return written
+}
+
+func addLockTimeout(flags *flagSet, shown *view) {
+	flags.Func(lockTimeoutOption.name, func(text string) (err error) {
+		if shown.lockTimeout, err = time.ParseDuration(text); err != nil || shown.lockTimeout < 0 {
+			return errors.New("it is a duration, such as 30s or 5m")
+		}
+		return nil
+	})
 }
