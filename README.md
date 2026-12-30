@@ -102,7 +102,7 @@ resource "file" "motd" {
 | --- | --- | --- |
 | `variable "NAME"` | `type`, `default`, `description`, `sensitive` and `validation` blocks, all optional | `var.NAME` |
 | `locals` | any named values | `local.NAME` |
-| `host "NAME"` | `connection` (`"ssh"`, the default, or `"local"`), `address` (required unless local), `user`, `port`, [`host_key`](#key-of-a-host), [`labels`](#some-of-the-hosts) and a `lifecycle` block with [`max_removed`](#hosts-that-leave) | `host.NAME` |
+| `host "NAME"` | `connection` (`"ssh"`, the default, or `"local"`), `address` (required unless local), `user`, `port`, [`host_key`](#key-of-a-host), [`labels`](#some-of-the-hosts), [`depends_on` and `start_timeout`](#host-that-something-else-starts) and a `lifecycle` block with [`max_removed`](#hosts-that-leave) | `host.NAME` |
 | `removed` | [what to do with a resource that is no longer declared](#objects-that-stay): `from` and `lifecycle` | |
 | `resource "TYPE" "NAME"` | `host`, optionally `depends_on`, `privileged`, `rollback`, `create_only` and a [`lifecycle`](#arguments-that-change-by-themselves) block, and the arguments of the type | `TYPE.NAME` |
 | `action "TYPE" "NAME"` | `host`, optionally `triggered_by`, `privileged` and `rollback`, and the arguments of the type | |
@@ -767,6 +767,54 @@ Plan: 3 to create, and RESTARTS web1.
   [tunnel](#tunnels) to this host. A [provider that runs on it](#providers-on-a-machine) is refused until the system runs.
 - The medium can stay in the machine when the firmware starts the disk first: with UEFI, when it keeps the entry
   `debian` first. With BIOS, put the disk before the medium in the boot order: a blank disk is skipped.
+
+#### Without anybody in front of the machine
+
+What starts the machine can be in the configuration too, before its host. Most servers have a controller
+(BMC) that speaks Redfish: it takes a medium over HTTP, starts from it once, and turns the power on.
+Here a script of yours, `redfish.sh`, asks it with `curl`, and another one reads the console:
+
+```hcl
+host "me" { connection = "local" }
+
+resource "file" "start" {
+  host    = host.me
+  path    = "/srv/install/web1.started"
+  content = "1\n"
+}
+
+action "command" "start" {
+  host         = host.me
+  command      = "/srv/install/redfish.sh start web1"
+  triggered_by = [file.start]
+}
+
+data "external" "console" {
+  program    = ["/srv/install/console.sh", "web1"] # prints {"host_key": "SHA256:..."}
+  depends_on = [action.command.start]
+}
+
+host "web1" {
+  address    = "10.0.0.11"
+  user       = "root"
+  host_key   = data.external.console.result.host_key
+  depends_on = [action.command.start]
+}
+```
+
+`tofa apply` then starts the machine, waits until it answers, installs it, restarts it and configures it. The
+plan shows all of it, but it has not seen the machine: the apply stops before it erases a disk that is not blank.
+Plan again to see what the disk holds, since the machine is then on.
+
+- **The key must come from the machine by a way that you trust**, never from the address itself. The best one is its
+  console, that many controllers give: nothing is secret then. The other one is to choose the key and to put it on
+  the medium, when the live system accepts one: whoever reads this medium can take the place of the machine until it is
+  installed, and no longer after that.
+- An action is done once, and again when what triggers it changes: the machine then starts on the medium again. tofa
+  installs nothing over its system, and refuses the live one.
+- Start from the medium **once** (`BootSourceOverrideEnabled = "Once"`): otherwise the machine comes back to it
+  after the installation.
+- Give the password of the controller to the script by a file that only you can read: the plan shows the command.
 
 #### Key of the installed system
 
@@ -2510,6 +2558,33 @@ A resource whose host changes is deleted from the old machine. Renaming a host
 that keeps its address changes nothing on the machine. The resources of a host
 that is no longer declared are deleted too: the host must still be reachable. A plan names
 [the hosts that leave](#hosts-that-leave).
+
+### Host that something else starts
+
+With `depends_on`, a machine is only reached once other resources, actions or modules are applied, such as those that
+create it or turn it on:
+
+```hcl
+host "web1" {
+  address       = "10.0.0.11"
+  depends_on    = [action.command.start]
+  start_timeout = 600
+}
+```
+
+- As long as one of them has something to change, `plan` does not reach the machine: it shows what the host is to
+  have as if nothing was there. The apply compares each resource before it changes it, and stops when it finds what
+  the plan could not tell, such as a file that already exists. Without any change to wait for, the host is like the others.
+- What the state already has on this machine is still read, at its last address. When it is off, it is
+  [set aside](#machines-that-cannot-be-reached): this apply starts it, and the next one does the rest.
+- `start_timeout` is the number of seconds that the machine may take to answer, 900 by default with `depends_on`, and 0
+  without. Only the absence of an answer is waited for: another key, or a refused user, is an error at once.
+  `Ctrl-C` ends the wait.
+- With `for_each`, a host can wait for its own instance only: `depends_on = [action.command.start[each.key]]`.
+- `-wave` refuses these hosts as long as they wait. So does a provider that goes through one of them, or runs there, when a
+  [`system`](#installation-of-a-system) is to be installed on it.
+- When the apply of something else only gives the `address` or the `host_key`, `depends_on` is not needed; `start_timeout` can
+  still be.
 
 ### Key of a host
 
