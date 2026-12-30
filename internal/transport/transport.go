@@ -28,6 +28,9 @@ type Host struct {
 	// set.
 	User string
 	Port int
+	// Keys holds the fingerprints of the keys that the machine may have, separated by
+	// spaces. When it is empty, the configuration of SSH tells which ones are known.
+	Keys string
 	// Fresh asks for a connection that does not go through one that is already
 	// open: it tells whether the machine can still be reached.
 	Fresh bool
@@ -74,10 +77,14 @@ func (c Connector) Connect(host Host) (Machine, error) {
 	if !host.Local {
 		start := time.Now()
 		logging.Debug("connecting to a machine", "machine", host.Name(), "command", c.shown(host))
-		client, err := deploy(exec.Command("ssh", c.arguments(host)...), c.agents())
+		arguments, err := c.checked(host, c.arguments(host))
+		if err != nil {
+			return nil, err
+		}
+		client, err := deploy(exec.Command("ssh", arguments...), c.agents())
 		if err != nil {
 			logging.Debug("connection failed", "machine", host.Name(), logging.Failure(err), logging.Since(start))
-			return nil, err
+			return nil, host.refusal(err)
 		}
 		logging.Info("machine reached", "machine", host.Name(), logging.Since(start))
 		return client, nil

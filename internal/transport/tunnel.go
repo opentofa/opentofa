@@ -245,6 +245,10 @@ func (t *Tunnel) start() error {
 		return err
 	}
 	control := filepath.Join(t.directory, "ssh")
+	arguments, err := t.connector.checked(t.host, t.connector.tunnelArguments(t.host, control))
+	if err != nil {
+		return fmt.Errorf("cannot reach %s: %w", t.host.Address, err)
+	}
 	ready := make(chan struct{})
 	t.ended, t.refused = make(chan struct{}), make(chan string, 1)
 	t.messages = &lines{found: func(line string) {
@@ -255,7 +259,7 @@ func (t *Tunnel) start() error {
 			}
 		}
 	}}
-	command := t.command(t.connector.tunnelArguments(t.host, control))
+	command := t.command(arguments)
 	command.Stderr = t.messages
 	opened := sync.OnceFunc(func() { close(ready) })
 	command.Stdout = &lines{found: func(line string) {
@@ -276,7 +280,11 @@ func (t *Tunnel) start() error {
 	select {
 	case <-ready:
 	case <-t.ended:
-		return fmt.Errorf("cannot reach %s%s", t.host.Address, t.messages.after())
+		messages := t.messages.after()
+		if text := t.host.explain(messages); text != "" {
+			messages = ": " + text
+		}
+		return fmt.Errorf("cannot reach %s%s", t.host.Address, messages)
 	}
 	bounded, cancel := context.WithTimeout(t.context, forwardTimeout)
 	defer cancel()

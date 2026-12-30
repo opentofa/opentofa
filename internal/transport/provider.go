@@ -62,7 +62,11 @@ func (c Connector) Send(ctx context.Context, host Host, privileged bool, program
 	}
 	command := exec.CommandContext(ctx, "sh", "-c", text)
 	if !host.Local {
-		command = exec.CommandContext(ctx, "ssh", append(c.options(host), remoteCommand(host, text)...)...)
+		arguments, err := c.checked(host, append(c.options(host), remoteCommand(host, text)...))
+		if err != nil {
+			return nil, fmt.Errorf("cannot reach %s: %w", host.Address, err)
+		}
+		command = exec.CommandContext(ctx, "ssh", arguments...)
 	}
 	start := time.Now()
 	logging.Debug("connecting to a machine for a provider", "machine", host.Name(), "privileged", privileged)
@@ -82,7 +86,7 @@ func (c Connector) Send(ctx context.Context, host Host, privileged bool, program
 	}
 	platform, err := sendAgent(p.process, c.agents())
 	if err != nil {
-		return nil, fmt.Errorf("cannot reach %s: %w", p.name(), err)
+		return nil, fmt.Errorf("cannot reach %s: %w", p.name(), host.refusal(err))
 	}
 	p.output = p.process.Output.(*bufio.Reader)
 	p.answered.Store(true)
