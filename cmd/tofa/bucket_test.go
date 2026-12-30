@@ -6,6 +6,7 @@ package main
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -15,7 +16,9 @@ import (
 	"sync"
 	"syscall"
 	"testing"
+	"time"
 
+	"github.com/opentofa/opentofa/internal/provider/providertest"
 	"github.com/opentofa/opentofa/internal/state/statetest"
 )
 
@@ -138,5 +141,89 @@ func TestKilledCommandLeavesItsLock(t *testing.T) {
 		if out, err := exec.Command(bin, append([]string{"-chdir=" + dirs[1]}, args...)...).CombinedOutput(); err != nil {
 			t.Errorf("%v: %v: %s", args, err, out)
 		}
+	}
+}
+
+// stackInBucket writes a stack whose states are in a bucket: the unit slow lasts until
+// the test lets it end, next depends on it, and other does not.
+func stackInBucket(t *testing.T) (live, objects string) {
+	t.Helper()
+	server := statetest.New(t)
+	t.Setenv("TOFA_KEY_FILE", filepath.Join(t.TempDir(), "key.txt"))
+	parent, objects := t.TempDir(), t.TempDir()
+	for name, text := range map[string]string{
+		"slow":  "providers {\n  test = { source = \"./terraform-provider-test\" }\n}\nprovider \"test\" { dir = \"" + objects + "\" }\nresource \"test_thing\" \"slow\" { name = \"slow\" }\n",
+		"other": "output \"a\" { value = 1 }\n",
+		"live": fmt.Sprintf("state \"s3\" {\n  bucket = %q\n  path = \"web\"\n  region = \"r\"\n  endpoint = %q\n}\n", statetest.Name, server.URL) +
+			"unit \"slow\" { source = \"../slow\" }\nunit \"other\" { source = \"../other\" }\nunit \"next\" {\n  source = \"../other\"\n  depends_on = [unit.slow]\n}\n",
+	} {
+		if err := errors.Join(os.Mkdir(filepath.Join(parent, name), 0o700), os.WriteFile(filepath.Join(parent, name, "main.hcl"), []byte(text), 0o600)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	providertest.Link(t, filepath.Join(parent, "slow"))
+	return filepath.Join(parent, "live"), objects
+}
+
+// TestInterruptionOfAStack interrupts the command while a unit makes an object: it ends
+// and is saved, what comes after it is not started, and no state stays locked.
+func TestInterruptionOfAStack(t *testing.T) {
+	bin := build(t)
+	live, objects := stackInBucket(t)
+	var stderr strings.Builder
+	command := exec.Command(bin, "-chdir="+live, "apply", "-auto-approve")
+	command.Stderr = &stderr
+	if err := command.Start(); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(filepath.Join(objects, "started")); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			_ = command.Process.Kill()
+			t.Fatal("the change was not started")
+		}
+	}
+	if err := command.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if err := os.WriteFile(filepath.Join(objects, "go"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := command.Wait()
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 1 || !strings.Contains(stderr.String(), "Not done: ") || strings.Count(stderr.String(), "waiting for the changes under way") != 1 {
+		t.Errorf("got %v and %q", err, stderr.String())
+	}
+	if out, err := exec.Command(bin, "-chdir="+live, "show", "-json", "-unit", "slow").Output(); err != nil || !strings.Contains(string(out), `"id of slow"`) {
+		t.Errorf("got %v and the state %s", err, out)
+	}
+	if out, err := exec.Command(bin, "-chdir="+live, "apply", "-auto-approve").CombinedOutput(); err != nil {
+		t.Errorf("%v: %s, want no lock left", err, out)
+	}
+}
+
+// TestInterruptionOfAQuestionFreesAllTheLocks interrupts a stack while a unit asks and
+// others wait for their turn.
+func TestInterruptionOfAQuestionFreesAllTheLocks(t *testing.T) {
+	bin := build(t)
+	live, objects := stackInBucket(t)
+	command := waiting(t, bin, live)
+	// The other unit has its lock too.
+	time.Sleep(300 * time.Millisecond)
+	if err := command.Process.Signal(os.Interrupt); err != nil {
+		t.Fatal(err)
+	}
+	_ = command.Wait()
+	if status := command.ProcessState.Sys().(syscall.WaitStatus); !status.Signaled() || status.Signal() != syscall.SIGINT {
+		t.Errorf("got %v, want the command to end with the signal", command.ProcessState)
+	}
+	if err := os.WriteFile(filepath.Join(objects, "go"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command(bin, "-chdir="+live, "apply", "-auto-approve").CombinedOutput(); err != nil {
+		t.Errorf("%v: %s, want no lock left", err, out)
 	}
 }
