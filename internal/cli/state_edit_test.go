@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/opentofa/opentofa/internal/provider/providertest"
+	"github.com/opentofa/opentofa/internal/state/statetest"
 )
 
 // several returns a configuration, once applied, that manages two instances of a file,
@@ -212,6 +213,36 @@ func TestStateReplaceProvider(t *testing.T) {
 	_, stderr = run(t, ExitUsage, "", "-chdir="+dir, "state", "replace-provider", "hashicorp/random", "org/random")
 	wantContains(t, stderr, "change it in the providers block")
 	run(t, ExitUsage, "", "state", "replace-provider", "test")
+}
+
+// TestStateSubcommandsElsewhere uses a state in a bucket, one in clear and the one of a
+// unit.
+func TestStateSubcommandsElsewhere(t *testing.T) {
+	server := statetest.New(t)
+	for name, before := range map[string]string{"bucket": stateBlock(server), "clear": "state \"local\" {\n  encrypted = false\n}\n"} {
+		t.Run(name, func(t *testing.T) {
+			dir, _ := several(t, before)
+			_, stderr := run(t, ExitOK, "", "-chdir="+dir, "state", "mv", "file.secret", "file.other")
+			wantContains(t, stderr, filepath.Join(dir, ".tofa", "backups"))
+			run(t, ExitOK, "", "-chdir", dir, "state", "rm", "file.other")
+			pulled, _ := run(t, ExitOK, "", "-chdir="+dir, "state", "pull")
+			if inClear := strings.HasPrefix(pulled, "{"); inClear != (name == "clear") {
+				t.Errorf("got %.40q", pulled)
+			}
+			run(t, ExitOK, pulled, "-chdir="+dir, "state", "push", "-")
+		})
+	}
+
+	parent, _ := environments(t, func(string) string { return "" })
+	stack := filepath.Join(parent, "prod")
+	run(t, ExitOK, "", "-chdir="+stack, "apply", "-auto-approve")
+	_, stderr := run(t, ExitError, "", "-chdir", stack, "state", "list")
+	wantContains(t, stderr, "-unit")
+	run(t, ExitOK, "", "-chdir", stack, "state", "rm", "-unit", "web", "file.a")
+	stdout, _ := run(t, ExitOK, "", "-chdir", stack, "state", "list", "-unit", "network")
+	if stdout != "file.a\n" {
+		t.Errorf("got %q, want the other unit as it was", stdout)
+	}
 }
 
 func TestStateRemoveOfAHost(t *testing.T) {
