@@ -52,6 +52,9 @@ const (
 	Down
 	// Denied refuses it for good.
 	Denied
+	// Changed refuses it when it has a condition, as if another command had just changed
+	// the object.
+	Changed
 )
 
 // New starts a server, which stops with the test, and gives credentials for it
@@ -151,6 +154,9 @@ func (s *Server) put(w http.ResponseWriter, r *http.Request, name string, body [
 	switch {
 	case answer == Unsupported && absent+version != "":
 		refuse(w, http.StatusNotImplemented, "NotImplemented")
+		return
+	case answer == Changed && absent+version != "":
+		refuse(w, http.StatusPreconditionFailed, "PreconditionFailed")
 		return
 	case answer == Unconditional:
 	case version != "" && !exists:

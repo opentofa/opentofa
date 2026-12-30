@@ -298,3 +298,26 @@ func TestBucketLostAtTheEnd(t *testing.T) {
 		t.Errorf("got %v, want how to remove the lock", err)
 	}
 }
+
+// TestBucketLockFreedInTheMeantime has other commands take the lock and free it
+// between the time a command reads it and the time it takes it.
+func TestBucketLockFreedInTheMeantime(t *testing.T) {
+	server := statetest.New(t)
+	store := computer(t, server, newKey(t))
+	left := 3
+	server.Answers(func(r *http.Request, name string) statetest.Answer {
+		if r.Method == http.MethodPut && strings.HasSuffix(name, "/lock") && left > 0 {
+			left--
+			return statetest.Changed
+		}
+		return statetest.Normal
+	})
+	if err := lock(t, store)(); err != nil || left != 0 {
+		t.Errorf("got %v with %d refusals left, want the lock", err, left)
+	}
+	// It does not try for ever.
+	server.Always(statetest.Changed)
+	if _, err := store.Lock(); err == nil || !strings.Contains(err.Error(), "another command changed it") {
+		t.Errorf("got %v, want no lock", err)
+	}
+}
