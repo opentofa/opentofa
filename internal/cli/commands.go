@@ -331,13 +331,14 @@ func commands() []*command {
 			options: []option{{"json", "", "write it as JSON, without the sensitive values"}, unitOption},
 			details: []string{
 				"The JSON of the state has the resources by address, with the attributes as they were last applied. The contents are left out.",
-				"A saved plan is shown as plan showed it. The configuration may have changed since: the plan has its own copy.",
+				"A saved plan is shown as plan showed it. The configuration may have changed since: the plan has its own copy. The key of the state is needed to read it.",
 			},
 			examples: []example{
+				{"tofa show", "Show what is managed, as it was last applied."},
 				{"tofa show -json web.plan", "Give the plan to another program."},
 				{"tofa show -json -unit=web", "Give what a unit of a stack manages to another program."},
 			},
-			related: []string{"plan", "apply"},
+			related: []string{"plan", "apply", "state", "state show"},
 			run:     withoutInput(show),
 		},
 		{

@@ -25,12 +25,13 @@ tofa apply -auto-approve             # make them without asking
 tofa plan -out=FILE                  # save the plan
 tofa plan -json                      # show the changes to another program
 tofa show FILE                       # show a saved plan
+tofa show                            # show the state, for a person
 tofa apply FILE                      # make its changes, without asking
 tofa destroy                         # remove all that is managed, once confirmed
 tofa apply -wave=N                   # change N machines, then the next ones
 tofa apply -parallelism=N            # do at most N operations at the same time
 tofa run ACTION                      # do an action, once confirmed
-tofa show -json                      # show what is managed, as JSON
+tofa show -json                      # show the state to another program
 tofa state list                      # list the addresses of what is managed
 tofa state show ADDRESS              # show what the state has about one of them
 tofa state pull                      # write the whole state, as it is kept
@@ -2118,6 +2119,10 @@ each one can read the state.
 A state that an older version saved in clear is encrypted by the next `apply`.
 
 ### Looking at the state
+
+`tofa show` writes the state for a person: the attributes of the resources as they were last
+applied, then the outputs. `tofa show FILE` is for a [saved plan](#saved-plan). The sensitive
+values are hidden. `tofa show -json` writes the same for another program.
 
 `tofa state list` writes the addresses of all that is managed, one on each line. With
 addresses, it lists what they name: a resource with its instances, all that a module
