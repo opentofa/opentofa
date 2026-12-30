@@ -396,6 +396,9 @@ It needs `privileged = true` to change something.
 - On Arch Linux, tofa never updates the lists of packages, as installing
   from new lists without upgrading the machine can break it. When they are too
   old, the installation fails: run `pacman -Syu`.
+- An installation that was interrupted, as by a power cut, is a package that is not
+  installed: the next `apply` ends it. On Debian, any installation also ends what
+  `dpkg` was doing when it was stopped, whatever the package.
 - A package that was already installed when it was first applied is never
   removed.
 - The packages that an installation adds are followed with the one that was
