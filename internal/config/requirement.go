@@ -18,10 +18,22 @@ type Requirements struct {
 	// diagnostic.
 	Files map[string]*hcl.File
 	List  []registry.Requirement
+	// Root is the configuration itself, with the modules that it calls.
+	Root *Needs
+}
+
+// Needs is what a configuration, or a module, declares for its providers.
+type Needs struct {
+	// Sources are the providers, sorted by name.
+	Sources []*Source
+	// Calls are the modules that it calls, by name. One that is called twice is there
+	// twice.
+	Calls map[string]*Needs
 }
 
 // ReadRequirements reads the published providers of a configuration and of the
-// modules that it calls, the remote ones included, which it opens. The stack is
+// modules that it calls, the remote ones included, which it opens: those that are installed when no way to open
+// them is given. The stack is
 // the one of a unit, nil for another configuration. It resolves no reference and
 // starts no provider. The result is never nil: its files give the source of the
 // diagnostics.
@@ -34,16 +46,21 @@ func ReadRequirements(dir string, stack *Stack, remote Modules) (*Requirements, 
 }
 
 func readRequirements(parser *reader, dir string, remote Modules) (*Requirements, hcl.Diagnostics) {
-	parser.modules = remote
+	if remote != nil {
+		parser.modules = remote
+	}
 	required := &Requirements{Files: parser.Files()}
-	return required, required.add(parser, dir, nil, map[string]bool{})
+	root, diags := required.add(parser, dir, nil, map[string]*Needs{})
+	required.Root = root
+	return required, diags
 }
 
-func (r *Requirements) add(parser *reader, dir string, call *hcl.Range, seen map[string]bool) hcl.Diagnostics {
-	if seen[absolute(dir)] {
-		return nil
+func (r *Requirements) add(parser *reader, dir string, call *hcl.Range, seen map[string]*Needs) (*Needs, hcl.Diagnostics) {
+	if known := seen[absolute(dir)]; known != nil {
+		return known, nil
 	}
-	seen[absolute(dir)] = true
+	needs := &Needs{Calls: map[string]*Needs{}}
+	seen[absolute(dir)] = needs
 	config, diags := read(parser, dir)
 	for _, diagnostic := range diags {
 		if diagnostic.Subject == nil {
@@ -51,13 +68,15 @@ func (r *Requirements) add(parser *reader, dir string, call *hcl.Range, seen map
 		}
 	}
 	if diags.HasErrors() {
-		return diags
+		return needs, diags
 	}
 	if call == nil {
 		parser.begin(dir, config.trust)
 	}
 	for _, name := range slices.Sorted(maps.Keys(config.Providers)) {
-		if source := config.Providers[name]; source.Published != nil {
+		source := config.Providers[name]
+		needs.Sources = append(needs.Sources, source)
+		if source.Published != nil {
 			r.List = append(r.List, registry.Requirement{Address: *source.Published, Constraint: source.Constraint, From: source.Range.String(), OnMachine: config.runsOnMachine(name)})
 		}
 	}
@@ -65,8 +84,9 @@ func (r *Requirements) add(parser *reader, dir string, call *hcl.Range, seen map
 		module := config.Modules[name]
 		inner, enterDiags := parser.enter(dir, module)
 		if diags = append(diags, enterDiags...); !enterDiags.HasErrors() {
-			diags = append(diags, r.add(parser, inner, &module.source, seen)...)
+			called, callDiags := r.add(parser, inner, &module.source, seen)
+			needs.Calls[name], diags = called, append(diags, callDiags...)
 		}
 	}
-	return diags
+	return needs, diags
 }
