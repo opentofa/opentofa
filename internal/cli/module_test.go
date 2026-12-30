@@ -273,3 +273,38 @@ func TestModuleWithoutAccess(t *testing.T) {
 	wantContains(t, stderr, "git ls-remote https://github.com/org/modules")
 	wantContains(t, stderr, "main.hcl line 4")
 }
+
+func TestGet(t *testing.T) {
+	_, repository, key := remoteModules(t)
+	dir := configure(t, strings.Replace(useModule, "PATH", "/a", 1)+`providers {
+  random = { source = "hashicorp/random", version = "~> 3.7" }
+}
+`)
+	overwrite(t, filepath.Join(dir, "key.pub"), key.Public())
+	lock := filepath.Join(dir, registry.LockFile)
+	// The lock of the provider stays, and no registry is asked.
+	overwrite(t, lock, "provider \"registry.opentofu.org/hashicorp/random\" {\n  version = \"3.7.2\"\n  hashes  = [\"h1:a\"]\n}\n")
+	stdout, _ := run(t, ExitOK, "", "-chdir="+dir, "get")
+	wantContains(t, stdout, "github.com/org/modules v1.0.0: installed")
+	text, err := os.ReadFile(lock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantContains(t, string(text), `module "github.com/org/modules" "v1.0.0"`)
+	wantContains(t, string(text), `"h1:a"`)
+
+	repository.Tag("v1.1.0", repository.Commit(moduleFiles("two"), nil), key)
+	stdout, _ = run(t, ExitOK, "", "-chdir="+dir, "get")
+	wantContains(t, stdout, "v1.0.0: already installed")
+	stdout, _ = run(t, ExitOK, "", "-chdir="+dir, "get", "-update")
+	wantContains(t, stdout, "v1.1.0: installed")
+
+	_, stderr := run(t, ExitError, "", "-chdir="+dir, "get", "-allow-unsigned", "github.com/org/other")
+	wantContains(t, stderr, "does not use github.com/org/other")
+	_, stderr = run(t, ExitError, "", "-chdir="+dir, "get", "-allow-unsigned", "hashicorp/random")
+	wantContains(t, stderr, "does not use hashicorp/random")
+	run(t, ExitUsage, "", "-chdir="+dir, "get", "-var", "a=b")
+	run(t, ExitUsage, "", "get", lock)
+	stdout, _ = run(t, ExitOK, "", "-chdir="+configure(t, "locals {}\n"), "get")
+	wantContains(t, stdout, "no remote module to install")
+}
