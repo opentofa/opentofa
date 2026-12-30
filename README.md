@@ -41,7 +41,7 @@ tofa plan -unit=NAME              # of a stack, work on one unit only
 tofa plan -ssh-config=FILE        # give a configuration file to ssh
 tofa plan -no-color               # show no color, with any command
 tofa -chdir=DIR plan              # go to a directory first, with any command
-tofa -version                     # show the version
+tofa version                      # show the version, and those of the providers; -json too
 tofa -help                        # show the commands
 tofa plan -help                   # show the options of a command, any of them
 ```

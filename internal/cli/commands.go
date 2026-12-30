@@ -330,6 +330,10 @@ func commands() []*command {
 				"The versions of the providers are those of its lock file. tofa -version only shows the version of tofa.",
 			},
 			options: []option{{"json", "", "write them as JSON"}},
+			examples: []example{
+				{"tofa version -json", "Give the versions to another program."},
+			},
+			related: []string{"init"},
 			run:     withoutInput(showVersion),
 		},
 	}
