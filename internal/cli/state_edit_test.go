@@ -6,6 +6,7 @@ package cli
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -89,6 +90,42 @@ func TestStateShow(t *testing.T) {
 	_, stderr = run(t, ExitError, "", "-chdir="+dir, "state", "show", "file.none")
 	wantContains(t, stderr, "nothing in the state is file.none")
 	run(t, ExitUsage, "", "state", "show")
+}
+
+func TestStatePullAndPush(t *testing.T) {
+	dir, _ := several(t, "")
+	pulled, _ := run(t, ExitOK, "", "-chdir="+dir, "state", "pull")
+	if !strings.HasPrefix(pulled, "age-encryption.org/") {
+		t.Errorf("got %.40q, want what is encrypted", pulled)
+	}
+	path := filepath.Join(t.TempDir(), "state")
+	overwrite(t, path, pulled)
+	run(t, ExitOK, "", "-chdir="+dir, "state", "rm", "file.secret")
+
+	_, stderr := run(t, ExitError, "", "-chdir="+dir, "state", "push", path)
+	wantContains(t, stderr, "the state that is there is newer. Nothing was changed")
+	run(t, ExitOK, pulled, "-chdir="+dir, "state", "push", "-force", "-")
+	stdout, _ := run(t, ExitOK, "", "-chdir="+dir, "plan")
+	wantContains(t, stdout, "No changes")
+
+	other, _ := managed(t)
+	run(t, ExitOK, "", "-chdir="+other, "apply", "-auto-approve")
+	_, stderr = run(t, ExitError, pulled, "-chdir="+other, "state", "push", "-")
+	wantContains(t, stderr, "the one of something else")
+
+	// A state in clear is the word of its user.
+	stdout, _ = run(t, ExitOK, `{"format": 1, "serial": 99, "resources": {}}`, "-chdir="+other, "state", "push", "-")
+	wantContains(t, stdout, "it now manages 0 resources")
+	for _, text := range []string{"", "nothing", `{"format": 1, "resources": {"file.a": null}}`} {
+		run(t, ExitError, text, "-chdir="+other, "state", "push", "-force", "-")
+	}
+
+	empty := configure(t, "locals {}\n")
+	_, stderr = run(t, ExitError, "", "-chdir="+empty, "state", "pull")
+	wantContains(t, stderr, "there is no state yet")
+	run(t, ExitOK, pulled, "-chdir="+empty, "state", "push", "-")
+	run(t, ExitUsage, "", "state", "push")
+	run(t, ExitUsage, "", "-chdir="+dir, "state", "pull", "-var", "a=b")
 }
 
 func TestStateRemoveOfAHost(t *testing.T) {
