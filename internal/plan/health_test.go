@@ -274,3 +274,30 @@ func TestRemovalKeepsTheChecksOfTheOthers(t *testing.T) {
 		t.Errorf("got %v to do on machines that are removed", got)
 	}
 }
+
+// TestActionKeepsTheCheckToDo has an action as the only change: the check that it asks for
+// stays to do when it fails.
+func TestActionKeepsTheCheckToDo(t *testing.T) {
+	r := newRolling(t, "a")
+	blocks := []string{at("a", "a", `"1"`, ""), "action \"command\" \"restart\" {\n  host = host.a\n  command = \"restart\"\n  triggered_by = [file.a]\n}\n"}
+	r.breaksActions("command")
+	_, err := r.changed(r.roll(0, "0", blocks...))
+	wantErrors(t, err, "action.command.restart: ")
+	r.unwell(1, "a")
+	blocks = append(blocks, r.healthy("tries = 1"))
+	_, err = r.changed(r.roll(0, "0", blocks...))
+	wantErrors(t, err, "action.health_check.a: ")
+	r.same(r.roll(0, "0", blocks...), nil, []string{"action.health_check.a: run"}, nil)
+}
+
+// breaksActions makes the actions of a type fail.
+func (r *rolling) breaksActions(name string) {
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+	r.fails = func(_ string, request agent.Request) error {
+		if request.Type == name {
+			return errors.New("no")
+		}
+		return nil
+	}
+}
