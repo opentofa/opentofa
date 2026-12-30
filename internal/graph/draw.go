@@ -42,6 +42,43 @@ func (g *Group) nodes() []*Node {
 	return all
 }
 
+// Keep removes the nodes whose ID is not to be kept. What waited for one of them waits for what
+// this one waited for.
+func (g *Group) Keep(keeps func(id string) bool) {
+	after := map[string][]string{}
+	for _, node := range g.nodes() {
+		after[node.ID] = node.After
+	}
+	var follow func(id string, seen map[string]bool) []string
+	follow = func(id string, seen map[string]bool) []string {
+		var found []string
+		for _, before := range after[id] {
+			if seen[before] {
+				continue
+			}
+			seen[before] = true
+			if keeps(before) {
+				found = append(found, before)
+			} else {
+				found = append(found, follow(before, seen)...)
+			}
+		}
+		return found
+	}
+	g.keep(keeps, func(id string) []string { return follow(id, map[string]bool{}) })
+}
+
+func (g *Group) keep(keeps func(id string) bool, after func(id string) []string) {
+	g.Nodes = slices.DeleteFunc(g.Nodes, func(node *Node) bool { return !keeps(node.ID) })
+	for _, node := range g.Nodes {
+		node.After = after(node.ID)
+	}
+	for _, inner := range g.Groups {
+		inner.keep(keeps, after)
+	}
+	g.Groups = slices.DeleteFunc(g.Groups, func(inner *Group) bool { return len(inner.nodes()) == 0 })
+}
+
 // Within puts the group in the frame of something larger, whose name then starts
 // the IDs: another drawing can have the same ones.
 func (g *Group) Within(name string) {

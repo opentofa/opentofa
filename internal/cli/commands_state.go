@@ -14,7 +14,7 @@ func stateCommands() []*command {
 			description: []string{
 				"With an ADDRESS, list only what it names: a resource with its instances, such as file.motd, what a module has, such as module.web, or what is on a host, such as host.web1. An address that names nothing is an error.",
 			},
-			options: []option{unitOption},
+			options: []option{unitOption, {"id", "ID", "only list what has this attribute id"}},
 			idle:    noValues,
 			examples: []example{
 				{"tofa state list module.web", "List what a module has."},

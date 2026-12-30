@@ -4,6 +4,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -64,6 +65,7 @@ func named(recorded *state.State, names []string) ([]string, error) {
 // listState lists the addresses of what is managed.
 func listState(args []string, stdout, stderr io.Writer) int {
 	flags := newFlags("state list")
+	id := flags.String("id")
 	from, code, ok := parseAddresses(flags, args, stderr)
 	if !ok {
 		return code
@@ -78,6 +80,9 @@ func listState(args []string, stdout, stderr io.Writer) int {
 			return failure(stderr, err)
 		}
 	}
+	if flags.isGiven("id") {
+		addresses = slices.DeleteFunc(addresses, func(address string) bool { return idOf(recorded, address) != *id })
+	}
 	for _, address := range addresses {
 		tell(stdout, "info", harmless(address), lineAddress, nil)
 		if code := printTo(quiet(stdout), harmless(address)+"\n"); code != ExitOK {
@@ -85,6 +90,20 @@ func listState(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	return ExitOK
+}
+
+// idOf returns the attribute id of something that is managed, empty when it has none.
+func idOf(recorded *state.State, address string) string {
+	if one := recorded.Resources[address]; one != nil {
+		return one.Attributes["id"]
+	}
+	var value struct {
+		ID any `json:"id"`
+	}
+	if one := recorded.Objects[address]; one == nil || json.Unmarshal(one.Value, &value) != nil || value.ID == nil {
+		return ""
+	}
+	return fmt.Sprint(value.ID)
 }
 
 // showManaged shows what the state has at one address.

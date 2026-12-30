@@ -334,7 +334,8 @@ func commands() []*command {
 				aboutStack,
 				"An arrow goes from what waits to what it waits for.",
 			},
-			options: []option{{"type", "TYPE", "draw this operation: plan, or plan-destroy for the order in which destroy removes what is managed"}, varOption, varFileOption, unitOption},
+			options: []option{{"type", "TYPE", "draw this operation: plan, plan-refresh-only for what is managed, plan-destroy for the order in which destroy removes it, or apply for the changes of a saved plan. It is plan by default, or apply with -plan"}, {"plan", "FILE", "draw this saved plan, instead of the configuration"}, varOption, varFileOption, unitOption},
+			idle:    []option{{"draw-cycles", "", "changes nothing: a cycle is an error, which names all that is in it"}, {"module-depth", "NUMBER", "changes nothing: the modules are always drawn"}},
 			details: []string{
 				"As validate, it reaches no machine and needs no value for the variables. With -type=plan-destroy, it reads the state.",
 			},
@@ -599,7 +600,7 @@ func commands() []*command {
 			description: []string{
 				"ADDRESS is the one of an instance, as state list shows it. Only the state is changed now. What was there before tofa managed it cannot be replaced.",
 			},
-			options: []option{unitOption, lockOption, lockTimeoutOption},
+			options: []option{unitOption, lockOption, lockTimeoutOption, {"allow-missing", "", "only warn when nothing is managed at the address"}},
 			idle:    noValues,
 			details: []string{
 				"The state that was there is copied in .tofa/backups first. The plan shows the replacement before it is made. To replace an object without changing the state first, use apply -replace. For an action, use tofa run.",
@@ -640,7 +641,7 @@ func commands() []*command {
 			description: []string{
 				"It takes taint back. It also keeps an object whose creation failed, once it is known to be right.",
 			},
-			options: []option{unitOption, lockOption, lockTimeoutOption},
+			options: []option{unitOption, lockOption, lockTimeoutOption, {"allow-missing", "", "only warn when nothing is managed at the address"}},
 			idle:    noValues,
 			related: []string{"taint"},
 			run:     withoutInput(untaint),

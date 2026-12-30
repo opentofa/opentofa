@@ -88,3 +88,13 @@ func TestDrawReportsAFailedWrite(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 }
+
+// TestKeep checks that what waited for a node that is removed waits for what this one did.
+func TestKeep(t *testing.T) {
+	group := &Group{Nodes: []*Node{{ID: "a"}, {ID: "b", After: []string{"a", "c"}}, {ID: "d", After: []string{"b"}}},
+		Groups: []*Group{{ID: "in", Nodes: []*Node{{ID: "c", After: []string{"a"}}}}}}
+	group.Keep(func(id string) bool { return id == "a" || id == "d" })
+	if len(group.Nodes) != 2 || len(group.Groups) != 0 || !slices.Equal(group.Nodes[1].After, []string{"a"}) {
+		t.Errorf("got %+v with %+v", group, group.Nodes[1])
+	}
+}

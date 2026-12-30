@@ -4,8 +4,10 @@
 package cli
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -44,6 +46,51 @@ func TestGraphOfARemoval(t *testing.T) {
 	wantContains(t, stdout, `"test_thing.b" -> "test_thing.a"`)
 	stdout, _ = run(t, ExitOK, "", "-chdir="+dir, "graph", "-type=plan-destroy")
 	wantContains(t, stdout, `"test_thing.a" -> "test_thing.b"`)
+	stdout, _ = run(t, ExitOK, "", "-chdir="+dir, "graph", "-type=plan-refresh-only")
+	wantContains(t, stdout, `"test_thing.b" -> "test_thing.a"`)
+	stdout, _ = run(t, ExitOK, "", "-chdir="+dir, "state", "list", "-id=nothing")
+	if stdout != "" {
+		t.Errorf("got %q for an ID that nothing has", stdout)
+	}
+	all, _ := run(t, ExitOK, "", "-chdir="+dir, "state", "show", "-json", "test_thing.b")
+	id := regexp.MustCompile(`"id": "([^"]+)"`).FindStringSubmatch(all)
+	if id == nil {
+		t.Fatalf("no id in %s", all)
+	}
+	stdout, _ = run(t, ExitOK, "", "-chdir="+dir, "state", "list", "-id="+id[1])
+	if stdout != "test_thing.b\n" {
+		t.Errorf("got %q, want the object that has the ID", stdout)
+	}
+}
+
+func TestGraphOfASavedPlan(t *testing.T) {
+	block := func(name, more string) string {
+		return fmt.Sprintf("resource \"file\" %q {\n  host = host.me\n  path = \"DIR/%s\"\n  %s\n}\n", name, name, more)
+	}
+	root := t.TempDir()
+	text := func(blocks ...string) string {
+		return strings.ReplaceAll("host \"me\" { connection = \"local\" }\n"+strings.Join(blocks, ""), "DIR", root)
+	}
+	a, b := block("a", `content = "a"`), block("b", `content = file.a.path`)
+	dir := configure(t, text(a, b, block("old", `content = "old"`)))
+	run(t, ExitOK, "", "-chdir="+dir, "apply", "-auto-approve")
+	rewrite(t, dir, text(strings.Replace(a, `"a"\n}`, `"other"`+"\n}", 1), b, block("c", "content = file.b.path"), block("d", "content = file.c.path")))
+	saved := filepath.Join(t.TempDir(), "plan")
+	run(t, ExitOK, "", "-chdir="+dir, "plan", "-out="+saved)
+	stdout, _ := run(t, ExitOK, "", "-chdir="+dir, "graph", "-plan="+saved)
+	for _, want := range []string{`"file.d" -> "file.c"`, `"file.old" [`} {
+		wantContains(t, stdout, want)
+	}
+	for _, other := range []string{"file.b", "host.me"} {
+		if strings.Contains(stdout, other) {
+			t.Errorf("got %s, which does not change, in:\n%s", other, stdout)
+		}
+	}
+	stdout, _ = run(t, ExitOK, "", "-chdir="+dir, "graph", "-plan="+saved, "-type=plan")
+	wantContains(t, stdout, `"file.c" -> "file.b"`)
+	for _, args := range [][]string{{"-type=apply"}, {"-type=x"}, {"-plan=" + saved, "-type=plan-destroy"}, {"-plan=" + saved, "-var=a=b"}, {"-plan=" + saved + "x"}} {
+		run(t, ExitError, "", append([]string{"-chdir=" + dir, "graph"}, args...)...)
+	}
 }
 
 func TestGraphOfAStack(t *testing.T) {

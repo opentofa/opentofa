@@ -7,8 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
+	"github.com/hashicorp/hcl/v2"
+
+	"github.com/opentofa/opentofa/internal/config"
 	"github.com/opentofa/opentofa/internal/plan"
 	"github.com/opentofa/opentofa/internal/state"
 )
@@ -23,9 +27,19 @@ func untaint(args []string, stdout, stderr io.Writer) int {
 
 func mark(command string, args []string, stdout, stderr io.Writer) int {
 	flags := newFlags(command)
+	allowsMissing := flags.Bool("allow-missing", false)
 	address, from, code, ok := parseNamed(flags, args, command+" needs the address of an object: tofa state list has them", stderr)
 	if !ok {
 		return code
+	}
+	if *allowsMissing {
+		recorded, err := readFor(from)
+		if err != nil {
+			return failure(stderr, err)
+		}
+		if len(recorded.Named(address)) == 0 && !slices.Contains(recorded.Addresses(), address) {
+			return report(stderr, &config.Config{}, hcl.Diagnostics{{Severity: hcl.DiagWarning, Summary: "Nothing to mark", Detail: notManaged(recorded, address).Error() + ", and -allow-missing was given."}})
+		}
 	}
 	return editState(from, command, false, stdout, stderr, func(_ *state.Store, recorded *state.State) (string, error) {
 		resource, object := recorded.Resources[address], recorded.Objects[address]

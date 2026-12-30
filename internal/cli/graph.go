@@ -15,27 +15,50 @@ import (
 	"github.com/opentofa/opentofa/internal/provider/registry"
 )
 
+// The values of the option -type.
+const (
+	drawsPlan    = "plan"
+	drawsRefresh = "plan-refresh-only"
+	drawsRemoval = "plan-destroy"
+	drawsApply   = "apply"
+)
+
 // showGraph writes what waits for what in the DOT language, without reaching any
 // host.
 func showGraph(args []string, stdout, stderr io.Writer) int {
 	flags := newFlags("graph")
-	removal := false
+	planned, draw := flags.String("plan"), ""
 	flags.Func("type", func(text string) error {
-		if text != "plan" && text != "plan-destroy" {
-			return errors.New("it is plan or plan-destroy")
+		switch text {
+		case drawsPlan, drawsRefresh, drawsRemoval, drawsApply:
+			draw = text
+			return nil
 		}
-		removal = text == "plan-destroy"
-		return nil
+		return errors.New("it is plan, plan-refresh-only, plan-destroy or apply")
 	})
 	from, code, ok := parseSource(flags, args, stderr)
 	if !ok {
 		return code
 	}
-	draw := drawConfiguration
-	if removal {
-		draw = drawRemoval
+	var drawing *graph.Group
+	switch {
+	case *planned != "":
+		if draw != "" && draw != drawsPlan && draw != drawsApply {
+			return usageError(stderr, "with -plan, -type is plan for all that the saved plan looked at, or apply for its changes alone")
+		}
+		if from.hasValues() || from.unitName != "" {
+			return usageError(stderr, "a saved plan has its values and its units: graph takes neither -var, -var-file nor -unit with -plan")
+		}
+		drawing, code = drawSaved(*planned, draw != drawsPlan, stderr)
+	case draw == drawsApply:
+		return usageError(stderr, "-type=apply draws the changes of a saved plan: name it with -plan")
+	case draw == drawsRefresh:
+		drawing, code = drawStates(from, false, stderr)
+	case draw == drawsRemoval:
+		drawing, code = drawStates(from, true, stderr)
+	default:
+		drawing, code = drawConfiguration(from, stderr)
 	}
-	drawing, code := draw(from, stderr)
 	if code != ExitOK {
 		return code
 	}
@@ -86,7 +109,23 @@ func drawOne(from source, stderr io.Writer) (*config.Config, *graph.Group, int) 
 	return configuration, configuration.Draw(), ExitOK
 }
 
-func drawRemoval(from source, stderr io.Writer) (*graph.Group, int) {
+// drawSaved draws a saved plan.
+func drawSaved(path string, onlyChanges bool, stderr io.Writer) (*graph.Group, int) {
+	saved, stack, _, err := readPlan(path)
+	if err != nil {
+		return nil, failure(stderr, err)
+	}
+	if stack != nil {
+		return nil, failure(stderr, errors.New(path+" is the plan of a stack: graph draws the one of a unit, or the stack without -plan"))
+	}
+	engine := plan.NewEngine(context.Background(), registry.NewInstalled(saved.Configuration.Dir))
+	defer engine.Close()
+	drawing, diags := saved.Draw(engine, onlyChanges)
+	return drawing, report(stderr, &config.Config{}, diags)
+}
+
+// drawStates draws what the states have, in the order of its removal or not.
+func drawStates(from source, removal bool, stderr io.Writer) (*graph.Group, int) {
 	list, stack, err := open(from)
 	if err != nil {
 		return nil, failure(stderr, err)
@@ -97,13 +136,16 @@ func drawRemoval(from source, stderr io.Writer) (*graph.Group, int) {
 		if err != nil {
 			return nil, failure(stderr, err)
 		}
-		drawing := plan.DrawRemoval(recorded)
+		drawing := plan.DrawManaged(recorded)
+		if removal {
+			drawing = plan.DrawRemoval(recorded)
+		}
 		if stack == nil {
 			return drawing, ExitOK
 		}
 		drawings[one.unit.Name] = drawing
 	}
-	return drawStack(stack, from.unitName, true, drawings), ExitOK
+	return drawStack(stack, from.unitName, removal, drawings), ExitOK
 }
 
 // drawStack puts the units in one drawing, each one after those it depends on, or

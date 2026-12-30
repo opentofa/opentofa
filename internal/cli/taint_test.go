@@ -52,3 +52,16 @@ func TestTaintIsRefused(t *testing.T) {
 	run(t, ExitError, "", "taint")
 	run(t, ExitError, "", "untaint")
 }
+
+func TestTaintOfNothing(t *testing.T) {
+	dir, _ := managed(t)
+	run(t, ExitOK, "", "-chdir="+dir, "apply", "-auto-approve")
+	for _, command := range []string{"taint", "untaint"} {
+		run(t, ExitError, "", "-chdir="+dir, command, "file.none")
+		_, stderr := run(t, ExitOK, "", "-chdir="+dir, command, "-allow-missing", "file.none")
+		wantContains(t, stderr, "nothing in the state is file.none")
+	}
+	run(t, ExitOK, "", "-chdir="+dir, "taint", "-allow-missing", "file.motd")
+	stdout, _ := run(t, ExitOK, "", "-chdir="+dir, "state", "show", "file.motd")
+	wantContains(t, stdout, "tainted")
+}
