@@ -114,6 +114,44 @@ func TestInstallFromAnotherTag(t *testing.T) {
 	w.mustInstall(trusting(w.key), "")
 }
 
+// A provider made for tofa can have another name. Its files are read first.
+func TestInstallWithTheNamesOfTofa(t *testing.T) {
+	for _, tt := range []struct{ start, tag string }{
+		{"tofa-demo-provider", "v1.0.0"}, {"tofa-demo-provider", "1.0.0"}, {"tofa-provider-demo", "v1.0.0"},
+	} {
+		t.Run(tt.start+" "+tt.tag, func(t *testing.T) {
+			w, trusting := newGitHub(t)
+			release := w.release("1.0.0")
+			release.Name, release.Start = "demo", tt.start
+			files := w.server.Files(release)
+			other := w.release("1.0.0")
+			other.Name, other.Program = "demo", []byte("another program")
+			for name, content := range w.server.Files(other) {
+				files[name] = content
+			}
+			w.server.Attach("org/tofu-demo", tt.tag, files)
+			trust := trusting(w.key)
+			if said := w.mustInstall(trust, ""); !strings.Contains(said, "installed, signed by "+w.key.Fingerprint()) {
+				t.Errorf("got %q", said)
+			}
+			if text, err := w.program(""); err != nil || text != "program 1.0.0" {
+				t.Errorf("got %q and %v", text, err)
+			}
+			if lock := w.lock(); len(lock.Hashes) != 3 {
+				t.Errorf("got %q, want the hashes of the files and of the two archives", lock.Hashes)
+			}
+			// Without the list of the versions too.
+			w.cache = t.TempDir()
+			w.mustInstall(trust, "")
+			files[tt.start+"_1.0.0_"+thisArchive][40] ^= 1
+			w.server.Attach("org/tofu-demo", tt.tag, files)
+			w.cache = t.TempDir()
+			_, err := w.install(trust, "")
+			w.wantError(err, "the archive was altered")
+		})
+	}
+}
+
 func TestInstallFromGitHubRefuses(t *testing.T) {
 	const day = 24 * time.Hour
 	other := registrytest.NewKey(t, day, 0)
@@ -294,6 +332,13 @@ func TestAddressOfARepository(t *testing.T) {
 		"github.com/org/terraform-provider-demo.git":   "github.com/org/terraform-provider-demo",
 		"github.com/org/terraform-provider-demo//demo": "github.com/org/terraform-provider-demo",
 		"github.com/org/terraform-provider-demo//else": "github.com/org/terraform-provider-demo//else",
+		"github.com/org/tofa-demo-provider":            "github.com/org/tofa-demo-provider",
+		"github.com/org/tofa-demo-provider//demo":      "github.com/org/tofa-demo-provider",
+		"github.com/org/tofa-provider-demo":            "github.com/org/tofa-provider-demo",
+		"github.com/org/tofa-provider-demo//demo":      "github.com/org/tofa-provider-demo",
+		"github.com/org/tofa-demo-provider//else":      "github.com/org/tofa-demo-provider//else",
+		"github.com/org/tofa--provider":                "github.com/org/tofa--provider//local",
+		"github.com/org/tofa-provider":                 "github.com/org/tofa-provider//local",
 		"github.com/org/tofu-demo":                     "github.com/org/tofu-demo//local",
 		"github.com/org/tofu.demo_2//demo":             "github.com/org/tofu.demo_2//demo",
 	} {

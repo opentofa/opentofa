@@ -4,6 +4,7 @@
 package registrytest
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"fmt"
 	"net/http"
@@ -47,7 +48,7 @@ func (s *Server) GotCredentials() bool {
 func (s *Server) Files(r Release) map[string][]byte {
 	s.t.Helper()
 	files := map[string][]byte{}
-	start := "terraform-provider-" + r.Name + "_"
+	start := cmp.Or(r.Start, "terraform-provider-"+r.Name) + "_"
 	var sums strings.Builder
 	for _, platform := range r.Platforms {
 		archive := Archive(s.t, map[string]string{start + "v" + r.Version: string(r.Program), "README.md": "For " + platform + "\n"})

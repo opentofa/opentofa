@@ -98,6 +98,9 @@ type Release struct {
 	Protocols     []string
 	// Platforms are such as linux_amd64.
 	Platforms []string
+	// Start is the name of the program in a release of GitHub, terraform-provider-NAME when
+	// it is empty.
+	Start string
 	// Program is the content of the program.
 	Program []byte
 	// Key signs the sums. There is no key when it is nil.
