@@ -351,6 +351,15 @@ func commands() []*command {
 			subcommands: stateCommands(),
 		},
 		{
+			name: "taint", arguments: "[options] ADDRESS",
+			summary: "make the next apply replace an object",
+			description: []string{
+				"ADDRESS is the one of an instance, as state list shows it. Only the state is changed now. What was there before tofa managed it cannot be replaced.",
+			},
+			options: []option{unitOption},
+			run:     withoutInput(taint),
+		},
+		{
 			name: "test", arguments: "[options]",
 			summary: "run the tests of a configuration or of a module, without any machine",
 			description: []string{
@@ -364,6 +373,15 @@ func commands() []*command {
 			run:     withoutInput(test),
 		},
 
+		{
+			name: "untaint", arguments: "[options] ADDRESS",
+			summary: "keep an object that the next apply would replace",
+			description: []string{
+				"It takes taint back. It also keeps an object whose creation failed, once it is known to be right.",
+			},
+			options: []option{unitOption},
+			run:     withoutInput(untaint),
+		},
 		{
 			name: "version", arguments: "[options]",
 			summary: "show the version of tofa, and of the providers of a configuration",
