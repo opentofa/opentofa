@@ -19,21 +19,37 @@ type apt struct{}
 
 func (apt) self() string { return "dpkg" }
 
-func (apt) version(root, name string) (string, error) {
-	status, err := output(root, "dpkg-query", "--show", "--showformat", "${db:Status-Status} ${Version}\n", name)
-	var exit *exec.ExitError
-	if errors.As(err, &exit) && exit.ExitCode() == 1 {
-		return "", nil
-	}
-	if err != nil {
+func (a apt) version(root, name string) (string, error) {
+	status, version, err := a.status(root, name)
+	if !isInstalled(status) {
 		return "", err
 	}
-	for line := range strings.Lines(status) {
-		if version, installed := strings.CutPrefix(strings.TrimSpace(line), "installed "); installed {
-			return version, nil
+	return version, err
+}
+
+// isInstalled tells whether dpkg has installed a package. One that waits for triggers is: only
+// what others do for it, such as the index of the manual pages, is late.
+func isInstalled(status string) bool {
+	return status == "installed" || status == "triggers-awaited" || status == "triggers-pending"
+}
+
+// status returns the status of a package and its version, empty when dpkg does not know it.
+func (apt) status(root, name string) (status, version string, err error) {
+	list, err := output(root, "dpkg-query", "--show", "--showformat", "${db:Status-Status} ${Version}\n", name)
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return "", "", nil
+	}
+	if err != nil {
+		return "", "", err
+	}
+	// There is a line for each architecture.
+	for line := range strings.Lines(list) {
+		if status, version, _ = strings.Cut(strings.TrimSpace(line), " "); isInstalled(status) {
+			break
 		}
 	}
-	return "", nil
+	return status, version, nil
 }
 
 func (apt) installed(root string) (map[string]string, error) {
@@ -44,7 +60,7 @@ func (apt) installed(root string) (map[string]string, error) {
 	native := ""
 	var all [][]string
 	for line := range strings.Lines(list) {
-		if fields := strings.Fields(line); len(fields) == 4 && fields[0] == "installed" {
+		if fields := strings.Fields(line); len(fields) == 4 && isInstalled(fields[0]) {
 			all = append(all, fields)
 			if fields[1] == "dpkg" {
 				native = fields[2]
@@ -78,7 +94,29 @@ func (apt) files(root string, names ...string) ([]string, error) {
 	return paths, nil
 }
 
+// dpkgJournal is where dpkg writes what it does. Something there tells that it was stopped on the
+// way: apt then refuses to change anything.
+var dpkgJournal = "/var/lib/dpkg/updates"
+
+// install installs a package, or ends an installation that was interrupted.
 func (a apt) install(root, name, version string) error {
+	journal, err := filepath.Glob(filepath.Join(root, dpkgJournal, "[0-9]*"))
+	if err != nil {
+		return err
+	}
+	var failed error
+	if len(journal) > 0 {
+		// It ends what is unpacked, as apt does with any installation. When this fails, apt may
+		// still do it, with what the packages need.
+		_, failed = output(root, "dpkg", "--force-confdef", "--force-confold", "--configure", "--pending")
+	}
+	status, found, err := a.status(root, name)
+	if err != nil {
+		return err
+	}
+	if len(journal) > 0 && isInstalled(status) && (version == "" || found == version) {
+		return nil
+	}
 	if err := updateLists(root, "apt-get", "--quiet", "--option", "DPkg::Lock::Timeout=60", "update"); err != nil {
 		return err
 	}
@@ -88,7 +126,14 @@ func (a apt) install(root, name, version string) error {
 		wanted += "=" + version
 		arguments = append(arguments, "--allow-downgrades")
 	}
-	return a.run(root, []string{name}, "Inst", append(arguments, wanted)...)
+	if status == "half-installed" {
+		// Otherwise apt leaves it as it is, without an error.
+		arguments = append(arguments, "--reinstall")
+	}
+	if err := a.run(root, []string{name}, "Inst", append(arguments, wanted)...); err != nil {
+		return errors.Join(err, failed)
+	}
+	return nil
 }
 
 func (a apt) remove(root string, purge bool, names ...string) error {
@@ -139,7 +184,8 @@ func (apt) run(root string, names []string, step string, arguments ...string) er
 			continue
 		}
 		other := bareName(fields[1])
-		if fields[0] == step {
+		// What is already unpacked is only configured.
+		if fields[0] == step || step == "Inst" && fields[0] == "Conf" {
 			delete(missing, other)
 		}
 		// With a purge, all that is removed is purged.
@@ -171,7 +217,7 @@ func (apt) parts(root, name string) ([]string, error) {
 	sources, needs := map[string]string{}, map[string][]string{}
 	for line := range strings.Lines(list) {
 		fields := strings.Split(strings.TrimSuffix(line, "\n"), "\t")
-		if len(fields) != 4 || fields[0] != "installed" {
+		if len(fields) != 4 || !isInstalled(fields[0]) {
 			continue
 		}
 		sources[fields[1]] = fields[2]

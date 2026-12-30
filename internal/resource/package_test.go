@@ -71,18 +71,26 @@ func wantRefused(t *testing.T, dir string, err error, want string) {
 }
 
 // fakeApt knows one package, tool, whose version is in $FAKE/version once it
-// is installed, and whose files are in $FAKE/files.
+// is installed, and whose files are in $FAKE/files. The status that dpkg gives it is in
+// $FAKE/status, and what dpkg makes of it in $FAKE/configured.
 func fakeApt(t *testing.T) (dir string) {
 	t.Helper()
 	forgetLists()
+	former := dpkgJournal
+	t.Cleanup(func() { dpkgJournal = former })
+	dpkgJournal = t.TempDir()
 	return fakeCommands(t, map[string]string{
 		"dpkg-query": `for name; do :; done
 [ "$name" != dpkg ] || { echo "installed 1"; exit; }
 [ "$name" = tool ] && [ -f "$FAKE/version" ] || { echo "no packages found" >&2; exit 1; }
 case $1 in
---show) echo "installed $(cat "$FAKE/version")" ;;
+--show) echo "$(cat "$FAKE/status" 2>/dev/null || echo installed) $(cat "$FAKE/version")" ;;
 --listfiles) printf '/.\ndiverted by other to: /x\n'; cat "$FAKE/files" ;;
 esac
+`,
+		"dpkg": `echo "dpkg $*" >>"$FAKE/log"
+[ -f "$FAKE/configured" ] || { echo "dependency problems" >&2; exit 1; }
+mv "$FAKE/configured" "$FAKE/status"
 `,
 		"apt-get": `for name; do :; done
 echo "$*" >>"$FAKE/log"
@@ -90,7 +98,7 @@ case " $* " in
 *" --simulate "*)
   [ ! -f "$FAKE/simulation" ] || { cat "$FAKE/simulation"; exit; }
   case " $* " in *" install "*) echo "Inst tool (2.0 Debian)" ;; *) echo "Remv tool [2.0]" ;; esac ;;
-*" install "*) case $name in *=*) echo "${name#*=}" ;; *) echo 2.0 ;; esac >"$FAKE/version" ;;
+*" install "*) rm -f "$FAKE/status"; case $name in *=*) echo "${name#*=}" ;; *) echo 2.0 ;; esac >"$FAKE/version" ;;
 *" remove "*) rm "$FAKE/version" ;;
 esac
 `,
@@ -183,5 +191,61 @@ func TestWithoutFiles(t *testing.T) {
 	content := []byte("aa 0644 /etc/a b\nbb 0644 /etc/c\n")
 	if got := WithoutFiles(content, map[string]bool{"/etc/a b": true}); string(got) != "bb 0644 /etc/c\n" {
 		t.Errorf("got %q", got)
+	}
+}
+
+// TestInterruptedPackage ends an installation that was stopped on the way.
+func TestInterruptedPackage(t *testing.T) {
+	tests := []struct {
+		name, status, configured, simulation, version string
+		journal                                       bool
+		// apt tells what apt-get does after that, empty when nothing is left to do.
+		apt string
+	}{
+		{"unpacked", "unpacked", "installed", "", "", true, ""},
+		{"half configured", "half-configured", "triggers-awaited", "", "2.0", true, ""},
+		{"another version", "unpacked", "installed", "", "1.0", true, "install --allow-downgrades tool=1.0"},
+		{"without what it needs", "unpacked", "", "Inst other (1)\nConf other (1)\nConf tool (2.0)\n", "", true, "install tool"},
+		{"half unpacked", "half-installed", "half-installed", "Inst tool [2.0] (2.0)\nConf tool (2.0)\n", "", true, "install --reinstall tool"},
+		{"without a journal", "half-configured", "", "Conf tool (2.0)\n", "", false, "install tool"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := fakeApt(t)
+			write(t, filepath.Join(dir, "files"), "")
+			write(t, filepath.Join(dir, "version"), "2.0")
+			write(t, filepath.Join(dir, "status"), tt.status)
+			if tt.journal {
+				write(t, filepath.Join(dpkgJournal, "0001"), "")
+			}
+			for name, content := range map[string]string{"configured": tt.configured, "simulation": tt.simulation} {
+				if content != "" {
+					write(t, filepath.Join(dir, name), content)
+				}
+			}
+			if got, err := (Package{}).Read("/", "tool"); err != nil || got != nil {
+				t.Fatalf("got %+v (%v), want a package that is not installed", got, err)
+			}
+			wanted := map[string]string{"name": "tool"}
+			if tt.version != "" {
+				wanted["version"] = tt.version
+			}
+			if err := (Package{}).Write("/", declared(wanted)); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := (Package{}).Read("/", "tool"); err != nil || got == nil || !got.Satisfies(declared(wanted)) {
+				t.Errorf("got %+v (%v), want the package", got, err)
+			}
+			log, err := os.ReadFile(filepath.Join(dir, "log"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.HasPrefix(string(log), "dpkg --force-confdef --force-confold --configure --pending\n") != tt.journal {
+				t.Errorf("got %q, want dpkg to end first what it began: %v", log, tt.journal)
+			}
+			if tt.apt == "" && strings.Contains(string(log), "install") || !strings.Contains(string(log), tt.apt+"\n") {
+				t.Errorf("got %q, want %q", log, tt.apt)
+			}
+		})
 	}
 }
