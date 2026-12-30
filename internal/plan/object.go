@@ -257,6 +257,8 @@ func (e *Engine) compare(schema *provider.Schema, address string, resource *conf
 	o.causes = append(o.causes, e.replacedBy(resource)...)
 	if o.recorded.Tainted {
 		o.asked = askedByTaint
+	} else if e.replaces(address) {
+		o.asked = askedByOption
 	}
 	switch {
 	case len(o.causes) > 0 || o.recorded.Unfinished || o.asked != "":

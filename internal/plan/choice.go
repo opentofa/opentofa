@@ -31,6 +31,9 @@ type Choice struct {
 
 // String returns the options that make the choice.
 func (c *Choice) String() string {
+	if c == nil {
+		return ""
+	}
 	var parts []string
 	for _, name := range c.Hosts {
 		parts = append(parts, "-host="+name)

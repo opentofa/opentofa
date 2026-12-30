@@ -71,6 +71,8 @@ type Engine struct {
 	nothingChosen bool
 	// ofUnit tells that the hosts may be those of another unit of a stack.
 	ofUnit bool
+	// replaced holds the addresses of what is made again although no change needs it.
+	replaced []string
 	// stale tells what the state lacks of the objects that are left out, by address.
 	stale map[string]string
 }

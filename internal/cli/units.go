@@ -40,6 +40,9 @@ func together(from source, backwards, ordered bool, stdout, stderr io.Writer, do
 	if stack == nil {
 		return do(from, stdout, stderr)
 	}
+	if err := from.refuseAddresses(); err != nil {
+		return failure(stderr, err)
+	}
 	if choice := from.options.Choice; choice != nil && from.unitName == "" {
 		if err := chooseUnits(list, choice); err != nil {
 			return failure(stderr, err)

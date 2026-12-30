@@ -29,6 +29,7 @@ func showPlan(args []string, stdout, stderr io.Writer) int {
 	asJSON := flags.Bool("json", false)
 	options := addOptions(flags)
 	flags.BoolVar(&options.Destroy, "destroy")
+	addReplace(flags, options)
 	addWaves(flags, options)
 	detailed := flags.Bool(detailedOption.name, false)
 	from, code, ok := parseSource(flags, args, stderr)
@@ -37,6 +38,9 @@ func showPlan(args []string, stdout, stderr io.Writer) int {
 	}
 	if options.Destroy && options.RefreshOnly {
 		return usageError(stderr, "plan takes either -destroy or -refresh-only")
+	}
+	if problem := checkReplace(*options); problem != "" {
+		return usageError(stderr, problem)
 	}
 	if problem := checkWaves(flags, *options); problem != "" {
 		return usageError(stderr, problem)
@@ -188,6 +192,7 @@ func makePlan(planned planner, recall bool, from source, store *state.Store, std
 		engine.SetAside(nil)
 	}
 	engine.Choose(from.options.Choice, from.several)
+	engine.Replace(from.options.Replace)
 	configuration, diags := engine.Load(func() (*config.Config, hcl.Diagnostics) { return from.load(engine) })
 	if diags.HasErrors() {
 		return nil, report(stderr, configuration, diags)

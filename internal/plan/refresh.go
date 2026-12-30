@@ -22,6 +22,8 @@ type Options struct {
 	RefreshOnly bool `json:"refresh_only,omitempty"`
 	// Destroy removes all that is managed.
 	Destroy bool `json:"destroy,omitempty"`
+	// Replace holds the addresses of what is made again although no change needs it.
+	Replace []string `json:"replace,omitempty"`
 	// Choice tells which hosts count, nil for all.
 	Choice *Choice `json:"choice,omitempty"`
 	// Wave is the number of machines to change before the next ones, 0 for all together,
@@ -33,6 +35,11 @@ type Options struct {
 // Recalls tells that the objects of the providers are taken as the state has them, as
 // no change of them is planned.
 func (o Options) Recalls() bool { return o.RefreshOnly || o.Destroy }
+
+// sameAs tells whether two plans were made for the same thing. The waves can be told later.
+func (o Options) sameAs(other Options) bool {
+	return o.RefreshOnly == other.RefreshOnly && o.Destroy == other.Destroy && slices.Equal(o.Replace, other.Replace) && o.Choice.String() == other.Choice.String()
+}
 
 // Plan makes the plan that the options ask for.
 func (o Options) Plan(configuration *config.Config, store *state.Store, connect Connect) (*Plan, hcl.Diagnostics) {

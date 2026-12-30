@@ -277,6 +277,9 @@ func compute(configuration *config.Config, store *state.Store, reached *machines
 	if diags = append(diags, engine.refuseLeft(configuration, recorded, what, declared, actions)...); diags.HasErrors() {
 		return nil, diags
 	}
+	if diags = append(diags, engine.checkReplaced(configuration, recorded)...); diags.HasErrors() {
+		return nil, diags
+	}
 	claimed := claims(declared)
 	files := managedFiles(configuration, declared, recorded)
 	var later []target
@@ -302,6 +305,9 @@ func compute(configuration *config.Config, store *state.Store, reached *machines
 	}
 
 	plan := &Plan{state: recorded, store: store, machines: reached, outputs: given, later: unknown, conditions: waiting, configuration: configuration, rules: rules, engine: engine, files: files, keptOutputs: keptOutputs}
+	if engine != nil {
+		plan.options.Replace = engine.replaced
+	}
 	diags = append(diags, plan.reachAll(configuration, slices.Concat(declared, actions))...)
 	if diags.HasErrors() {
 		return nil, diags

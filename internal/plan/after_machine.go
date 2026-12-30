@@ -86,7 +86,7 @@ func (p *Plan) decide(asked []string, declared, actions []target) (map[string]bo
 		change, err := p.compare(p.configuration, compared[i], claimed)
 		if errs[i] = err; err == nil {
 			tainted := change.Recorded != nil && change.Recorded.Tainted
-			changing[i] = change.triggers() || change.unanswered != nil || tainted
+			changing[i] = change.triggers() || change.unanswered != nil || tainted || p.engine.replaces(change.Address)
 		}
 	})
 	changes := map[string]bool{}

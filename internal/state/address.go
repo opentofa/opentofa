@@ -25,6 +25,12 @@ type Address struct {
 
 func (a Address) String() string { return a.text }
 
+// IsModule tells that it is the address of a module, and IsAction the one of an action.
+func (a Address) IsModule() bool { return a.kind == moduleStep }
+
+// IsAction tells that it is the address of an action.
+func (a Address) IsAction() bool { return strings.HasPrefix(a.kind, "action.") }
+
 // ParseAddress reads an address such as file.motd, module.web or
 // module.web["a"].file.motd[0].
 func ParseAddress(text string) (Address, error) {

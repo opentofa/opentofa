@@ -37,7 +37,7 @@ const (
 var progressEvery = 10 * time.Second
 
 // Entry tells what a command did to a state. It has names, and no value: neither an
-// error, which may show one, nor the options of the command.
+// error, which may show one, nor the options of the command but those that are addresses.
 type Entry struct {
 	// Number grows with each entry of a state.
 	Number int `json:"number"`
@@ -54,6 +54,8 @@ type Entry struct {
 	// them, and Actor a name that was given. Nothing proves them.
 	Account string `json:"account"`
 	Actor   string `json:"actor,omitempty"`
+	// Replace holds the addresses that the command was asked to replace.
+	Replace []string `json:"replace,omitempty"`
 	// Commit is the commit of git that the configuration was at, and PlannedAt when the
 	// saved plan was made, if there was one.
 	Commit    string    `json:"commit,omitempty"`

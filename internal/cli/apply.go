@@ -57,6 +57,7 @@ func change(command string, planned planner, args []string, stdin io.Reader, std
 	switch command {
 	case "apply":
 		options = addOptions(flags)
+		addReplace(flags, options)
 		addWaves(flags, options)
 	case "destroy":
 		addChoice(flags, &options.Choice)
@@ -83,6 +84,9 @@ func change(command string, planned planner, args []string, stdin io.Reader, std
 	if problem := checkWaves(flags, *options); problem != "" {
 		return usageError(stderr, problem)
 	}
+	if problem := checkReplace(*options); problem != "" {
+		return usageError(stderr, problem)
+	}
 	from.sshConfig, from.parallelism, from.options = *sshConfig, *parallelism, *options
 	from.asks, from.tolerant = !*confirmed, command != "run"
 	if planned == nil {
@@ -97,6 +101,9 @@ func change(command string, planned planner, args []string, stdin io.Reader, std
 		}
 		if from.options.RefreshOnly {
 			return usageError(stderr, "a saved plan already tells what is done: apply takes no -refresh-only with it")
+		}
+		if len(from.options.Replace) > 0 {
+			return usageError(stderr, "a saved plan already tells what it replaces: apply takes no -replace with it")
 		}
 		if from.options.Choice != nil {
 			return usageError(stderr, "a saved plan already has its hosts: apply takes no -host nor -label with it")

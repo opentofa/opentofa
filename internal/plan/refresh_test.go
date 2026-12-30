@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -80,7 +81,7 @@ func TestRefreshOfASavedPlan(t *testing.T) {
 	o.check(os.WriteFile(o.path("a"), []byte("two"), 0o600))
 	saved, err := o.refreshes([]string{"file.a: refresh"}, a).Save(o.configuration, "", nil)
 	o.check(err)
-	if saved.Options != (Options{RefreshOnly: true}) {
+	if !reflect.DeepEqual(saved.Options, Options{RefreshOnly: true}) {
 		t.Errorf("got the options %+v", saved.Options)
 	}
 	o.check(saved.Check(o.refreshes([]string{"file.a: refresh"}, a)))

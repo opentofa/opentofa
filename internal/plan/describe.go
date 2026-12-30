@@ -43,6 +43,8 @@ type description struct {
 	// Choice tells which hosts the plan is about, nil for all, and LeftOut what it leaves.
 	Choice  *Choice  `json:"choice,omitempty"`
 	LeftOut []string `json:"left_out,omitempty"`
+	// Replace holds the addresses of what the command asked to replace.
+	Replace []string `json:"replace,omitempty"`
 	// Gone holds the hosts that are no longer declared and that the plan leaves without
 	// their resources, by block.
 	Gone []goneHosts `json:"gone_hosts,omitempty"`
@@ -88,7 +90,8 @@ type changeDescription struct {
 	// tells that the creation of the object failed.
 	ReplacedFor []string `json:"replaced_for,omitempty"`
 	Unfinished  bool     `json:"unfinished,omitempty"`
-	// ReplaceReason tells why the object is replaced when no change needs it: tainted.
+	// ReplaceReason tells why the object is replaced when no change needs it: tainted, or
+	// requested by an option.
 	ReplaceReason string   `json:"replace_reason,omitempty"`
 	DependsOn     []string `json:"depends_on,omitempty"`
 }
@@ -139,6 +142,7 @@ func (p *Plan) describe(madeAt time.Time) ([]byte, error) {
 	shown := description{Format: describedFormat, Version: version.Version, MadeAt: madeAt, Destroy: p.options.Destroy, Changes: []changeDescription{}, Unchanged: []changeDescription{}, Outputs: map[string]outputDescription{}}
 	shown.Unreachable, shown.SetAside = p.describeAside()
 	shown.Choice, shown.LeftOut = p.options.Choice, p.LeftOut()
+	shown.Replace = p.options.Replace
 	shown.Waves, shown.Gone = p.describeWaves(), p.findGone()
 	for _, change := range p.Changes {
 		one := changeDescription{Address: change.Address, Host: change.Host, Action: change.Action, Former: change.Former, Drifted: change.Drifted, Spared: change.rules.Spared && (change.Action == Replace || change.Action == Forget), Purged: change.purges(), Erases: change.Actual.Loses(), Unanswered: change.unanswered != nil, Restarts: change.restarts, AfterSystem: change.afterSystem(), MayOverwrite: change.after != nil && change.after.installs && change.object == nil && change.operation == nil, TriggeredBy: slices.Concat(change.causes, change.removals, change.replacedBy), ReplaceReason: change.asked}

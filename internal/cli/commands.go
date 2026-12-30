@@ -11,6 +11,7 @@ var (
 	parallelismOption = option{"parallelism", "N", "do at most N operations at the same time"}
 	hostOption        = option{"host", "NAME", "work on this host only, or on all those of this block; can be repeated"}
 	labelOption       = option{"label", "NAME=VALUE", "work on the hosts that have this label only; can be repeated"}
+	replaceOption     = option{"replace", "ADDRESS", "make this resource, or this instance, again although nothing changed in it; can be repeated"}
 	waveOption        = option{"wave", "N", "change N machines, then the next ones if no more of them failed than allowed"}
 	failuresOption    = option{"max-failures", "LIMIT", "start the next wave when no more machines of one failed than this number, such as 2, or this share of them, such as 20%"}
 	refreshOnlyOption = option{"refresh-only", "", "only record in the state what is there, whatever is declared"}
@@ -28,6 +29,9 @@ const aboutUnits = "The units of a stack are taken at the same time when they do
 
 // aboutChoice tells what the options of the hosts leave.
 const aboutChoice = "With -host and -label, the other hosts are neither contacted nor changed, nor is what the providers that run on none of the chosen hosts manage. A host needs one of the names, and one of the values given for each label. A change that needs something that is left out is refused, unless the state has it as it is declared."
+
+// aboutReplace tells how -replace differs from taint.
+const aboutReplace = "With -replace, the object is deleted then made again, as after tofa taint, but nothing is kept in the state: a plan that is not applied leaves no trace. What cannot be deleted, or has prevent_destroy, is refused. For a stack, it needs -unit."
 
 // aboutUnreachable tells what happens without some of the machines.
 const aboutUnreachable = "A machine that cannot be reached is set aside with all that needs it, and the others go on. The exit code is then 1, whatever was done."
@@ -91,14 +95,14 @@ func commands() []*command {
 			},
 			options: []option{
 				varOption, unitOption, hostOption, labelOption, sshOption, parallelismOption,
-				waveOption, failuresOption, refreshOnlyOption,
+				replaceOption, waveOption, failuresOption, refreshOnlyOption,
 				{"destroy", "", "show what destroy removes, instead of the changes to make"},
 				{"out", "FILE", "save the plan in a file, encrypted as the state is, to apply it later"},
 				{"json", "", "write the plan as JSON, without the sensitive values"},
 				detailedOption,
 			},
 			details: []string{
-				aboutChoice, aboutUnreachable,
+				aboutChoice, aboutReplace, aboutUnreachable,
 				"A resource that changed outside of tofa is shown with its drift: what was last applied and what was found. A sensitive value is never shown.",
 				"A saved plan holds the configuration and the values of the variables. It is refused by apply once the state or a machine has changed.",
 				"The saved plan of a stack holds the plan of each unit. A unit that reads what the plan of another one changes is left out, and needs another plan after the apply.",
@@ -121,9 +125,9 @@ func commands() []*command {
 				aboutUnits + " Given a PLAN that tofa plan saved, make its changes without asking.",
 				"The changes of a machine are made one by one, and those of several machines at the same time. A failure stops the rest of its machine and what depends on it. What was done is kept in the state.",
 			},
-			options: []option{varOption, refreshOnlyOption, unitOption, hostOption, labelOption, sshOption, parallelismOption, waveOption, failuresOption, approveOption},
+			options: []option{varOption, refreshOnlyOption, unitOption, hostOption, labelOption, replaceOption, sshOption, parallelismOption, waveOption, failuresOption, approveOption},
 			details: []string{
-				aboutChoice, aboutUnreachable, aboutWaves,
+				aboutChoice, aboutReplace, aboutUnreachable, aboutWaves,
 				"After waves that stopped, the next apply starts with the machines that were not finished, and changes nothing else before they are well, with or without -wave.",
 				"Only yes confirms. The state is locked from the plan to the last change, and saved after each one. A resource that changed since the plan was shown is not touched.",
 			},
@@ -131,6 +135,7 @@ func commands() []*command {
 				{"tofa apply -wave=2", "Change two machines, then the next two once all went well."},
 				{"tofa apply -wave=10 -max-failures=20%", "Go on as long as no more than two machines out of ten fail."},
 				{"tofa apply -label role=web -label site=paris", "Change only the hosts that have both labels."},
+				{"tofa apply -replace='file.motd[\"web1\"]'", "Make an instance again. The quotes keep the shell from changing the address."},
 				{"tofa apply web.plan", "Make the changes of a saved plan, without asking."},
 			},
 			related: []string{"plan", "destroy"},
@@ -551,12 +556,12 @@ func commands() []*command {
 			},
 			options: []option{unitOption},
 			details: []string{
-				"The state that was there is copied in .tofa/backups first. The plan shows the replacement before it is made. For an action, use tofa run.",
+				"The state that was there is copied in .tofa/backups first. The plan shows the replacement before it is made. To replace an object without changing the state first, use apply -replace. For an action, use tofa run.",
 			},
 			examples: []example{
 				{"tofa taint 'file.motd[\"web1\"]'", "Make an instance again. The quotes keep the shell from changing the address."},
 			},
-			related: []string{"untaint", "state list", "apply"},
+			related: []string{"untaint", "state list", "plan", "apply"},
 			run:     withoutInput(taint),
 		},
 		{

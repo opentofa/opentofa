@@ -57,15 +57,22 @@ func CanReplace(recorded *state.Resource) error {
 
 // withdrawal tells how to no longer ask for a replacement.
 func (c *Change) withdrawal() string {
-	if c.asked == askedByTaint {
+	switch c.asked {
+	case askedByTaint:
 		return ". To keep it: tofa untaint " + c.Address
+	case askedByOption:
+		return ". To keep it: no -replace=" + c.Address
 	}
 	return ""
 }
 
 // why tells what a replacement is made for. Without any cause, it is asked for.
-func why(causes []string, separator string) string {
-	if len(causes) == 0 {
+func why(asked string, causes []string, separator string) string {
+	switch {
+	case len(causes) > 0:
+	case asked == askedByOption:
+		return "as -replace asks"
+	default:
 		return "as it is tainted"
 	}
 	return "for the change of" + separator + strings.Join(causes, ", ")
@@ -179,6 +186,8 @@ func (p *Plan) replaceTriggered(configuration *config.Config) hcl.Diagnostics {
 		}
 		if change.Recorded.Tainted {
 			change.asked = askedByTaint
+		} else if p.engine.replaces(change.Address) {
+			change.asked = askedByOption
 		}
 		if len(declared.ReplaceTriggers) == 0 && change.asked == "" {
 			continue

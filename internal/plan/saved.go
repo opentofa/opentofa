@@ -203,6 +203,9 @@ func (s *Saved) Check(now *Plan) error {
 	if err != nil {
 		return err
 	}
+	if !s.Options.sameAs(now.options) {
+		return fmt.Errorf("this plan was not made with the same options, and nothing was done: %w", ErrStale)
+	}
 	all := maps.Clone(changes)
 	maps.Copy(all, s.Changes)
 	var different []string

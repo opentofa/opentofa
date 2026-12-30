@@ -52,9 +52,9 @@ func (c *Change) loss() string {
 	case c.object != nil && c.object.action == Replace && c.object.recorded.Unfinished:
 		return c.Address + " would be deleted and made again, as its creation failed"
 	case c.object != nil && c.object.action == Replace:
-		return fmt.Sprintf("%s would be deleted and made again, %s", c.Address, why(c.object.causes, " "))
+		return fmt.Sprintf("%s would be deleted and made again, %s", c.Address, why(c.object.asked, c.object.causes, " "))
 	case c.inPlace:
-		return fmt.Sprintf("%s would be deleted and made again, %s", c.Address, why(c.replacedBy, " "))
+		return fmt.Sprintf("%s would be deleted and made again, %s", c.Address, why(c.asked, c.replacedBy, " "))
 	case c.Previous != nil:
 		return fmt.Sprintf("%s would be deleted from %s (%s), as it is declared elsewhere", c.Address, c.Recorded.Host, printable(c.Previous.Attributes[c.kind.Key()]))
 	case c.Action == Delete:
