@@ -45,6 +45,30 @@ func ReadRequirements(dir string, stack *Stack, remote Modules) (*Requirements, 
 	return readRequirements(files, dir, remote)
 }
 
+// Sources returns all the providers, those of the modules included, each one once.
+func (r *Requirements) Sources() []*Source {
+	var all []*Source
+	known, seen := map[string]bool{}, map[*Needs]bool{}
+	var add func(needs *Needs)
+	add = func(needs *Needs) {
+		if seen[needs] {
+			return
+		}
+		seen[needs] = true
+		for _, one := range needs.Sources {
+			if !known[one.ID()] {
+				known[one.ID()] = true
+				all = append(all, one)
+			}
+		}
+		for _, name := range slices.Sorted(maps.Keys(needs.Calls)) {
+			add(needs.Calls[name])
+		}
+	}
+	add(r.Root)
+	return all
+}
+
 func readRequirements(parser *reader, dir string, remote Modules) (*Requirements, hcl.Diagnostics) {
 	if remote != nil {
 		parser.modules = remote
