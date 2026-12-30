@@ -291,6 +291,8 @@ func TestInterruptionClosesTheTunnels(t *testing.T) {
 			if err := command.Start(); err != nil {
 				t.Fatal(err)
 			}
+			// A provider whose command was killed would wait for ever.
+			t.Cleanup(func() { _ = syscall.Kill(-command.Process.Pid, syscall.SIGKILL) })
 			for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 				if _, err := os.Stat(filepath.Join(objects, "started")); err == nil {
 					break
