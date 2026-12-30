@@ -83,7 +83,7 @@ func keepsInClear(saved *plan.Saved) (bool, error) {
 
 // applySaved makes the changes of the plan of a file, which was read before: it
 // asks nothing.
-func applySaved(from source, path string, wave int, stdout, stderr io.Writer) int {
+func applySaved(from source, path string, stdout, stderr io.Writer) int {
 	planned, key, err := readTrustedPlan(path)
 	if err != nil {
 		return failure(stderr, err)
@@ -101,7 +101,7 @@ func applySaved(from source, path string, wave int, stdout, stderr io.Writer) in
 	if from.options.Destroy {
 		command = "destroy"
 	}
-	return changeIn(store, command, from.options.Plan, from, wave, func() bool { return true }, stdout, stderr)
+	return changeIn(store, command, from.options.Plan, from, func() bool { return true }, stdout, stderr)
 }
 
 // isHere refuses a plan whose configuration is not on this computer.

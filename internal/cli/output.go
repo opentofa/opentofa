@@ -36,7 +36,7 @@ func showOutput(args []string, stdout, stderr io.Writer) int {
 		return usageError(stderr, "-raw writes one output: give its name")
 	}
 	if name == "" && !*asJSON && from.unitName == "" {
-		return eachUnit(from, false, stdout, stderr, func(from source) int {
+		return eachUnit(from, stdout, stderr, func(from source) int {
 			recorded, err := readState(from)
 			if err == nil {
 				err = plan.ShowOutputs(stdout, recorded.Outputs)

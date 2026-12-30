@@ -106,7 +106,7 @@ type installation struct {
 func (a *installation) each(from source, stdout, stderr io.Writer) int {
 	// Several units can have the same configuration.
 	done := map[string]bool{}
-	return eachUnit(from, false, stdout, stderr, func(from source) int {
+	return eachUnit(from, stdout, stderr, func(from source) int {
 		if a.migrate {
 			if code := migrateState(from, stdout, stderr); code != ExitOK {
 				return code

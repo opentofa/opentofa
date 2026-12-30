@@ -25,7 +25,7 @@ func showProviders(args []string, stdout, stderr io.Writer) int {
 	if !ok {
 		return code
 	}
-	return eachUnit(from, false, stdout, stderr, func(from source) int {
+	return eachUnit(from, stdout, stderr, func(from source) int {
 		required, code := needsOf(from, stderr)
 		if code != ExitOK {
 			return code

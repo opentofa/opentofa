@@ -19,6 +19,9 @@ var (
 // aboutStack tells what the commands do on a stack.
 const aboutStack = "The units of a stack are taken one after the other."
 
+// aboutUnits is the same for the commands that take several units together.
+const aboutUnits = "The units of a stack are taken at the same time when they do not depend on each other."
+
 // commands returns the commands of tofa, in the order of the help.
 func commands() []*command {
 	return []*command{
@@ -70,7 +73,7 @@ func commands() []*command {
 			name: "plan", main: true, arguments: "[options]",
 			summary: "show the changes to make, without making them",
 			description: []string{
-				aboutStack,
+				aboutUnits,
 				"It compares the configuration, the state and the machines, and changes nothing.",
 			},
 			options: []option{
@@ -96,7 +99,7 @@ func commands() []*command {
 			name: "apply", main: true, arguments: "[options] [PLAN]",
 			summary: "show the changes, ask for a confirmation and make them",
 			description: []string{
-				aboutStack + " Given a PLAN that tofa plan saved, make its changes without asking.",
+				aboutUnits + " Given a PLAN that tofa plan saved, make its changes without asking.",
 				"The changes of a machine are made one by one, and those of several machines at the same time. A failure stops the rest of its machine and what depends on it. What was done is kept in the state.",
 			},
 			options: []option{varOption, refreshOnlyOption, unitOption, sshOption, parallelismOption, waveOption, approveOption},
@@ -114,7 +117,7 @@ func commands() []*command {
 			name: "destroy", main: true, arguments: "[options]",
 			summary: "remove all that is managed, once confirmed",
 			description: []string{
-				"The units of a stack are taken backwards, one after the other.",
+				"The units of a stack are taken backwards, and at the same time when they do not depend on each other.",
 				"The configuration is only used to reach the machines and to configure the providers.",
 			},
 			options: []option{varOption, unitOption, sshOption, parallelismOption, waveOption, approveOption},
@@ -420,7 +423,7 @@ func commands() []*command {
 			name: "refresh", arguments: "[options]",
 			summary: "record in the state what is there, without changing it",
 			description: []string{
-				aboutStack,
+				aboutUnits,
 				"It is apply -refresh-only -auto-approve: what changed outside of tofa is no longer told as a drift, and what is gone is no longer managed until the next apply makes it again. Nothing changes but the state. plan -refresh-only shows it first.",
 			},
 			options: []option{varOption, unitOption, sshOption, parallelismOption},

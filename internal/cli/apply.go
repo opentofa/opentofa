@@ -39,8 +39,8 @@ func refresh(args []string, stdout, stderr io.Writer) int {
 		return code
 	}
 	from.sshConfig, from.parallelism, from.options = *sshConfig, *parallelism, plan.Options{RefreshOnly: true}
-	return eachUnit(from, false, stdout, stderr, func(from source) int {
-		return changeOne("refresh", from.options.Plan, from, 0, true, nil, stdout, stderr)
+	return together(from, false, false, stdout, stderr, func(from source, stdout, stderr io.Writer) int {
+		return changeOne("refresh", from.options.Plan, from, true, nil, stdout, stderr)
 	})
 }
 
@@ -74,7 +74,8 @@ func change(command string, planned planner, args []string, stdin io.Reader, std
 	if *wave < 0 {
 		return usageError(stderr, "a wave has at least one machine")
 	}
-	from.sshConfig, from.parallelism, from.options = *sshConfig, *parallelism, *options
+	from.sshConfig, from.parallelism, from.wave, from.options = *sshConfig, *parallelism, *wave, *options
+	from.asks = !*confirmed
 	if planned == nil {
 		planned = from.options.Plan
 	}
@@ -88,19 +89,19 @@ func change(command string, planned planner, args []string, stdin io.Reader, std
 		if from.options.RefreshOnly {
 			return usageError(stderr, "a saved plan already tells what is done: apply takes no -refresh-only with it")
 		}
-		return applySaved(from, flags.Arg(0), *wave, stdout, stderr)
+		return applySaved(from, flags.Arg(0), stdout, stderr)
 	}
 
 	if command == "run" {
 		if from, err := one(from); err != nil {
 			return failure(stderr, err)
 		} else if from.unit != nil {
-			return changeOne(command, planned, from, *wave, *confirmed, stdin, stdout, stderr)
+			return changeOne(command, planned, from, *confirmed, stdin, stdout, stderr)
 		}
 	}
 	// The answers for the next units stay in the same buffer.
 	answers := bufio.NewReader(stdin)
-	return eachUnit(from, command == "destroy", stdout, stderr, func(from source) int {
+	return together(from, command == "destroy", false, stdout, stderr, func(from source, stdout, stderr io.Writer) int {
 		if command == "destroy" {
 			if nothing, err := nothingToRemove(from); err != nil {
 				return failure(stderr, err)
@@ -108,7 +109,7 @@ func change(command string, planned planner, args []string, stdin io.Reader, std
 				return printTo(stdout, "Nothing to remove.\n")
 			}
 		}
-		return changeOne(command, planned, from, *wave, *confirmed, answers, stdout, stderr)
+		return changeOne(command, planned, from, *confirmed, answers, stdout, stderr)
 	})
 }
 
@@ -123,7 +124,7 @@ func nothingToRemove(from source) (bool, error) {
 }
 
 // changeOne makes the changes of a configuration, or of a unit.
-func changeOne(command string, planned planner, from source, wave int, confirmed bool, stdin io.Reader, stdout, stderr io.Writer) int {
+func changeOne(command string, planned planner, from source, confirmed bool, stdin io.Reader, stdout, stderr io.Writer) int {
 	if err := from.fill(); err != nil {
 		return failure(stderr, err)
 	}
@@ -132,13 +133,16 @@ func changeOne(command string, planned planner, from source, wave int, confirmed
 		return failure(stderr, err)
 	}
 	defer func() { warnNewKey(stderr, saved, key) }()
-	ask := func() bool { return confirmed || confirm(stdin, stdout, "Type yes to apply these changes:") }
-	return changeIn(saved, command, planned, from, wave, ask, stdout, stderr)
+	question := func() bool { return confirm(stdin, stdout, "Type yes to apply these changes:") }
+	ask := func() bool {
+		return confirmed || from.ask != nil && from.ask(question) || from.ask == nil && question()
+	}
+	return changeIn(saved, command, planned, from, ask, stdout, stderr)
 }
 
 // changeIn makes the changes of a configuration whose state is in a store, once
 // they are confirmed.
-func changeIn(saved *state.Store, command string, planned planner, from source, wave int, confirmed func() bool, stdout, stderr io.Writer) int {
+func changeIn(saved *state.Store, command string, planned planner, from source, confirmed func() bool, stdout, stderr io.Writer) int {
 	// Nobody else changes the state between the plan and its end.
 	unlock, err := lock(saved, stderr)
 	if err != nil {
@@ -151,10 +155,10 @@ func changeIn(saved *state.Store, command string, planned planner, from source, 
 		return code
 	}
 	defer func() { _ = changes.Close() }()
-	changes.WaveSize = wave
-	if wave > 0 && !changes.Empty() {
+	changes.WaveSize = from.wave
+	if from.wave > 0 && !changes.Empty() {
 		var names []string
-		for _, hosts := range changes.Waves(wave) {
+		for _, hosts := range changes.Waves(from.wave) {
 			names = append(names, strings.Join(hosts, ", "))
 		}
 		if code := printTo(stdout, "Waves: "+strings.Join(names, " | ")+".\n"); code != ExitOK {

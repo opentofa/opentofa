@@ -47,7 +47,7 @@ func validate(args []string, stdout, stderr io.Writer) int {
 func validateAll(from source, stdout, stderr io.Writer, tell func(source, *config.Config, hcl.Diagnostics) int) int {
 	// The units give their outputs to the next ones, without any value.
 	outputs := map[string]map[string]config.RemoteOutput{}
-	return eachUnit(from, false, stdout, stderr, func(from source) int {
+	return eachUnit(from, stdout, stderr, func(from source) int {
 		if from.unit != nil {
 			if err := from.give(outputs); err != nil {
 				configuration, diags := mistakesOf(err)

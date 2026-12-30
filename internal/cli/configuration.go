@@ -44,6 +44,14 @@ type source struct {
 	parallelism int
 	// options tell which plan is made.
 	options plan.Options
+	// wave is the number of machines to change before the next ones, 0 for all.
+	wave int
+	// group is what the plans of a stack share, nil for one that is made alone, and ask
+	// has the unit ask a question when the others do not.
+	group *plan.Group
+	ask   func(question func() bool) bool
+	// asks tells that the changes need a yes.
+	asks bool
 	// saved is the plan to make again, nil to read the configuration.
 	saved *plan.Saved
 	// out is the file that gets the plan, empty for none.

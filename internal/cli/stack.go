@@ -9,7 +9,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/hashicorp/hcl/v2"
@@ -130,17 +129,14 @@ func applied(recorded *state.State) bool { return countOf(recorded) > 0 || len(r
 func countOf(recorded *state.State) int { return len(recorded.Resources) + len(recorded.Objects) }
 
 // eachUnit does a command on a configuration, or on each unit of a stack until one
-// fails. The units come after those that depend on them when it is backwards.
-func eachUnit(from source, backwards bool, stdout, stderr io.Writer, do func(source) int) int {
+// fails.
+func eachUnit(from source, stdout, stderr io.Writer, do func(source) int) int {
 	list, stack, err := open(from)
 	if err != nil {
 		return failure(stderr, err)
 	}
 	if stack == nil {
 		return do(from)
-	}
-	if backwards {
-		slices.Reverse(list)
 	}
 	for i, one := range list {
 		if code := printTo(stdout, separator(i)+paint(stdout, bold, "== "+one.unit.Address()+"\n")); code != ExitOK {

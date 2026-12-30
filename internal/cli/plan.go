@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"strings"
+	"sync"
 
 	"github.com/hashicorp/hcl/v2"
 
@@ -41,15 +42,17 @@ func showPlan(args []string, stdout, stderr io.Writer) int {
 		if from, err = one(from); err != nil {
 			return failure(stderr, err)
 		}
-		return planOne(from, stdout, stderr, map[string]bool{})
+		return planOne(from, stdout, stderr, &sync.Map{})
 	}
-	changing := map[string]bool{}
-	return eachUnit(from, from.options.Destroy, stdout, stderr, func(from source) int { return planOne(from, stdout, stderr, changing) })
+	changing := &sync.Map{}
+	return together(from, from.options.Destroy, true, stdout, stderr, func(from source, stdout, stderr io.Writer) int {
+		return planOne(from, stdout, stderr, changing)
+	})
 }
 
 // planOne shows the plan of a configuration, or of a unit. The units that have
-// changes to make are changing.
-func planOne(from source, stdout, stderr io.Writer, changing map[string]bool) int {
+// changes to make are changing, by name.
+func planOne(from source, stdout, stderr io.Writer, changing *sync.Map) int {
 	if from.options.Destroy {
 		if nothing, err := nothingToRemove(from); err != nil {
 			return failure(stderr, err)
@@ -57,18 +60,18 @@ func planOne(from source, stdout, stderr io.Writer, changing map[string]bool) in
 			return printTo(stdout, "Nothing to remove.\n")
 		}
 		// It is made before the removal of the units that this one depends on.
-		changing = map[string]bool{}
+		changing = &sync.Map{}
 	}
 	var missing *errNotApplied
 	if err := from.fill(); errors.As(err, &missing) && from.out == "" && !from.asJSON {
-		changing[from.unit.Name] = true
+		changing.Store(from.unit.Name, true)
 		return printTo(stdout, paint(stdout, yellow, "Not planned:")+" "+missing.Error()+".\n")
 	} else if err != nil {
 		return failure(stderr, err)
 	}
 	if from.unit != nil {
 		for _, name := range from.unit.Dependencies {
-			if changing[name] {
+			if _, ok := changing.Load(name); ok {
 				if code := printTo(stdout, "Planned with the outputs of the last apply of unit."+name+", which has changes to make.\n"); code != ExitOK {
 					return code
 				}
@@ -84,7 +87,7 @@ func planOne(from source, stdout, stderr io.Writer, changing map[string]bool) in
 		return code
 	}
 	if from.unit != nil && !changes.Empty() && !from.options.RefreshOnly {
-		changing[from.unit.Name] = true
+		changing.Store(from.unit.Name, true)
 	}
 	if err := changes.Close(); err != nil {
 		return failure(stderr, err)
@@ -131,8 +134,13 @@ func makePlan(planned planner, recall bool, from source, store *state.Store, std
 		}
 		installed, remote = registry.NewInstalledAs(from.saved.Locks), from.saved.RemoteOutputs
 	}
-	engine := plan.NewEngine(context.Background(), installed)
-	engine.Limit(from.parallelism)
+	var engine *plan.Engine
+	if from.group != nil {
+		engine = from.group.NewEngine(context.Background(), installed)
+	} else {
+		engine = plan.NewEngine(context.Background(), installed)
+		engine.Limit(from.parallelism)
+	}
 	planning := false
 	defer func() {
 		if !planning {
