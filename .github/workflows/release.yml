@@ -200,6 +200,9 @@ jobs:
         id: tag
         if: steps.plan.outputs.has_bumps == 'true'
         run: echo "tag=$(jq -r '.git.tags[0]' bump-result.json)" >> "$GITHUB_OUTPUT"
+      - name: Remove signing credentials
+        if: always()
+        run: rm -rf ~/.gnupg
       - name: Summary
         if: always()
         env:
