@@ -49,6 +49,8 @@ tofa untaint ADDRESS                 # keep it after all
 tofa import ADDRESS ID               # start managing an object that exists
 tofa discover HOST -package=NAME     # write what declares a package as it is
 tofa init -migrate-state             # move the state to where the configuration keeps it
+tofa workspace new NAME              # keep another state of the same configuration
+tofa workspace select NAME           # go to it; list, show and delete too
 tofa push                            # send a state that a former command could not send
 tofa force-unlock ID                 # remove the lock of a command that was killed
 tofa plan -var NAME=VALUE            # give a value to a variable
@@ -2258,6 +2260,35 @@ The object is replaced as with `replace_triggered_by`: it is deleted then made a
 other way around with `create_before_destroy` for an object of a provider. `prevent_destroy`
 is respected, and an object that was there before `tofa` managed it is refused. An action
 has no object: `tofa run` does it again.
+
+### Workspaces
+
+A configuration can have several states, one for each workspace:
+
+```sh
+tofa workspace new staging                     # create it and select it
+tofa apply -var env=staging                   # work on its state
+tofa workspace list                            # the selected one has a star
+tofa workspace select default                  # go back
+TOFA_WORKSPACE=staging tofa output             # for one command
+tofa workspace delete staging
+```
+
+The default workspace is the state that a configuration has without workspaces. The state of
+another one is in `.tofa/workspaces/NAME/`, or under `PATH/workspaces/NAME` in a bucket. The
+selection stays on the computer. `plan` and `apply` tell which workspace they work on when it is
+not the default one, and a saved plan is applied to the workspace it was made for. A name that
+does not exist is an error.
+
+All the workspaces have the same hosts and the same resources: give other values to the
+variables, or two workspaces manage the same file of the same machine, and each one undoes what
+the other did. The expressions do not know the name of the workspace.
+
+`tofa workspace delete` refuses a workspace that still manages something. With `-force`, what it
+manages stays as it is, and its last state is kept in `.tofa/deleted/`: `tofa state push` puts it
+in a new workspace. A [remote state](#outputs-of-another-configuration) reads the default
+workspace of a directory; for another one in a bucket, give its path. `tofa init -migrate-state` moves the
+selected workspace only. A [stack](#stacks) has no workspaces: its units have a state each.
 
 ### State in clear
 

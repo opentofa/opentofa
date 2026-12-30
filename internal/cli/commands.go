@@ -531,6 +531,10 @@ func commands() []*command {
 			description: []string{
 				"Each workspace of a configuration has its own state. The default one is where the state is without workspaces. A stack has none: its units have a state each.",
 			},
+			details: []string{
+				"The state of a workspace is in .tofa/workspaces/NAME, or under PATH/workspaces/NAME in a bucket.",
+			},
+			related: []string{"state", "init"},
 			subcommands: []*command{
 				{
 					name: "workspace delete", arguments: "[options] NAME",
@@ -539,6 +543,10 @@ func commands() []*command {
 						"What it manages is not removed: a workspace that still manages something is refused. The default workspace and the selected one cannot be deleted.",
 					},
 					options: []option{{"force", "", "also when it still manages something, which nothing manages then"}},
+					details: []string{
+						"The last state is kept in .tofa/deleted: state push can put it in a new workspace.",
+					},
+					related: []string{"destroy", "state push"},
 					run:     withoutInput(deleteWorkspace),
 				},
 				{
@@ -547,7 +555,8 @@ func commands() []*command {
 					description: []string{
 						"They are those that this computer knows and, for a state in a bucket, those that have a state there.",
 					},
-					run: withoutInput(listWorkspaces),
+					related: []string{"workspace select"},
+					run:     withoutInput(listWorkspaces),
 				},
 				{
 					name: "workspace new", arguments: "[options] NAME",
@@ -555,7 +564,14 @@ func commands() []*command {
 					description: []string{
 						"Its state is empty: the next apply creates all that the configuration declares, or adopts what is already right.",
 					},
-					run: withoutInput(newWorkspace),
+					details: []string{
+						"All the workspaces have the same hosts and the same resources. Give other values to the variables, or two workspaces manage the same thing and each one undoes what the other did.",
+					},
+					examples: []example{
+						{"tofa workspace new staging", "Create a workspace for the tests."},
+					},
+					related: []string{"workspace select", "workspace delete"},
+					run:     withoutInput(newWorkspace),
 				},
 				{
 					name: "workspace select", arguments: "[options] NAME",
@@ -563,7 +579,12 @@ func commands() []*command {
 					description: []string{
 						"The choice is kept on this computer, next to the state. TOFA_WORKSPACE goes before it.",
 					},
-					run: withoutInput(selectWorkspace),
+					examples: []example{
+						{"tofa workspace select default", "Go back to the first state."},
+						{"TOFA_WORKSPACE=staging tofa plan", "Use another workspace for one command."},
+					},
+					related: []string{"workspace list"},
+					run:     withoutInput(selectWorkspace),
 				},
 				{
 					name: "workspace show", arguments: "[options]",
@@ -571,7 +592,8 @@ func commands() []*command {
 					description: []string{
 						"It is the default one, the one that was selected, or the one that TOFA_WORKSPACE names.",
 					},
-					run: withoutInput(showWorkspace),
+					related: []string{"workspace list"},
+					run:     withoutInput(showWorkspace),
 				},
 			},
 		},
