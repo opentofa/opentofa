@@ -2264,7 +2264,7 @@ An entry has:
 | `actor` | the name that `TOFA_ACTOR` gave, if any |
 | `commit` | the commit of the configuration, if it is known |
 | `planned_at` | when the saved plan was made, if there was one |
-| `replace`, `targets` | the addresses that `-replace` and `-target` gave, if any |
+| `replace`, `targets`, `excludes` | the addresses that `-replace`, `-target` and `-exclude` gave, if any |
 | `serial_before`, `serial` | the `serial` of the state before the command and after it |
 | `changes` | what it changed: `address`; `former`, if it had another address; `host`, if any; `action`, as in the [JSON of a plan](#json-of-a-plan), or `import`, `taint` or `untaint`; `erases`, `purged` and `restarts`, `true` when a disk that was not empty is erased, a package is deleted with its configuration files, or the machine restarts on the system that was installed; `result`, `done`, `failed` or `not made`, absent when it is not known |
 
@@ -2979,7 +2979,7 @@ tofa plan -host='web["web1"]' -host=db
 
 ### Some of the resources
 
-`-target=ADDRESS` has `plan`, `apply` and `destroy` only look at a resource, one of its instances, an
+`-target=ADDRESS` has `plan`, `apply`, `destroy` and `refresh` only look at a resource, one of its instances, an
 action or all that a module has, with what they depend on. It can be repeated:
 
 ```bash
@@ -3000,6 +3000,10 @@ plan of everything for the rest: the state may be ahead of a part of the configu
 - The rest is neither read nor changed: neither its machines, nor its providers, nor its data sources.
   An output that comes from it keeps its value. The end of the apply tells it again.
 - An address that fits nothing is an error, which it is not with `tofu`.
+- `-exclude=ADDRESS` does the contrary: it leaves out what it names and what depends on it, and the command
+  takes the rest. What is left out keeps what it needs. A command has either `-target` or `-exclude`.
+- `-target-file=FILE` and `-exclude-file=FILE` do the same with each line of a file. Its empty lines and those that
+  start with `#` do not count.
 - **What goes with a change comes with it**: the actions that it triggers and the health checks of its
   machine. If one of them needs something that is left out and that is not as it is declared,
   the plan is refused and names it.
