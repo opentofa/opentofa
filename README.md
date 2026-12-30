@@ -119,6 +119,10 @@ configuration, or of the module that calls it), `flatten`, `floor`, `format`, `j
 `strcontains`, `sum`, `templatefile`, `tolist`, `tomap`, `tonumber`, `toset`, `tostring`, `trimspace`, `try`, `upper` and
 `values`.
 
+`tofa metadata functions` describes them as JSON for an editor: the types of their
+parameters and of their results, by name, in `function_signatures`, with the names of
+`tofu metadata functions -json`.
+
 | Example | Result |
 | --- | --- |
 | `try(local.site.port, 80)` | the first argument that has no error: 80 when the site has no port |
